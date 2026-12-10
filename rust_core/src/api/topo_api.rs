@@ -2,13 +2,19 @@ pub use crate::coding::{
     CadArcDto, CadLayerDto, CadPoint2D, CadPolylineDto, CadSceneDto, CadSymbolDto, CodingRuleDto,
 };
 pub use crate::db::models::{
-    MeasuredPointDto, NewObservationInput, NewProjectInput, ProjectDto, ProjectNoteDto,
-    ProjectPhotoDto, StationDto, SurveyDto,
+    ManualEntityDto, MeasuredPointDto, NewObservationInput, NewProjectInput, ProjectDto,
+    ProjectNoteDto, ProjectPhotoDto, StationDto, SurveyDto,
 };
-pub use crate::math::{HelmertReferenceInput, HelmertResidual, HelmertResult};
+pub use crate::math::{
+    AutoMatchCandidate, AutoMatchPair, AutoMatchResult, AutoMatchSighting, FacadePlaneDto,
+    FacadeProjectedPointDto, HelmertReferenceInput, HelmertResidual, HelmertResult,
+};
 use crate::coding::parse_survey_coding;
 use crate::db::sqlite;
-use crate::math::compute_helmert_resection as helmert_solve;
+use crate::math::{
+    auto_match_references, compute_helmert_resection as helmert_solve, fit_facade_plane,
+    project_point_to_facade,
+};
 
 pub fn init_database(db_path: String) -> Result<(), String> {
     sqlite::init_database(&db_path)
@@ -176,4 +182,113 @@ pub fn build_survey_cad_scene(survey_id: i64) -> Result<CadSceneDto, String> {
     let points = sqlite::list_survey_points(survey_id)?;
     let rules = sqlite::list_coding_rules()?;
     Ok(parse_survey_coding(&points, &rules))
+}
+
+pub fn update_observation_coding(
+    observation_id: i64,
+    code: String,
+    label: String,
+    is_reference_point: bool,
+) -> Result<(), String> {
+    sqlite::update_observation_coding(observation_id, &code, &label, is_reference_point)
+}
+
+pub fn update_station_orientation(station_id: i64, g0_orientation: f64) -> Result<u64, String> {
+    sqlite::update_station_orientation(station_id, g0_orientation)
+}
+
+pub fn list_manual_entities(survey_id: i64) -> Result<Vec<ManualEntityDto>, String> {
+    sqlite::list_manual_entities(survey_id)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn add_manual_entity(
+    survey_id: i64,
+    entity_type: String,
+    point_ids_json: String,
+    layer_name: String,
+    text_content: String,
+    color: String,
+    x: f64,
+    y: f64,
+    z: f64,
+) -> Result<ManualEntityDto, String> {
+    sqlite::add_manual_entity(
+        survey_id,
+        &entity_type,
+        &point_ids_json,
+        &layer_name,
+        &text_content,
+        &color,
+        x,
+        y,
+        z,
+    )
+}
+
+pub fn delete_manual_entity(entity_id: i64) -> Result<(), String> {
+    sqlite::delete_manual_entity(entity_id)
+}
+
+pub fn auto_match_survey_references(
+    survey_id: i64,
+    sightings: Vec<AutoMatchSighting>,
+    instrument_height: f64,
+    tolerance_m: f64,
+) -> Result<AutoMatchResult, String> {
+    let points = sqlite::list_survey_points(survey_id)?;
+    let ref_points: Vec<&MeasuredPointDto> =
+        points.iter().filter(|p| p.is_reference_point).collect();
+    let pool: Vec<&MeasuredPointDto> = if ref_points.len() >= 3 {
+        ref_points
+    } else {
+        points.iter().collect()
+    };
+
+    let candidates: Vec<AutoMatchCandidate> = pool
+        .into_iter()
+        .map(|p| AutoMatchCandidate {
+            point_id: p.observation_id,
+            point_number: p.point_number.clone(),
+            x: p.x,
+            y: p.y,
+            z: p.z,
+        })
+        .collect();
+
+    auto_match_references(&candidates, &sightings, instrument_height, tolerance_m)
+}
+
+pub fn fit_facade_plane_from_points(
+    survey_id: i64,
+    point_ids: Vec<i64>,
+) -> Result<FacadePlaneDto, String> {
+    let points = sqlite::list_survey_points(survey_id)?;
+    let coords: Vec<(f64, f64)> = point_ids
+        .iter()
+        .filter_map(|id| points.iter().find(|p| p.observation_id == *id))
+        .map(|p| (p.x, p.y))
+        .collect();
+    fit_facade_plane(&coords)
+}
+
+pub fn project_survey_to_facade(
+    survey_id: i64,
+    plane: FacadePlaneDto,
+) -> Result<Vec<FacadeProjectedPointDto>, String> {
+    let points = sqlite::list_survey_points(survey_id)?;
+    Ok(points
+        .into_iter()
+        .map(|p| {
+            let (u, v, w) = project_point_to_facade(&plane, p.x, p.y, p.z);
+            FacadeProjectedPointDto {
+                observation_id: p.observation_id,
+                point_number: p.point_number,
+                code: p.code,
+                u,
+                v,
+                w,
+            }
+        })
+        .collect())
 }

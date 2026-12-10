@@ -7,8 +7,8 @@ use rusqlite::{params, Connection};
 
 use crate::coding::parser::{default_coding_rules, CodingRuleDto};
 use crate::db::models::{
-    MeasuredPointDto, NewObservationInput, NewProjectInput, ProjectDto, ProjectNoteDto,
-    ProjectPhotoDto, StationDto, SurveyDto,
+    ManualEntityDto, MeasuredPointDto, NewObservationInput, NewProjectInput, ProjectDto,
+    ProjectNoteDto, ProjectPhotoDto, StationDto, SurveyDto,
 };
 use crate::math::{polar_to_cartesian, PolarObservation, StationCoords};
 
@@ -132,6 +132,7 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
             label TEXT NOT NULL DEFAULT '',
             mode TEXT NOT NULL DEFAULT 'plan',
             timestamp TEXT NOT NULL,
+            is_reference_point INTEGER NOT NULL DEFAULT 0,
             FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
             FOREIGN KEY (station_id) REFERENCES stations(id) ON DELETE CASCADE
         );
@@ -172,6 +173,20 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
             default_size REAL NOT NULL DEFAULT 0.5,
             description TEXT NOT NULL DEFAULT ''
         );
+
+        CREATE TABLE IF NOT EXISTS manual_entities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            survey_id INTEGER NOT NULL,
+            entity_type TEXT NOT NULL,
+            point_ids_json TEXT NOT NULL DEFAULT '[]',
+            layer_name TEXT NOT NULL DEFAULT 'MANUEL',
+            text_content TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT '#FFB300',
+            x REAL NOT NULL DEFAULT 0.0,
+            y REAL NOT NULL DEFAULT 0.0,
+            z REAL NOT NULL DEFAULT 0.0,
+            FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
+        );
         ",
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
@@ -181,18 +196,13 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
 }
 
 fn seed_coding_rules(conn: &Connection) -> Result<(), String> {
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM coding_rules", [], |row| row.get(0))
-        .map_err(|e| format!("Failed to count coding_rules: {e}"))?;
-    if count == 0 {
-        for r in default_coding_rules() {
-            conn.execute(
-                "INSERT INTO coding_rules (code, layer_name, color_hex, symbol_type, default_size, description)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![r.code, r.layer_name, r.color_hex, r.symbol_type, r.default_size, r.description],
-            )
-            .map_err(|e| format!("Failed to seed coding rule {}: {e}", r.code))?;
-        }
+    for r in default_coding_rules() {
+        conn.execute(
+            "INSERT OR IGNORE INTO coding_rules (code, layer_name, color_hex, symbol_type, default_size, description)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![r.code, r.layer_name, r.color_hex, r.symbol_type, r.default_size, r.description],
+        )
+        .map_err(|e| format!("Failed to seed coding rule {}: {e}", r.code))?;
     }
     Ok(())
 }
@@ -295,6 +305,13 @@ fn migrate_existing_schema(conn: &mut Connection) -> Result<(), String> {
         &o_cols,
         "survey_id",
         "ALTER TABLE observations ADD COLUMN survey_id INTEGER NOT NULL DEFAULT 0",
+    )?;
+    ensure_column(
+        conn,
+        "observations",
+        &o_cols,
+        "is_reference_point",
+        "ALTER TABLE observations ADD COLUMN is_reference_point INTEGER NOT NULL DEFAULT 0",
     )?;
 
     // Backfill default surveys for any legacy projects that lack surveys
@@ -1013,6 +1030,7 @@ fn add_observation_on(
         x: computed.x,
         y: computed.y,
         z: computed.z,
+        is_reference_point: false,
     })
 }
 
@@ -1049,7 +1067,7 @@ pub(crate) fn list_survey_points_on(
             "SELECT o.id, o.project_id, o.survey_id, o.station_id, o.point_number,
                     o.hz_rad, o.v_rad, o.slope_dist, o.target_height,
                     o.code, o.label, o.mode, o.timestamp,
-                    c.x, c.y, c.z
+                    c.x, c.y, c.z, o.is_reference_point
              FROM observations o
              INNER JOIN computed_points c ON c.observation_id = o.id
              WHERE o.survey_id = ?1
@@ -1059,6 +1077,7 @@ pub(crate) fn list_survey_points_on(
 
     let rows = stmt
         .query_map(params![survey_id], |row| {
+            let is_ref: i64 = row.get(16)?;
             Ok(MeasuredPointDto {
                 observation_id: row.get(0)?,
                 project_id: row.get(1)?,
@@ -1076,6 +1095,7 @@ pub(crate) fn list_survey_points_on(
                 x: row.get(13)?,
                 y: row.get(14)?,
                 z: row.get(15)?,
+                is_reference_point: is_ref != 0,
             })
         })
         .map_err(|e| format!("Failed to query survey points: {e}"))?;
@@ -1159,6 +1179,120 @@ pub fn delete_observation(observation_id: i64) -> Result<(), String> {
             params![observation_id],
         )
         .map_err(|e| format!("Failed to delete observation {observation_id}: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn update_observation_coding(
+    observation_id: i64,
+    code: &str,
+    label: &str,
+    is_reference_point: bool,
+) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE observations SET code = ?1, label = ?2, is_reference_point = ?3 WHERE id = ?4",
+            params![
+                code.trim(),
+                label.trim(),
+                if is_reference_point { 1 } else { 0 },
+                observation_id
+            ],
+        )
+        .map_err(|e| format!("Failed to update observation {observation_id}: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn update_station_orientation(station_id: i64, g0_orientation: f64) -> Result<u64, String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE stations SET g0_orientation = ?1 WHERE id = ?2",
+            params![g0_orientation, station_id],
+        )
+        .map_err(|e| format!("Failed to update station {station_id} G0: {e}"))?;
+        recompute_station_points_on(conn, station_id)
+    })
+}
+
+pub fn list_manual_entities(survey_id: i64) -> Result<Vec<ManualEntityDto>, String> {
+    with_conn(|conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, survey_id, entity_type, point_ids_json, layer_name, text_content, color, x, y, z
+                 FROM manual_entities WHERE survey_id = ?1 ORDER BY id ASC",
+            )
+            .map_err(|e| format!("Failed to prepare list_manual_entities: {e}"))?;
+        let rows = stmt
+            .query_map(params![survey_id], |row| {
+                Ok(ManualEntityDto {
+                    id: row.get(0)?,
+                    survey_id: row.get(1)?,
+                    entity_type: row.get(2)?,
+                    point_ids_json: row.get(3)?,
+                    layer_name: row.get(4)?,
+                    text_content: row.get(5)?,
+                    color: row.get(6)?,
+                    x: row.get(7)?,
+                    y: row.get(8)?,
+                    z: row.get(9)?,
+                })
+            })
+            .map_err(|e| format!("Failed to query manual_entities: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to read manual_entity row: {e}"))
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn add_manual_entity(
+    survey_id: i64,
+    entity_type: &str,
+    point_ids_json: &str,
+    layer_name: &str,
+    text_content: &str,
+    color: &str,
+    x: f64,
+    y: f64,
+    z: f64,
+) -> Result<ManualEntityDto, String> {
+    with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO manual_entities (survey_id, entity_type, point_ids_json, layer_name, text_content, color, x, y, z)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                survey_id,
+                entity_type.trim(),
+                point_ids_json.trim(),
+                layer_name.trim(),
+                text_content.trim(),
+                color.trim(),
+                x,
+                y,
+                z
+            ],
+        )
+        .map_err(|e| format!("Failed to insert manual_entity: {e}"))?;
+        let id = conn.last_insert_rowid();
+        Ok(ManualEntityDto {
+            id,
+            survey_id,
+            entity_type: entity_type.trim().to_string(),
+            point_ids_json: point_ids_json.trim().to_string(),
+            layer_name: layer_name.trim().to_string(),
+            text_content: text_content.trim().to_string(),
+            color: color.trim().to_string(),
+            x,
+            y,
+            z,
+        })
+    })
+}
+
+pub fn delete_manual_entity(entity_id: i64) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute("DELETE FROM manual_entities WHERE id = ?1", params![entity_id])
+            .map_err(|e| format!("Failed to delete manual_entity {entity_id}: {e}"))?;
         Ok(())
     })
 }

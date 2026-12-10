@@ -14,6 +14,8 @@ import 'dart:convert';
 
 import 'db/models.dart';
 import 'frb_generated.dart';
+import 'math/auto_match.dart';
+import 'math/facade.dart';
 import 'math/helmert.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_web.dart';
@@ -30,10 +32,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AutoMatchPair dco_decode_auto_match_pair(dynamic raw);
+
+  @protected
+  AutoMatchResult dco_decode_auto_match_result(dynamic raw);
+
+  @protected
+  AutoMatchSighting dco_decode_auto_match_sighting(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
   CodingRuleDto dco_decode_box_autoadd_coding_rule_dto(dynamic raw);
+
+  @protected
+  FacadePlaneDto dco_decode_box_autoadd_facade_plane_dto(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
@@ -69,6 +83,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  FacadePlaneDto dco_decode_facade_plane_dto(dynamic raw);
+
+  @protected
+  FacadeProjectedPointDto dco_decode_facade_projected_point_dto(dynamic raw);
+
+  @protected
   HelmertReferenceInput dco_decode_helmert_reference_input(dynamic raw);
 
   @protected
@@ -79,6 +99,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  List<AutoMatchPair> dco_decode_list_auto_match_pair(dynamic raw);
+
+  @protected
+  List<AutoMatchSighting> dco_decode_list_auto_match_sighting(dynamic raw);
 
   @protected
   List<CadArcDto> dco_decode_list_cad_arc_dto(dynamic raw);
@@ -99,6 +125,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CodingRuleDto> dco_decode_list_coding_rule_dto(dynamic raw);
 
   @protected
+  List<FacadeProjectedPointDto> dco_decode_list_facade_projected_point_dto(
+    dynamic raw,
+  );
+
+  @protected
   List<HelmertReferenceInput> dco_decode_list_helmert_reference_input(
     dynamic raw,
   );
@@ -107,7 +138,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<HelmertResidual> dco_decode_list_helmert_residual(dynamic raw);
 
   @protected
+  List<ManualEntityDto> dco_decode_list_manual_entity_dto(dynamic raw);
+
+  @protected
   List<MeasuredPointDto> dco_decode_list_measured_point_dto(dynamic raw);
+
+  @protected
+  Int64List dco_decode_list_prim_i_64_strict(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
@@ -126,6 +163,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SurveyDto> dco_decode_list_survey_dto(dynamic raw);
+
+  @protected
+  ManualEntityDto dco_decode_manual_entity_dto(dynamic raw);
 
   @protected
   MeasuredPointDto dco_decode_measured_point_dto(dynamic raw);
@@ -167,10 +207,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AutoMatchPair sse_decode_auto_match_pair(SseDeserializer deserializer);
+
+  @protected
+  AutoMatchResult sse_decode_auto_match_result(SseDeserializer deserializer);
+
+  @protected
+  AutoMatchSighting sse_decode_auto_match_sighting(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
   CodingRuleDto sse_decode_box_autoadd_coding_rule_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FacadePlaneDto sse_decode_box_autoadd_facade_plane_dto(
     SseDeserializer deserializer,
   );
 
@@ -212,6 +268,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  FacadePlaneDto sse_decode_facade_plane_dto(SseDeserializer deserializer);
+
+  @protected
+  FacadeProjectedPointDto sse_decode_facade_projected_point_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   HelmertReferenceInput sse_decode_helmert_reference_input(
     SseDeserializer deserializer,
   );
@@ -224,6 +288,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  List<AutoMatchPair> sse_decode_list_auto_match_pair(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<AutoMatchSighting> sse_decode_list_auto_match_sighting(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<CadArcDto> sse_decode_list_cad_arc_dto(SseDeserializer deserializer);
@@ -250,6 +324,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<FacadeProjectedPointDto> sse_decode_list_facade_projected_point_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<HelmertReferenceInput> sse_decode_list_helmert_reference_input(
     SseDeserializer deserializer,
   );
@@ -260,9 +339,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ManualEntityDto> sse_decode_list_manual_entity_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<MeasuredPointDto> sse_decode_list_measured_point_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -285,6 +372,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SurveyDto> sse_decode_list_survey_dto(SseDeserializer deserializer);
+
+  @protected
+  ManualEntityDto sse_decode_manual_entity_dto(SseDeserializer deserializer);
 
   @protected
   MeasuredPointDto sse_decode_measured_point_dto(SseDeserializer deserializer);
@@ -331,11 +421,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_auto_match_pair(AutoMatchPair self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_auto_match_result(
+    AutoMatchResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_auto_match_sighting(
+    AutoMatchSighting self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_coding_rule_dto(
     CodingRuleDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_facade_plane_dto(
+    FacadePlaneDto self,
     SseSerializer serializer,
   );
 
@@ -385,6 +496,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_facade_plane_dto(
+    FacadePlaneDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_facade_projected_point_dto(
+    FacadeProjectedPointDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_helmert_reference_input(
     HelmertReferenceInput self,
     SseSerializer serializer,
@@ -401,6 +524,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_auto_match_pair(
+    List<AutoMatchPair> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_auto_match_sighting(
+    List<AutoMatchSighting> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_cad_arc_dto(
@@ -439,6 +574,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_facade_projected_point_dto(
+    List<FacadeProjectedPointDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_helmert_reference_input(
     List<HelmertReferenceInput> self,
     SseSerializer serializer,
@@ -451,8 +592,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_manual_entity_dto(
+    List<ManualEntityDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_measured_point_dto(
     List<MeasuredPointDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_i_64_strict(
+    Int64List self,
     SseSerializer serializer,
   );
 
@@ -489,6 +642,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_survey_dto(
     List<SurveyDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_manual_entity_dto(
+    ManualEntityDto self,
     SseSerializer serializer,
   );
 

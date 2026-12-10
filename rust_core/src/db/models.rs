@@ -102,4 +102,19 @@ pub struct MeasuredPointDto {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    pub is_reference_point: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManualEntityDto {
+    pub id: i64,
+    pub survey_id: i64,
+    pub entity_type: String,
+    pub point_ids_json: String,
+    pub layer_name: String,
+    pub text_content: String,
+    pub color: String,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
 }

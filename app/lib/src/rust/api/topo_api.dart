@@ -6,6 +6,8 @@
 import '../coding/parser.dart';
 import '../db/models.dart';
 import '../frb_generated.dart';
+import '../math/auto_match.dart';
+import '../math/facade.dart';
 import '../math/helmert.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -185,3 +187,81 @@ Future<void> upsertCodingRule({required CodingRuleDto rule}) =>
 
 Future<CadSceneDto> buildSurveyCadScene({required PlatformInt64 surveyId}) =>
     RustLib.instance.api.crateApiTopoApiBuildSurveyCadScene(surveyId: surveyId);
+
+Future<void> updateObservationCoding({
+  required PlatformInt64 observationId,
+  required String code,
+  required String label,
+  required bool isReferencePoint,
+}) => RustLib.instance.api.crateApiTopoApiUpdateObservationCoding(
+  observationId: observationId,
+  code: code,
+  label: label,
+  isReferencePoint: isReferencePoint,
+);
+
+Future<BigInt> updateStationOrientation({
+  required PlatformInt64 stationId,
+  required double g0Orientation,
+}) => RustLib.instance.api.crateApiTopoApiUpdateStationOrientation(
+  stationId: stationId,
+  g0Orientation: g0Orientation,
+);
+
+Future<List<ManualEntityDto>> listManualEntities({
+  required PlatformInt64 surveyId,
+}) =>
+    RustLib.instance.api.crateApiTopoApiListManualEntities(surveyId: surveyId);
+
+Future<ManualEntityDto> addManualEntity({
+  required PlatformInt64 surveyId,
+  required String entityType,
+  required String pointIdsJson,
+  required String layerName,
+  required String textContent,
+  required String color,
+  required double x,
+  required double y,
+  required double z,
+}) => RustLib.instance.api.crateApiTopoApiAddManualEntity(
+  surveyId: surveyId,
+  entityType: entityType,
+  pointIdsJson: pointIdsJson,
+  layerName: layerName,
+  textContent: textContent,
+  color: color,
+  x: x,
+  y: y,
+  z: z,
+);
+
+Future<void> deleteManualEntity({required PlatformInt64 entityId}) =>
+    RustLib.instance.api.crateApiTopoApiDeleteManualEntity(entityId: entityId);
+
+Future<AutoMatchResult> autoMatchSurveyReferences({
+  required PlatformInt64 surveyId,
+  required List<AutoMatchSighting> sightings,
+  required double instrumentHeight,
+  required double toleranceM,
+}) => RustLib.instance.api.crateApiTopoApiAutoMatchSurveyReferences(
+  surveyId: surveyId,
+  sightings: sightings,
+  instrumentHeight: instrumentHeight,
+  toleranceM: toleranceM,
+);
+
+Future<FacadePlaneDto> fitFacadePlaneFromPoints({
+  required PlatformInt64 surveyId,
+  required Int64List pointIds,
+}) => RustLib.instance.api.crateApiTopoApiFitFacadePlaneFromPoints(
+  surveyId: surveyId,
+  pointIds: pointIds,
+);
+
+Future<List<FacadeProjectedPointDto>> projectSurveyToFacade({
+  required PlatformInt64 surveyId,
+  required FacadePlaneDto plane,
+}) => RustLib.instance.api.crateApiTopoApiProjectSurveyToFacade(
+  surveyId: surveyId,
+  plane: plane,
+);

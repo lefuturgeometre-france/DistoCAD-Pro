@@ -7,6 +7,61 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+class ManualEntityDto {
+  final PlatformInt64 id;
+  final PlatformInt64 surveyId;
+  final String entityType;
+  final String pointIdsJson;
+  final String layerName;
+  final String textContent;
+  final String color;
+  final double x;
+  final double y;
+  final double z;
+
+  const ManualEntityDto({
+    required this.id,
+    required this.surveyId,
+    required this.entityType,
+    required this.pointIdsJson,
+    required this.layerName,
+    required this.textContent,
+    required this.color,
+    required this.x,
+    required this.y,
+    required this.z,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      surveyId.hashCode ^
+      entityType.hashCode ^
+      pointIdsJson.hashCode ^
+      layerName.hashCode ^
+      textContent.hashCode ^
+      color.hashCode ^
+      x.hashCode ^
+      y.hashCode ^
+      z.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ManualEntityDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          surveyId == other.surveyId &&
+          entityType == other.entityType &&
+          pointIdsJson == other.pointIdsJson &&
+          layerName == other.layerName &&
+          textContent == other.textContent &&
+          color == other.color &&
+          x == other.x &&
+          y == other.y &&
+          z == other.z;
+}
+
 class MeasuredPointDto {
   final PlatformInt64 observationId;
   final PlatformInt64 projectId;
@@ -24,6 +79,7 @@ class MeasuredPointDto {
   final double x;
   final double y;
   final double z;
+  final bool isReferencePoint;
 
   const MeasuredPointDto({
     required this.observationId,
@@ -42,6 +98,7 @@ class MeasuredPointDto {
     required this.x,
     required this.y,
     required this.z,
+    required this.isReferencePoint,
   });
 
   @override
@@ -61,7 +118,8 @@ class MeasuredPointDto {
       timestamp.hashCode ^
       x.hashCode ^
       y.hashCode ^
-      z.hashCode;
+      z.hashCode ^
+      isReferencePoint.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -83,7 +141,8 @@ class MeasuredPointDto {
           timestamp == other.timestamp &&
           x == other.x &&
           y == other.y &&
-          z == other.z;
+          z == other.z &&
+          isReferencePoint == other.isReferencePoint;
 }
 
 class NewObservationInput {

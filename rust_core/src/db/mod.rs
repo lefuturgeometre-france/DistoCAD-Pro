@@ -2,6 +2,6 @@ pub mod models;
 pub mod sqlite;
 
 pub use models::{
-    MeasuredPointDto, NewObservationInput, NewProjectInput, ProjectDto, ProjectNoteDto,
-    ProjectPhotoDto, StationDto, SurveyDto,
+    ManualEntityDto, MeasuredPointDto, NewObservationInput, NewProjectInput, ProjectDto,
+    ProjectNoteDto, ProjectPhotoDto, StationDto, SurveyDto,
 };

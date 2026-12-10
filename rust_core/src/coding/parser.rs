@@ -1,7 +1,12 @@
 use std::collections::HashMap;
+use std::f64::consts::TAU;
 
 use serde::{Deserialize, Serialize};
 
+use crate::coding::geometry::{
+    arc_from_3_points, catmull_rom_spline, circle_from_2_points, rectangle_from_2_points,
+    rectangle_from_3_points, CadPoint3D,
+};
 use crate::db::models::MeasuredPointDto;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,63 +72,62 @@ pub struct CadSceneDto {
 }
 
 pub fn default_coding_rules() -> Vec<CodingRuleDto> {
-    vec![
-        CodingRuleDto {
-            code: "MUR".to_string(),
-            layer_name: "BATI_MUR".to_string(),
-            color_hex: "#EF5350".to_string(),
-            symbol_type: "none".to_string(),
-            default_size: 0.4,
-            description: "Mur / Bâti".to_string(),
-        },
-        CodingRuleDto {
-            code: "BORD".to_string(),
-            layer_name: "VOIRIE_BORDURE".to_string(),
-            color_hex: "#9E9E9E".to_string(),
-            symbol_type: "none".to_string(),
-            default_size: 0.4,
-            description: "Bordure de voirie".to_string(),
-        },
-        CodingRuleDto {
-            code: "CLOT".to_string(),
-            layer_name: "CLOTURE".to_string(),
-            color_hex: "#66BB6A".to_string(),
-            symbol_type: "none".to_string(),
-            default_size: 0.4,
-            description: "Clôture / Haie".to_string(),
-        },
-        CodingRuleDto {
-            code: "ARBRE".to_string(),
-            layer_name: "VEGETATION".to_string(),
-            color_hex: "#4CAF50".to_string(),
-            symbol_type: "circle".to_string(),
-            default_size: 0.6,
-            description: "Arbre / Végétation".to_string(),
-        },
-        CodingRuleDto {
-            code: "REG".to_string(),
-            layer_name: "RESEAUX".to_string(),
-            color_hex: "#42A5F5".to_string(),
-            symbol_type: "square".to_string(),
-            default_size: 0.5,
-            description: "Regard / Réseaux".to_string(),
-        },
-        CodingRuleDto {
-            code: "OUV".to_string(),
-            layer_name: "OUVERTURES".to_string(),
-            color_hex: "#26C6DA".to_string(),
-            symbol_type: "none".to_string(),
-            default_size: 0.4,
-            description: "Ouverture / Porte / Fenêtre".to_string(),
-        },
-    ]
+    let entries: &[(&str, &str, &str, &str, f64, &str)] = &[
+        // 1 - Voirie & Sols
+        ("BORD_G", "VOIRIE_BORDURE_G", "#9E9E9E", "none", 0.4, "Bordure Gauche"),
+        ("BORD_D", "VOIRIE_BORDURE_D", "#BDBDBD", "none", 0.4, "Bordure Droite"),
+        ("BORD", "VOIRIE_BORDURE", "#9E9E9E", "none", 0.4, "Bordure de voirie"),
+        ("CANIV", "VOIRIE_CANIVEAU", "#78909C", "none", 0.4, "Caniveau"),
+        ("FE", "VOIRIE_FIL_EAU", "#29B6F6", "none", 0.4, "Fil d'eau"),
+        ("BITUME", "VOIRIE_ENROBE", "#546E7A", "none", 0.4, "Bitume / Enrobé"),
+        ("TROT", "VOIRIE_TROTTOIR", "#B0BEC5", "none", 0.4, "Trottoir"),
+        ("AXE", "VOIRIE_AXE", "#FFA726", "none", 0.4, "Axe chaussée"),
+        // 2 - Bâti & Clôtures
+        ("MUR", "BATI_MUR", "#EF5350", "none", 0.4, "Mur / Bâti"),
+        ("FAC", "BATI_FACADE", "#E53935", "none", 0.4, "Façade"),
+        ("OUV", "OUVERTURES", "#26C6DA", "none", 0.4, "Ouverture / Porte / Fenêtre"),
+        ("CLOT", "CLOTURE", "#66BB6A", "none", 0.4, "Clôture"),
+        ("POT", "BATI_PILIER", "#FF7043", "square", 0.4, "Pilier / Poteau"),
+        ("ESC", "BATI_ESCALIER", "#AB47BC", "none", 0.4, "Escalier"),
+        // 3 - Végétation & Espaces Verts
+        ("HERBE", "VEGETATION_SOL", "#8BC34A", "none", 0.4, "Herbe / Pelouse"),
+        ("JARD", "VEGETATION_MASSIF", "#AED581", "none", 0.4, "Jardin / Massif"),
+        ("HAIE", "VEGETATION_HAIE", "#558B2F", "none", 0.4, "Haie"),
+        ("ARBRE", "VEGETATION", "#4CAF50", "circle", 0.8, "Arbre"),
+        ("TAL_H", "TOPO_TALUS_HAUT", "#8D6E63", "none", 0.4, "Talus haut"),
+        ("TAL_B", "TOPO_TALUS_BAS", "#A1887F", "none", 0.4, "Talus bas"),
+        // 4 - Réseaux & Mobilier
+        ("PLAQ2", "RESEAUX_PLAQUES", "#42A5F5", "none", 0.6, "Plaque rectangulaire 2 pts"),
+        ("PLAQ3", "RESEAUX_PLAQUES", "#42A5F5", "none", 0.6, "Plaque rectangulaire 3 pts"),
+        ("REG2", "RESEAUX_REGARDS", "#1E88E5", "circle", 0.6, "Regard circulaire 2 pts"),
+        ("REG3", "RESEAUX_REGARDS", "#1E88E5", "circle", 0.6, "Regard circulaire 3 pts"),
+        ("REG", "RESEAUX", "#42A5F5", "square", 0.5, "Regard / Réseaux"),
+        ("COFF2", "RESEAUX_COFFRETS", "#5C6BC0", "none", 0.5, "Coffret technique 2 pts"),
+        ("COFF3", "RESEAUX_COFFRETS", "#5C6BC0", "none", 0.5, "Coffret technique 3 pts"),
+        ("CAND", "MOBILIER_CANDELABRE", "#FFEE58", "circle", 0.4, "Candélabre / Poteau"),
+        ("BAC", "RESEAUX_BAC", "#26A69A", "circle", 0.3, "Bouche à clé"),
+    ];
+
+    entries
+        .iter()
+        .map(
+            |(code, layer, color, sym, size, desc)| CodingRuleDto {
+                code: (*code).to_string(),
+                layer_name: (*layer).to_string(),
+                color_hex: (*color).to_string(),
+                symbol_type: (*sym).to_string(),
+                default_size: *size,
+                description: (*desc).to_string(),
+            },
+        )
+        .collect()
 }
 
 #[derive(Debug, Clone)]
 struct ParsedCode {
     base_code: String,
     line_num: String,
-    modifier: Option<char>,
+    modifier: Option<String>,
     param: Option<f64>,
 }
 
@@ -135,26 +139,33 @@ fn parse_code_token(raw: &str) -> Option<ParsedCode> {
     let parts: Vec<&str> = trimmed.split_whitespace().collect();
     let head = parts[0].to_uppercase();
 
-    // Split trailing digits from head: e.g. BORD1 -> ("BORD", "1")
-    let split_idx = head
-        .char_indices()
-        .rev()
-        .take_while(|(_, c)| c.is_ascii_digit())
-        .last()
-        .map(|(idx, _)| idx)
-        .unwrap_or(head.len());
+    // Keep known multi-point object suffixes like PLAQ2, PLAQ3, REG2, REG3, COFF2, COFF3 intact
+    let is_object_code = matches!(
+        head.as_str(),
+        "PLAQ2" | "PLAQ3" | "REG2" | "REG3" | "COFF2" | "COFF3"
+    );
 
-    let base_code = head[..split_idx].to_string();
-    let line_num = head[split_idx..].to_string();
+    let (base_code, line_num) = if is_object_code {
+        (head, String::new())
+    } else {
+        let split_idx = head
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| c.is_ascii_digit())
+            .last()
+            .map(|(idx, _)| idx)
+            .unwrap_or(head.len());
+        (head[..split_idx].to_string(), head[split_idx..].to_string())
+    };
+
     if base_code.is_empty() {
         return None;
     }
 
     let modifier = parts
         .get(1)
-        .and_then(|s| s.chars().next())
-        .map(|c| c.to_ascii_uppercase())
-        .filter(|c| matches!(c, 'D' | 'I' | 'F' | 'C' | 'A' | 'S'));
+        .map(|s| s.to_uppercase())
+        .filter(|m| matches!(m.as_str(), "D" | "I" | "F" | "C" | "A" | "S" | "CRB" | "ARC3"));
 
     let param = parts.get(2).and_then(|s| s.replace(',', ".").parse::<f64>().ok());
 
@@ -172,51 +183,23 @@ struct OpenLine {
     color_hex: String,
     points: Vec<CadPoint2D>,
     pending_arc_mid: Option<CadPoint2D>,
+    is_curve: bool,
 }
 
-fn circle_from_3_points(p1: &CadPoint2D, p2: &CadPoint2D, p3: &CadPoint2D) -> Option<CadArcDto> {
-    let d = 2.0 * (p1.x * (p2.y - p3.y) + p2.x * (p3.y - p1.y) + p3.x * (p1.y - p2.y));
-    if d.abs() < 1e-9 {
-        return None;
+fn to_p3(p: &CadPoint2D) -> CadPoint3D {
+    CadPoint3D {
+        x: p.x,
+        y: p.y,
+        z: p.z,
     }
-    let p1_sq = p1.x * p1.x + p1.y * p1.y;
-    let p2_sq = p2.x * p2.x + p2.y * p2.y;
-    let p3_sq = p3.x * p3.x + p3.y * p3.y;
+}
 
-    let ux = (p1_sq * (p2.y - p3.y) + p2_sq * (p3.y - p1.y) + p3_sq * (p1.y - p2.y)) / d;
-    let uy = (p1_sq * (p3.x - p2.x) + p2_sq * (p1.x - p3.x) + p3_sq * (p2.x - p1.x)) / d;
-    let radius = ((p1.x - ux).powi(2) + (p1.y - uy).powi(2)).sqrt();
-
-    let a1 = (p1.y - uy).atan2(p1.x - ux);
-    let a2 = (p2.y - uy).atan2(p2.x - ux);
-    let a3 = (p3.y - uy).atan2(p3.x - ux);
-
-    let two_pi = std::f64::consts::TAU;
-    let norm = |a: f64| -> f64 {
-        let mut r = a % two_pi;
-        if r < 0.0 {
-            r += two_pi;
-        }
-        r
-    };
-
-    let ccw_12 = norm(a2 - a1);
-    let ccw_13 = norm(a3 - a1);
-    let sweep = if ccw_12 <= ccw_13 {
-        ccw_13
-    } else {
-        ccw_13 - two_pi
-    };
-
-    Some(CadArcDto {
-        layer_name: String::new(),
-        color_hex: String::new(),
-        center_x: ux,
-        center_y: uy,
-        radius,
-        start_angle: a1,
-        sweep_angle: sweep,
-    })
+fn to_p2(p: &CadPoint3D) -> CadPoint2D {
+    CadPoint2D {
+        x: p.x,
+        y: p.y,
+        z: p.z,
+    }
 }
 
 /// Parses sequential Covadis-style codes on survey points into drawable CAD entities.
@@ -225,6 +208,8 @@ pub fn parse_survey_coding(points: &[MeasuredPointDto], rules: &[CodingRuleDto])
         rules.iter().map(|r| (r.code.to_uppercase(), r)).collect();
 
     let mut open_lines: HashMap<(String, String), OpenLine> = HashMap::new();
+    let mut multi_pt_buffers: HashMap<String, Vec<(CadPoint2D, Option<f64>)>> = HashMap::new();
+
     let mut polylines: Vec<CadPolylineDto> = Vec::new();
     let mut arcs: Vec<CadArcDto> = Vec::new();
     let mut symbols: Vec<CadSymbolDto> = Vec::new();
@@ -236,12 +221,18 @@ pub fn parse_survey_coding(points: &[MeasuredPointDto], rules: &[CodingRuleDto])
                       polylines: &mut Vec<CadPolylineDto>,
                       layer_counts: &mut HashMap<String, i64>| {
         if line.points.len() >= 2 {
+            let final_points = if line.is_curve && line.points.len() >= 3 {
+                let p3: Vec<CadPoint3D> = line.points.iter().map(to_p3).collect();
+                catmull_rom_spline(&p3, 8).iter().map(to_p2).collect()
+            } else {
+                line.points
+            };
             *layer_counts.entry(line.layer_name.clone()).or_insert(0) += 1;
             polylines.push(CadPolylineDto {
                 layer_name: line.layer_name,
                 color_hex: line.color_hex,
                 closed,
-                points: line.points,
+                points: final_points,
             });
         }
     };
@@ -263,17 +254,118 @@ pub fn parse_survey_coding(points: &[MeasuredPointDto], rules: &[CodingRuleDto])
             .unwrap_or_else(|| "circle".to_string());
         let default_size = rule.map(|r| r.default_size).unwrap_or(0.5);
 
-        layer_colors.entry(layer_name.clone()).or_insert_with(|| color_hex.clone());
+        layer_colors
+            .entry(layer_name.clone())
+            .or_insert_with(|| color_hex.clone());
 
         let cad_pt = CadPoint2D {
             x: pt.x,
             y: pt.y,
             z: pt.z,
         };
+
+        // Handle dedicated multi-point object codes (PLAQ2, PLAQ3, COFF2, COFF3, REG2, REG3)
+        match parsed.base_code.as_str() {
+            "PLAQ2" | "COFF2" => {
+                let buf = multi_pt_buffers
+                    .entry(parsed.base_code.clone())
+                    .or_default();
+                buf.push((cad_pt, parsed.param));
+                if buf.len() == 2 {
+                    let p1 = to_p3(&buf[0].0);
+                    let p2 = to_p3(&buf[1].0);
+                    let w = buf[1].1.or(buf[0].1).unwrap_or(default_size);
+                    if let Some(corners) = rectangle_from_2_points(&p1, &p2, w) {
+                        *layer_counts.entry(layer_name.clone()).or_insert(0) += 1;
+                        polylines.push(CadPolylineDto {
+                            layer_name,
+                            color_hex,
+                            closed: true,
+                            points: corners.iter().map(to_p2).collect(),
+                        });
+                    }
+                    buf.clear();
+                }
+                continue;
+            }
+            "PLAQ3" | "COFF3" => {
+                let buf = multi_pt_buffers
+                    .entry(parsed.base_code.clone())
+                    .or_default();
+                buf.push((cad_pt, parsed.param));
+                if buf.len() == 3 {
+                    let p1 = to_p3(&buf[0].0);
+                    let p2 = to_p3(&buf[1].0);
+                    let p3 = to_p3(&buf[2].0);
+                    if let Some(corners) = rectangle_from_3_points(&p1, &p2, &p3) {
+                        *layer_counts.entry(layer_name.clone()).or_insert(0) += 1;
+                        polylines.push(CadPolylineDto {
+                            layer_name,
+                            color_hex,
+                            closed: true,
+                            points: corners.iter().map(to_p2).collect(),
+                        });
+                    }
+                    buf.clear();
+                }
+                continue;
+            }
+            "REG2" => {
+                let buf = multi_pt_buffers
+                    .entry(parsed.base_code.clone())
+                    .or_default();
+                buf.push((cad_pt, parsed.param));
+                if buf.len() == 2 {
+                    let center = to_p3(&buf[0].0);
+                    let edge = to_p3(&buf[1].0);
+                    if let Some((cx, cy, r)) = circle_from_2_points(&center, &edge) {
+                        *layer_counts.entry(layer_name.clone()).or_insert(0) += 1;
+                        arcs.push(CadArcDto {
+                            layer_name,
+                            color_hex,
+                            center_x: cx,
+                            center_y: cy,
+                            radius: r,
+                            start_angle: 0.0,
+                            sweep_angle: TAU,
+                        });
+                    }
+                    buf.clear();
+                }
+                continue;
+            }
+            "REG3" => {
+                let buf = multi_pt_buffers
+                    .entry(parsed.base_code.clone())
+                    .or_default();
+                buf.push((cad_pt, parsed.param));
+                if buf.len() == 3 {
+                    let p1 = to_p3(&buf[0].0);
+                    let p2 = to_p3(&buf[1].0);
+                    let p3 = to_p3(&buf[2].0);
+                    if let Some((cx, cy, r, _, _)) = arc_from_3_points(&p1, &p2, &p3) {
+                        *layer_counts.entry(layer_name.clone()).or_insert(0) += 1;
+                        arcs.push(CadArcDto {
+                            layer_name,
+                            color_hex,
+                            center_x: cx,
+                            center_y: cy,
+                            radius: r,
+                            start_angle: 0.0,
+                            sweep_angle: TAU,
+                        });
+                    }
+                    buf.clear();
+                }
+                continue;
+            }
+            _ => {}
+        }
+
         let key = (parsed.base_code.clone(), parsed.line_num.clone());
 
-        match parsed.modifier {
-            Some('S') => {
+        match parsed.modifier.as_deref() {
+            Some("S") => {
                 let sym = if symbol_type == "none" {
                     "circle".to_string()
                 } else {
@@ -290,7 +382,7 @@ pub fn parse_survey_coding(points: &[MeasuredPointDto], rules: &[CodingRuleDto])
                     label: pt.point_number.clone(),
                 });
             }
-            Some('D') => {
+            Some("D") => {
                 if let Some(prev) = open_lines.remove(&key) {
                     flush_line(prev, false, &mut polylines, &mut layer_counts);
                 }
@@ -301,10 +393,28 @@ pub fn parse_survey_coding(points: &[MeasuredPointDto], rules: &[CodingRuleDto])
                         color_hex,
                         points: vec![cad_pt],
                         pending_arc_mid: None,
+                        is_curve: false,
                     },
                 );
             }
-            Some('A') => {
+            Some("CRB") => {
+                if let Some(line) = open_lines.get_mut(&key) {
+                    line.is_curve = true;
+                    line.points.push(cad_pt);
+                } else {
+                    open_lines.insert(
+                        key,
+                        OpenLine {
+                            layer_name,
+                            color_hex,
+                            points: vec![cad_pt],
+                            pending_arc_mid: None,
+                            is_curve: true,
+                        },
+                    );
+                }
+            }
+            Some("A") | Some("ARC3") => {
                 if let Some(line) = open_lines.get_mut(&key) {
                     line.pending_arc_mid = Some(cad_pt);
                 } else {
@@ -315,25 +425,35 @@ pub fn parse_survey_coding(points: &[MeasuredPointDto], rules: &[CodingRuleDto])
                             color_hex,
                             points: vec![cad_pt],
                             pending_arc_mid: None,
+                            is_curve: false,
                         },
                     );
                 }
             }
-            Some('I') => {
+            Some("I") => {
                 if let Some(line) = open_lines.get_mut(&key) {
                     if let Some(mid) = line.pending_arc_mid.take() {
                         if let Some(p1) = line.points.last() {
-                            if let Some(mut arc) = circle_from_3_points(p1, &mid, &cad_pt) {
-                                arc.layer_name = line.layer_name.clone();
-                                arc.color_hex = line.color_hex.clone();
+                            if let Some((cx, cy, r, start_angle, sweep_angle)) =
+                                arc_from_3_points(&to_p3(p1), &to_p3(&mid), &to_p3(&cad_pt))
+                            {
                                 *layer_counts.entry(line.layer_name.clone()).or_insert(0) += 1;
-                                arcs.push(arc);
+                                arcs.push(CadArcDto {
+                                    layer_name: line.layer_name.clone(),
+                                    color_hex: line.color_hex.clone(),
+                                    center_x: cx,
+                                    center_y: cy,
+                                    radius: r,
+                                    start_angle,
+                                    sweep_angle,
+                                });
                                 if line.points.len() >= 2 {
                                     let finished = OpenLine {
                                         layer_name: line.layer_name.clone(),
                                         color_hex: line.color_hex.clone(),
                                         points: std::mem::take(&mut line.points),
                                         pending_arc_mid: None,
+                                        is_curve: line.is_curve,
                                     };
                                     flush_line(finished, false, &mut polylines, &mut layer_counts);
                                 } else {
@@ -355,19 +475,28 @@ pub fn parse_survey_coding(points: &[MeasuredPointDto], rules: &[CodingRuleDto])
                             color_hex,
                             points: vec![cad_pt],
                             pending_arc_mid: None,
+                            is_curve: false,
                         },
                     );
                 }
             }
-            Some('F') => {
+            Some("F") => {
                 if let Some(mut line) = open_lines.remove(&key) {
                     if let Some(mid) = line.pending_arc_mid.take() {
                         if let Some(p1) = line.points.last() {
-                            if let Some(mut arc) = circle_from_3_points(p1, &mid, &cad_pt) {
-                                arc.layer_name = line.layer_name.clone();
-                                arc.color_hex = line.color_hex.clone();
+                            if let Some((cx, cy, r, start_angle, sweep_angle)) =
+                                arc_from_3_points(&to_p3(p1), &to_p3(&mid), &to_p3(&cad_pt))
+                            {
                                 *layer_counts.entry(line.layer_name.clone()).or_insert(0) += 1;
-                                arcs.push(arc);
+                                arcs.push(CadArcDto {
+                                    layer_name: line.layer_name.clone(),
+                                    color_hex: line.color_hex.clone(),
+                                    center_x: cx,
+                                    center_y: cy,
+                                    radius: r,
+                                    start_angle,
+                                    sweep_angle,
+                                });
                                 flush_line(line, false, &mut polylines, &mut layer_counts);
                                 continue;
                             } else {
@@ -379,7 +508,7 @@ pub fn parse_survey_coding(points: &[MeasuredPointDto], rules: &[CodingRuleDto])
                     flush_line(line, false, &mut polylines, &mut layer_counts);
                 }
             }
-            Some('C') => {
+            Some("C") => {
                 if let Some(mut line) = open_lines.remove(&key) {
                     if let Some(mid) = line.pending_arc_mid.take() {
                         line.points.push(mid);
@@ -392,11 +521,19 @@ pub fn parse_survey_coding(points: &[MeasuredPointDto], rules: &[CodingRuleDto])
                 if let Some(line) = open_lines.get_mut(&key) {
                     if let Some(mid) = line.pending_arc_mid.take() {
                         if let Some(p1) = line.points.last() {
-                            if let Some(mut arc) = circle_from_3_points(p1, &mid, &cad_pt) {
-                                arc.layer_name = line.layer_name.clone();
-                                arc.color_hex = line.color_hex.clone();
+                            if let Some((cx, cy, r, start_angle, sweep_angle)) =
+                                arc_from_3_points(&to_p3(p1), &to_p3(&mid), &to_p3(&cad_pt))
+                            {
                                 *layer_counts.entry(line.layer_name.clone()).or_insert(0) += 1;
-                                arcs.push(arc);
+                                arcs.push(CadArcDto {
+                                    layer_name: line.layer_name.clone(),
+                                    color_hex: line.color_hex.clone(),
+                                    center_x: cx,
+                                    center_y: cy,
+                                    radius: r,
+                                    start_angle,
+                                    sweep_angle,
+                                });
                                 line.points.clear();
                                 line.points.push(cad_pt);
                                 continue;
@@ -470,6 +607,7 @@ mod tests {
             x,
             y,
             z: 100.0,
+            is_reference_point: false,
         }
     }
 
@@ -523,5 +661,23 @@ mod tests {
         assert_eq!(scene.symbols.len(), 1);
         assert_eq!(scene.symbols[0].symbol_type, "circle");
         assert!((scene.symbols[0].size - 0.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_plaq3_and_reg2_objects() {
+        let rules = default_coding_rules();
+        let pts = vec![
+            pt("P1", "PLAQ3", 0.0, 0.0),
+            pt("P2", "PLAQ3", 1.0, 0.0),
+            pt("P3", "PLAQ3", 1.0, 0.5),
+            pt("P4", "REG2", 5.0, 5.0),
+            pt("P5", "REG2", 5.4, 5.0),
+        ];
+        let scene = parse_survey_coding(&pts, &rules);
+        assert_eq!(scene.polylines.len(), 1);
+        assert!(scene.polylines[0].closed);
+        assert_eq!(scene.polylines[0].points.len(), 4);
+        assert_eq!(scene.arcs.len(), 1);
+        assert!((scene.arcs[0].radius - 0.4).abs() < 1e-6);
     }
 }
