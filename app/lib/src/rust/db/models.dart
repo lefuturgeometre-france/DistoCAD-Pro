@@ -10,6 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 class MeasuredPointDto {
   final PlatformInt64 observationId;
   final PlatformInt64 projectId;
+  final PlatformInt64 surveyId;
   final PlatformInt64 stationId;
   final String pointNumber;
   final double hzRad;
@@ -27,6 +28,7 @@ class MeasuredPointDto {
   const MeasuredPointDto({
     required this.observationId,
     required this.projectId,
+    required this.surveyId,
     required this.stationId,
     required this.pointNumber,
     required this.hzRad,
@@ -46,6 +48,7 @@ class MeasuredPointDto {
   int get hashCode =>
       observationId.hashCode ^
       projectId.hashCode ^
+      surveyId.hashCode ^
       stationId.hashCode ^
       pointNumber.hashCode ^
       hzRad.hashCode ^
@@ -67,6 +70,7 @@ class MeasuredPointDto {
           runtimeType == other.runtimeType &&
           observationId == other.observationId &&
           projectId == other.projectId &&
+          surveyId == other.surveyId &&
           stationId == other.stationId &&
           pointNumber == other.pointNumber &&
           hzRad == other.hzRad &&
@@ -84,6 +88,7 @@ class MeasuredPointDto {
 
 class NewObservationInput {
   final PlatformInt64 projectId;
+  final PlatformInt64 surveyId;
   final PlatformInt64 stationId;
   final String pointNumber;
   final double hzRad;
@@ -96,6 +101,7 @@ class NewObservationInput {
 
   const NewObservationInput({
     required this.projectId,
+    required this.surveyId,
     required this.stationId,
     required this.pointNumber,
     required this.hzRad,
@@ -110,6 +116,7 @@ class NewObservationInput {
   @override
   int get hashCode =>
       projectId.hashCode ^
+      surveyId.hashCode ^
       stationId.hashCode ^
       pointNumber.hashCode ^
       hzRad.hashCode ^
@@ -126,6 +133,7 @@ class NewObservationInput {
       other is NewObservationInput &&
           runtimeType == other.runtimeType &&
           projectId == other.projectId &&
+          surveyId == other.surveyId &&
           stationId == other.stationId &&
           pointNumber == other.pointNumber &&
           hzRad == other.hzRad &&
@@ -137,22 +145,88 @@ class NewObservationInput {
           mode == other.mode;
 }
 
-class ProjectDto {
-  final PlatformInt64 id;
+class NewProjectInput {
   final String name;
-  final String createdAt;
-  final String updatedAt;
+  final String projectType;
+  final String clientName;
+  final String address;
+  final String notes;
+  final String referenceCode;
 
-  const ProjectDto({
-    required this.id,
+  const NewProjectInput({
     required this.name,
-    required this.createdAt,
-    required this.updatedAt,
+    required this.projectType,
+    required this.clientName,
+    required this.address,
+    required this.notes,
+    required this.referenceCode,
   });
 
   @override
   int get hashCode =>
-      id.hashCode ^ name.hashCode ^ createdAt.hashCode ^ updatedAt.hashCode;
+      name.hashCode ^
+      projectType.hashCode ^
+      clientName.hashCode ^
+      address.hashCode ^
+      notes.hashCode ^
+      referenceCode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NewProjectInput &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          projectType == other.projectType &&
+          clientName == other.clientName &&
+          address == other.address &&
+          notes == other.notes &&
+          referenceCode == other.referenceCode;
+}
+
+class ProjectDto {
+  final PlatformInt64 id;
+  final String name;
+  final String projectType;
+  final String clientName;
+  final String address;
+  final String notes;
+  final String referenceCode;
+  final String createdAt;
+  final String updatedAt;
+  final PlatformInt64 surveyCount;
+  final PlatformInt64 photoCount;
+  final PlatformInt64 pointCount;
+
+  const ProjectDto({
+    required this.id,
+    required this.name,
+    required this.projectType,
+    required this.clientName,
+    required this.address,
+    required this.notes,
+    required this.referenceCode,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.surveyCount,
+    required this.photoCount,
+    required this.pointCount,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      projectType.hashCode ^
+      clientName.hashCode ^
+      address.hashCode ^
+      notes.hashCode ^
+      referenceCode.hashCode ^
+      createdAt.hashCode ^
+      updatedAt.hashCode ^
+      surveyCount.hashCode ^
+      photoCount.hashCode ^
+      pointCount.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -161,13 +235,96 @@ class ProjectDto {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name &&
+          projectType == other.projectType &&
+          clientName == other.clientName &&
+          address == other.address &&
+          notes == other.notes &&
+          referenceCode == other.referenceCode &&
           createdAt == other.createdAt &&
-          updatedAt == other.updatedAt;
+          updatedAt == other.updatedAt &&
+          surveyCount == other.surveyCount &&
+          photoCount == other.photoCount &&
+          pointCount == other.pointCount;
+}
+
+class ProjectNoteDto {
+  final PlatformInt64 id;
+  final PlatformInt64 projectId;
+  final String title;
+  final String content;
+  final String createdAt;
+
+  const ProjectNoteDto({
+    required this.id,
+    required this.projectId,
+    required this.title,
+    required this.content,
+    required this.createdAt,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      projectId.hashCode ^
+      title.hashCode ^
+      content.hashCode ^
+      createdAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProjectNoteDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          projectId == other.projectId &&
+          title == other.title &&
+          content == other.content &&
+          createdAt == other.createdAt;
+}
+
+class ProjectPhotoDto {
+  final PlatformInt64 id;
+  final PlatformInt64 projectId;
+  final PlatformInt64? surveyId;
+  final String filePath;
+  final String caption;
+  final String takenAt;
+
+  const ProjectPhotoDto({
+    required this.id,
+    required this.projectId,
+    this.surveyId,
+    required this.filePath,
+    required this.caption,
+    required this.takenAt,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      projectId.hashCode ^
+      surveyId.hashCode ^
+      filePath.hashCode ^
+      caption.hashCode ^
+      takenAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProjectPhotoDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          projectId == other.projectId &&
+          surveyId == other.surveyId &&
+          filePath == other.filePath &&
+          caption == other.caption &&
+          takenAt == other.takenAt;
 }
 
 class StationDto {
   final PlatformInt64 id;
   final PlatformInt64 projectId;
+  final PlatformInt64 surveyId;
   final String name;
   final double x;
   final double y;
@@ -179,6 +336,7 @@ class StationDto {
   const StationDto({
     required this.id,
     required this.projectId,
+    required this.surveyId,
     required this.name,
     required this.x,
     required this.y,
@@ -192,6 +350,7 @@ class StationDto {
   int get hashCode =>
       id.hashCode ^
       projectId.hashCode ^
+      surveyId.hashCode ^
       name.hashCode ^
       x.hashCode ^
       y.hashCode ^
@@ -207,6 +366,7 @@ class StationDto {
           runtimeType == other.runtimeType &&
           id == other.id &&
           projectId == other.projectId &&
+          surveyId == other.surveyId &&
           name == other.name &&
           x == other.x &&
           y == other.y &&
@@ -214,4 +374,43 @@ class StationDto {
           g0Orientation == other.g0Orientation &&
           instrumentHeight == other.instrumentHeight &&
           isActive == other.isActive;
+}
+
+class SurveyDto {
+  final PlatformInt64 id;
+  final PlatformInt64 projectId;
+  final String name;
+  final String mode;
+  final String createdAt;
+  final PlatformInt64 pointCount;
+
+  const SurveyDto({
+    required this.id,
+    required this.projectId,
+    required this.name,
+    required this.mode,
+    required this.createdAt,
+    required this.pointCount,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      projectId.hashCode ^
+      name.hashCode ^
+      mode.hashCode ^
+      createdAt.hashCode ^
+      pointCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SurveyDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          projectId == other.projectId &&
+          name == other.name &&
+          mode == other.mode &&
+          createdAt == other.createdAt &&
+          pointCount == other.pointCount;
 }

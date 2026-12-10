@@ -3,22 +3,118 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import '../coding/parser.dart';
 import '../db/models.dart';
 import '../frb_generated.dart';
+import '../math/helmert.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 Future<void> initDatabase({required String dbPath}) =>
     RustLib.instance.api.crateApiTopoApiInitDatabase(dbPath: dbPath);
 
-Future<ProjectDto> createProject({required String name}) =>
-    RustLib.instance.api.crateApiTopoApiCreateProject(name: name);
+Future<ProjectDto> createProject({required NewProjectInput input}) =>
+    RustLib.instance.api.crateApiTopoApiCreateProject(input: input);
 
 Future<List<ProjectDto>> listProjects() =>
     RustLib.instance.api.crateApiTopoApiListProjects();
 
+Future<ProjectDto> updateProjectInfo({
+  required PlatformInt64 projectId,
+  required String name,
+  required String projectType,
+  required String clientName,
+  required String address,
+  required String notes,
+  required String referenceCode,
+}) => RustLib.instance.api.crateApiTopoApiUpdateProjectInfo(
+  projectId: projectId,
+  name: name,
+  projectType: projectType,
+  clientName: clientName,
+  address: address,
+  notes: notes,
+  referenceCode: referenceCode,
+);
+
+Future<ProjectDto> duplicateProject({
+  required PlatformInt64 projectId,
+  required String newName,
+}) => RustLib.instance.api.crateApiTopoApiDuplicateProject(
+  projectId: projectId,
+  newName: newName,
+);
+
+Future<void> deleteProject({required PlatformInt64 projectId}) =>
+    RustLib.instance.api.crateApiTopoApiDeleteProject(projectId: projectId);
+
+Future<SurveyDto> createSurvey({
+  required PlatformInt64 projectId,
+  required String name,
+  required String mode,
+}) => RustLib.instance.api.crateApiTopoApiCreateSurvey(
+  projectId: projectId,
+  name: name,
+  mode: mode,
+);
+
+Future<List<SurveyDto>> listSurveys({required PlatformInt64 projectId}) =>
+    RustLib.instance.api.crateApiTopoApiListSurveys(projectId: projectId);
+
+Future<void> deleteSurvey({required PlatformInt64 surveyId}) =>
+    RustLib.instance.api.crateApiTopoApiDeleteSurvey(surveyId: surveyId);
+
+Future<List<ProjectPhotoDto>> listProjectPhotos({
+  required PlatformInt64 projectId,
+}) =>
+    RustLib.instance.api.crateApiTopoApiListProjectPhotos(projectId: projectId);
+
+Future<ProjectPhotoDto> addProjectPhoto({
+  required PlatformInt64 projectId,
+  PlatformInt64? surveyId,
+  required String filePath,
+  required String caption,
+}) => RustLib.instance.api.crateApiTopoApiAddProjectPhoto(
+  projectId: projectId,
+  surveyId: surveyId,
+  filePath: filePath,
+  caption: caption,
+);
+
+Future<void> deleteProjectPhoto({required PlatformInt64 photoId}) =>
+    RustLib.instance.api.crateApiTopoApiDeleteProjectPhoto(photoId: photoId);
+
+Future<List<ProjectNoteDto>> listProjectNotes({
+  required PlatformInt64 projectId,
+}) =>
+    RustLib.instance.api.crateApiTopoApiListProjectNotes(projectId: projectId);
+
+Future<ProjectNoteDto> addProjectNote({
+  required PlatformInt64 projectId,
+  required String title,
+  required String content,
+}) => RustLib.instance.api.crateApiTopoApiAddProjectNote(
+  projectId: projectId,
+  title: title,
+  content: content,
+);
+
+Future<ProjectNoteDto> updateProjectNote({
+  required PlatformInt64 noteId,
+  required String title,
+  required String content,
+}) => RustLib.instance.api.crateApiTopoApiUpdateProjectNote(
+  noteId: noteId,
+  title: title,
+  content: content,
+);
+
+Future<void> deleteProjectNote({required PlatformInt64 noteId}) =>
+    RustLib.instance.api.crateApiTopoApiDeleteProjectNote(noteId: noteId);
+
 Future<StationDto> createStation({
   required PlatformInt64 projectId,
+  required PlatformInt64 surveyId,
   required String name,
   required double x,
   required double y,
@@ -28,6 +124,7 @@ Future<StationDto> createStation({
   required bool setActive,
 }) => RustLib.instance.api.crateApiTopoApiCreateStation(
   projectId: projectId,
+  surveyId: surveyId,
   name: name,
   x: x,
   y: y,
@@ -37,36 +134,54 @@ Future<StationDto> createStation({
   setActive: setActive,
 );
 
-Future<List<StationDto>> listStations({required PlatformInt64 projectId}) =>
-    RustLib.instance.api.crateApiTopoApiListStations(projectId: projectId);
+Future<List<StationDto>> listSurveyStations({
+  required PlatformInt64 surveyId,
+}) =>
+    RustLib.instance.api.crateApiTopoApiListSurveyStations(surveyId: surveyId);
 
 Future<void> setActiveStation({
-  required PlatformInt64 projectId,
+  required PlatformInt64 surveyId,
   required PlatformInt64 stationId,
 }) => RustLib.instance.api.crateApiTopoApiSetActiveStation(
-  projectId: projectId,
+  surveyId: surveyId,
   stationId: stationId,
 );
 
 Future<MeasuredPointDto> addObservation({required NewObservationInput input}) =>
     RustLib.instance.api.crateApiTopoApiAddObservation(input: input);
 
-Future<List<MeasuredPointDto>> listProjectPoints({
-  required PlatformInt64 projectId,
-}) =>
-    RustLib.instance.api.crateApiTopoApiListProjectPoints(projectId: projectId);
+Future<List<MeasuredPointDto>> listSurveyPoints({
+  required PlatformInt64 surveyId,
+}) => RustLib.instance.api.crateApiTopoApiListSurveyPoints(surveyId: surveyId);
 
 Future<BigInt> recomputeStationPoints({required PlatformInt64 stationId}) =>
     RustLib.instance.api.crateApiTopoApiRecomputeStationPoints(
       stationId: stationId,
     );
 
-Future<String> getNextPointNumber({required PlatformInt64 projectId}) => RustLib
-    .instance
-    .api
-    .crateApiTopoApiGetNextPointNumber(projectId: projectId);
+Future<String> getNextPointNumber({required PlatformInt64 surveyId}) =>
+    RustLib.instance.api.crateApiTopoApiGetNextPointNumber(surveyId: surveyId);
 
 Future<void> deleteObservation({required PlatformInt64 observationId}) =>
     RustLib.instance.api.crateApiTopoApiDeleteObservation(
       observationId: observationId,
     );
+
+Future<HelmertResult> computeHelmertResection({
+  required List<HelmertReferenceInput> references,
+  required double instrumentHeight,
+  required bool useScale,
+}) => RustLib.instance.api.crateApiTopoApiComputeHelmertResection(
+  references: references,
+  instrumentHeight: instrumentHeight,
+  useScale: useScale,
+);
+
+Future<List<CodingRuleDto>> listCodingRules() =>
+    RustLib.instance.api.crateApiTopoApiListCodingRules();
+
+Future<void> upsertCodingRule({required CodingRuleDto rule}) =>
+    RustLib.instance.api.crateApiTopoApiUpsertCodingRule(rule: rule);
+
+Future<CadSceneDto> buildSurveyCadScene({required PlatformInt64 surveyId}) =>
+    RustLib.instance.api.crateApiTopoApiBuildSurveyCadScene(surveyId: surveyId);

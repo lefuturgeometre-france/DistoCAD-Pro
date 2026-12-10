@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/topo_api.dart';
+import 'coding/parser.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -12,6 +13,7 @@ import 'db/models.dart';
 import 'frb_generated.dart';
 import 'frb_generated.io.dart'
     if (dart.library.js_interop) 'frb_generated.web.dart';
+import 'math/helmert.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -68,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1392191108;
+  int get rustContentHash => -848409606;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -84,10 +86,36 @@ abstract class RustLibApi extends BaseApi {
     required NewObservationInput input,
   });
 
-  Future<ProjectDto> crateApiTopoApiCreateProject({required String name});
+  Future<ProjectNoteDto> crateApiTopoApiAddProjectNote({
+    required PlatformInt64 projectId,
+    required String title,
+    required String content,
+  });
+
+  Future<ProjectPhotoDto> crateApiTopoApiAddProjectPhoto({
+    required PlatformInt64 projectId,
+    PlatformInt64? surveyId,
+    required String filePath,
+    required String caption,
+  });
+
+  Future<CadSceneDto> crateApiTopoApiBuildSurveyCadScene({
+    required PlatformInt64 surveyId,
+  });
+
+  Future<HelmertResult> crateApiTopoApiComputeHelmertResection({
+    required List<HelmertReferenceInput> references,
+    required double instrumentHeight,
+    required bool useScale,
+  });
+
+  Future<ProjectDto> crateApiTopoApiCreateProject({
+    required NewProjectInput input,
+  });
 
   Future<StationDto> crateApiTopoApiCreateStation({
     required PlatformInt64 projectId,
+    required PlatformInt64 surveyId,
     required String name,
     required double x,
     required double y,
@@ -97,23 +125,60 @@ abstract class RustLibApi extends BaseApi {
     required bool setActive,
   });
 
+  Future<SurveyDto> crateApiTopoApiCreateSurvey({
+    required PlatformInt64 projectId,
+    required String name,
+    required String mode,
+  });
+
   Future<void> crateApiTopoApiDeleteObservation({
     required PlatformInt64 observationId,
   });
 
-  Future<String> crateApiTopoApiGetNextPointNumber({
+  Future<void> crateApiTopoApiDeleteProject({required PlatformInt64 projectId});
+
+  Future<void> crateApiTopoApiDeleteProjectNote({
+    required PlatformInt64 noteId,
+  });
+
+  Future<void> crateApiTopoApiDeleteProjectPhoto({
+    required PlatformInt64 photoId,
+  });
+
+  Future<void> crateApiTopoApiDeleteSurvey({required PlatformInt64 surveyId});
+
+  Future<ProjectDto> crateApiTopoApiDuplicateProject({
     required PlatformInt64 projectId,
+    required String newName,
+  });
+
+  Future<String> crateApiTopoApiGetNextPointNumber({
+    required PlatformInt64 surveyId,
   });
 
   Future<void> crateApiTopoApiInitDatabase({required String dbPath});
 
-  Future<List<MeasuredPointDto>> crateApiTopoApiListProjectPoints({
+  Future<List<CodingRuleDto>> crateApiTopoApiListCodingRules();
+
+  Future<List<ProjectNoteDto>> crateApiTopoApiListProjectNotes({
+    required PlatformInt64 projectId,
+  });
+
+  Future<List<ProjectPhotoDto>> crateApiTopoApiListProjectPhotos({
     required PlatformInt64 projectId,
   });
 
   Future<List<ProjectDto>> crateApiTopoApiListProjects();
 
-  Future<List<StationDto>> crateApiTopoApiListStations({
+  Future<List<MeasuredPointDto>> crateApiTopoApiListSurveyPoints({
+    required PlatformInt64 surveyId,
+  });
+
+  Future<List<StationDto>> crateApiTopoApiListSurveyStations({
+    required PlatformInt64 surveyId,
+  });
+
+  Future<List<SurveyDto>> crateApiTopoApiListSurveys({
     required PlatformInt64 projectId,
   });
 
@@ -122,9 +187,27 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<void> crateApiTopoApiSetActiveStation({
-    required PlatformInt64 projectId,
+    required PlatformInt64 surveyId,
     required PlatformInt64 stationId,
   });
+
+  Future<ProjectDto> crateApiTopoApiUpdateProjectInfo({
+    required PlatformInt64 projectId,
+    required String name,
+    required String projectType,
+    required String clientName,
+    required String address,
+    required String notes,
+    required String referenceCode,
+  });
+
+  Future<ProjectNoteDto> crateApiTopoApiUpdateProjectNote({
+    required PlatformInt64 noteId,
+    required String title,
+    required String content,
+  });
+
+  Future<void> crateApiTopoApiUpsertCodingRule({required CodingRuleDto rule});
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -166,12 +249,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "add_observation", argNames: ["input"]);
 
   @override
-  Future<ProjectDto> crateApiTopoApiCreateProject({required String name}) {
+  Future<ProjectNoteDto> crateApiTopoApiAddProjectNote({
+    required PlatformInt64 projectId,
+    required String title,
+    required String content,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(name, serializer);
+          sse_encode_i_64(projectId, serializer);
+          sse_encode_String(title, serializer);
+          sse_encode_String(content, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -180,22 +269,165 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
+          decodeSuccessData: sse_decode_project_note_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiAddProjectNoteConstMeta,
+        argValues: [projectId, title, content],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiAddProjectNoteConstMeta =>
+      const TaskConstMeta(
+        debugName: "add_project_note",
+        argNames: ["projectId", "title", "content"],
+      );
+
+  @override
+  Future<ProjectPhotoDto> crateApiTopoApiAddProjectPhoto({
+    required PlatformInt64 projectId,
+    PlatformInt64? surveyId,
+    required String filePath,
+    required String caption,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(projectId, serializer);
+          sse_encode_opt_box_autoadd_i_64(surveyId, serializer);
+          sse_encode_String(filePath, serializer);
+          sse_encode_String(caption, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_project_photo_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiAddProjectPhotoConstMeta,
+        argValues: [projectId, surveyId, filePath, caption],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiAddProjectPhotoConstMeta =>
+      const TaskConstMeta(
+        debugName: "add_project_photo",
+        argNames: ["projectId", "surveyId", "filePath", "caption"],
+      );
+
+  @override
+  Future<CadSceneDto> crateApiTopoApiBuildSurveyCadScene({
+    required PlatformInt64 surveyId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(surveyId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_cad_scene_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiBuildSurveyCadSceneConstMeta,
+        argValues: [surveyId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiBuildSurveyCadSceneConstMeta =>
+      const TaskConstMeta(
+        debugName: "build_survey_cad_scene",
+        argNames: ["surveyId"],
+      );
+
+  @override
+  Future<HelmertResult> crateApiTopoApiComputeHelmertResection({
+    required List<HelmertReferenceInput> references,
+    required double instrumentHeight,
+    required bool useScale,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_helmert_reference_input(references, serializer);
+          sse_encode_f_64(instrumentHeight, serializer);
+          sse_encode_bool(useScale, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_helmert_result,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiComputeHelmertResectionConstMeta,
+        argValues: [references, instrumentHeight, useScale],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiComputeHelmertResectionConstMeta =>
+      const TaskConstMeta(
+        debugName: "compute_helmert_resection",
+        argNames: ["references", "instrumentHeight", "useScale"],
+      );
+
+  @override
+  Future<ProjectDto> crateApiTopoApiCreateProject({
+    required NewProjectInput input,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_new_project_input(input, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
           decodeSuccessData: sse_decode_project_dto,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiTopoApiCreateProjectConstMeta,
-        argValues: [name],
+        argValues: [input],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiTopoApiCreateProjectConstMeta =>
-      const TaskConstMeta(debugName: "create_project", argNames: ["name"]);
+      const TaskConstMeta(debugName: "create_project", argNames: ["input"]);
 
   @override
   Future<StationDto> crateApiTopoApiCreateStation({
     required PlatformInt64 projectId,
+    required PlatformInt64 surveyId,
     required String name,
     required double x,
     required double y,
@@ -209,6 +441,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_i_64(projectId, serializer);
+          sse_encode_i_64(surveyId, serializer);
           sse_encode_String(name, serializer);
           sse_encode_f_64(x, serializer);
           sse_encode_f_64(y, serializer);
@@ -219,7 +452,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 7,
             port: port_,
           );
         },
@@ -230,6 +463,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         constMeta: kCrateApiTopoApiCreateStationConstMeta,
         argValues: [
           projectId,
+          surveyId,
           name,
           x,
           y,
@@ -248,6 +482,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "create_station",
         argNames: [
           "projectId",
+          "surveyId",
           "name",
           "x",
           "y",
@@ -256,6 +491,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "instrumentHeight",
           "setActive",
         ],
+      );
+
+  @override
+  Future<SurveyDto> crateApiTopoApiCreateSurvey({
+    required PlatformInt64 projectId,
+    required String name,
+    required String mode,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(projectId, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(mode, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_survey_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiCreateSurveyConstMeta,
+        argValues: [projectId, name, mode],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiCreateSurveyConstMeta =>
+      const TaskConstMeta(
+        debugName: "create_survey",
+        argNames: ["projectId", "name", "mode"],
       );
 
   @override
@@ -270,7 +542,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 9,
             port: port_,
           );
         },
@@ -292,7 +564,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<String> crateApiTopoApiGetNextPointNumber({
+  Future<void> crateApiTopoApiDeleteProject({
     required PlatformInt64 projectId,
   }) {
     return handler.executeNormal(
@@ -303,7 +575,166 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiDeleteProjectConstMeta,
+        argValues: [projectId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiDeleteProjectConstMeta =>
+      const TaskConstMeta(debugName: "delete_project", argNames: ["projectId"]);
+
+  @override
+  Future<void> crateApiTopoApiDeleteProjectNote({
+    required PlatformInt64 noteId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(noteId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiDeleteProjectNoteConstMeta,
+        argValues: [noteId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiDeleteProjectNoteConstMeta =>
+      const TaskConstMeta(
+        debugName: "delete_project_note",
+        argNames: ["noteId"],
+      );
+
+  @override
+  Future<void> crateApiTopoApiDeleteProjectPhoto({
+    required PlatformInt64 photoId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(photoId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiDeleteProjectPhotoConstMeta,
+        argValues: [photoId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiDeleteProjectPhotoConstMeta =>
+      const TaskConstMeta(
+        debugName: "delete_project_photo",
+        argNames: ["photoId"],
+      );
+
+  @override
+  Future<void> crateApiTopoApiDeleteSurvey({required PlatformInt64 surveyId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(surveyId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiDeleteSurveyConstMeta,
+        argValues: [surveyId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiDeleteSurveyConstMeta =>
+      const TaskConstMeta(debugName: "delete_survey", argNames: ["surveyId"]);
+
+  @override
+  Future<ProjectDto> crateApiTopoApiDuplicateProject({
+    required PlatformInt64 projectId,
+    required String newName,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(projectId, serializer);
+          sse_encode_String(newName, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_project_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiDuplicateProjectConstMeta,
+        argValues: [projectId, newName],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiDuplicateProjectConstMeta =>
+      const TaskConstMeta(
+        debugName: "duplicate_project",
+        argNames: ["projectId", "newName"],
+      );
+
+  @override
+  Future<String> crateApiTopoApiGetNextPointNumber({
+    required PlatformInt64 surveyId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(surveyId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
             port: port_,
           );
         },
@@ -312,7 +743,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiTopoApiGetNextPointNumberConstMeta,
-        argValues: [projectId],
+        argValues: [surveyId],
         apiImpl: this,
       ),
     );
@@ -321,7 +752,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiTopoApiGetNextPointNumberConstMeta =>
       const TaskConstMeta(
         debugName: "get_next_point_number",
-        argNames: ["projectId"],
+        argNames: ["surveyId"],
       );
 
   @override
@@ -334,7 +765,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 16,
             port: port_,
           );
         },
@@ -353,7 +784,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "init_database", argNames: ["dbPath"]);
 
   @override
-  Future<List<MeasuredPointDto>> crateApiTopoApiListProjectPoints({
+  Future<List<CodingRuleDto>> crateApiTopoApiListCodingRules() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_coding_rule_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiListCodingRulesConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiListCodingRulesConstMeta =>
+      const TaskConstMeta(debugName: "list_coding_rules", argNames: []);
+
+  @override
+  Future<List<ProjectNoteDto>> crateApiTopoApiListProjectNotes({
     required PlatformInt64 projectId,
   }) {
     return handler.executeNormal(
@@ -364,24 +822,57 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 18,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_measured_point_dto,
+          decodeSuccessData: sse_decode_list_project_note_dto,
           decodeErrorData: sse_decode_String,
         ),
-        constMeta: kCrateApiTopoApiListProjectPointsConstMeta,
+        constMeta: kCrateApiTopoApiListProjectNotesConstMeta,
         argValues: [projectId],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiTopoApiListProjectPointsConstMeta =>
+  TaskConstMeta get kCrateApiTopoApiListProjectNotesConstMeta =>
       const TaskConstMeta(
-        debugName: "list_project_points",
+        debugName: "list_project_notes",
+        argNames: ["projectId"],
+      );
+
+  @override
+  Future<List<ProjectPhotoDto>> crateApiTopoApiListProjectPhotos({
+    required PlatformInt64 projectId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(projectId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_project_photo_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiListProjectPhotosConstMeta,
+        argValues: [projectId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiListProjectPhotosConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_project_photos",
         argNames: ["projectId"],
       );
 
@@ -394,7 +885,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 20,
             port: port_,
           );
         },
@@ -413,7 +904,73 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "list_projects", argNames: []);
 
   @override
-  Future<List<StationDto>> crateApiTopoApiListStations({
+  Future<List<MeasuredPointDto>> crateApiTopoApiListSurveyPoints({
+    required PlatformInt64 surveyId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(surveyId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 21,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_measured_point_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiListSurveyPointsConstMeta,
+        argValues: [surveyId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiListSurveyPointsConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_survey_points",
+        argNames: ["surveyId"],
+      );
+
+  @override
+  Future<List<StationDto>> crateApiTopoApiListSurveyStations({
+    required PlatformInt64 surveyId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(surveyId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_station_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiListSurveyStationsConstMeta,
+        argValues: [surveyId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiListSurveyStationsConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_survey_stations",
+        argNames: ["surveyId"],
+      );
+
+  @override
+  Future<List<SurveyDto>> crateApiTopoApiListSurveys({
     required PlatformInt64 projectId,
   }) {
     return handler.executeNormal(
@@ -424,23 +981,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 23,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_station_dto,
+          decodeSuccessData: sse_decode_list_survey_dto,
           decodeErrorData: sse_decode_String,
         ),
-        constMeta: kCrateApiTopoApiListStationsConstMeta,
+        constMeta: kCrateApiTopoApiListSurveysConstMeta,
         argValues: [projectId],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiTopoApiListStationsConstMeta =>
-      const TaskConstMeta(debugName: "list_stations", argNames: ["projectId"]);
+  TaskConstMeta get kCrateApiTopoApiListSurveysConstMeta =>
+      const TaskConstMeta(debugName: "list_surveys", argNames: ["projectId"]);
 
   @override
   Future<BigInt> crateApiTopoApiRecomputeStationPoints({
@@ -454,7 +1011,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 24,
             port: port_,
           );
         },
@@ -477,19 +1034,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<void> crateApiTopoApiSetActiveStation({
-    required PlatformInt64 projectId,
+    required PlatformInt64 surveyId,
     required PlatformInt64 stationId,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_i_64(projectId, serializer);
+          sse_encode_i_64(surveyId, serializer);
           sse_encode_i_64(stationId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 25,
             port: port_,
           );
         },
@@ -498,7 +1055,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiTopoApiSetActiveStationConstMeta,
-        argValues: [projectId, stationId],
+        argValues: [surveyId, stationId],
         apiImpl: this,
       ),
     );
@@ -507,8 +1064,134 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiTopoApiSetActiveStationConstMeta =>
       const TaskConstMeta(
         debugName: "set_active_station",
-        argNames: ["projectId", "stationId"],
+        argNames: ["surveyId", "stationId"],
       );
+
+  @override
+  Future<ProjectDto> crateApiTopoApiUpdateProjectInfo({
+    required PlatformInt64 projectId,
+    required String name,
+    required String projectType,
+    required String clientName,
+    required String address,
+    required String notes,
+    required String referenceCode,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(projectId, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(projectType, serializer);
+          sse_encode_String(clientName, serializer);
+          sse_encode_String(address, serializer);
+          sse_encode_String(notes, serializer);
+          sse_encode_String(referenceCode, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_project_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiUpdateProjectInfoConstMeta,
+        argValues: [
+          projectId,
+          name,
+          projectType,
+          clientName,
+          address,
+          notes,
+          referenceCode,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiUpdateProjectInfoConstMeta =>
+      const TaskConstMeta(
+        debugName: "update_project_info",
+        argNames: [
+          "projectId",
+          "name",
+          "projectType",
+          "clientName",
+          "address",
+          "notes",
+          "referenceCode",
+        ],
+      );
+
+  @override
+  Future<ProjectNoteDto> crateApiTopoApiUpdateProjectNote({
+    required PlatformInt64 noteId,
+    required String title,
+    required String content,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(noteId, serializer);
+          sse_encode_String(title, serializer);
+          sse_encode_String(content, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_project_note_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiUpdateProjectNoteConstMeta,
+        argValues: [noteId, title, content],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiUpdateProjectNoteConstMeta =>
+      const TaskConstMeta(
+        debugName: "update_project_note",
+        argNames: ["noteId", "title", "content"],
+      );
+
+  @override
+  Future<void> crateApiTopoApiUpsertCodingRule({required CodingRuleDto rule}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_coding_rule_dto(rule, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiUpsertCodingRuleConstMeta,
+        argValues: [rule],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiUpsertCodingRuleConstMeta =>
+      const TaskConstMeta(debugName: "upsert_coding_rule", argNames: ["rule"]);
 
   @protected
   String dco_decode_String(dynamic raw) {
@@ -523,11 +1206,133 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CodingRuleDto dco_decode_box_autoadd_coding_rule_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_coding_rule_dto(raw);
+  }
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_i_64(raw);
+  }
+
+  @protected
   NewObservationInput dco_decode_box_autoadd_new_observation_input(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_new_observation_input(raw);
+  }
+
+  @protected
+  NewProjectInput dco_decode_box_autoadd_new_project_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_new_project_input(raw);
+  }
+
+  @protected
+  CadArcDto dco_decode_cad_arc_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return CadArcDto(
+      layerName: dco_decode_String(arr[0]),
+      colorHex: dco_decode_String(arr[1]),
+      centerX: dco_decode_f_64(arr[2]),
+      centerY: dco_decode_f_64(arr[3]),
+      radius: dco_decode_f_64(arr[4]),
+      startAngle: dco_decode_f_64(arr[5]),
+      sweepAngle: dco_decode_f_64(arr[6]),
+    );
+  }
+
+  @protected
+  CadLayerDto dco_decode_cad_layer_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return CadLayerDto(
+      name: dco_decode_String(arr[0]),
+      colorHex: dco_decode_String(arr[1]),
+      entityCount: dco_decode_i_64(arr[2]),
+    );
+  }
+
+  @protected
+  CadPoint2D dco_decode_cad_point_2_d(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return CadPoint2D(
+      x: dco_decode_f_64(arr[0]),
+      y: dco_decode_f_64(arr[1]),
+      z: dco_decode_f_64(arr[2]),
+    );
+  }
+
+  @protected
+  CadPolylineDto dco_decode_cad_polyline_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return CadPolylineDto(
+      layerName: dco_decode_String(arr[0]),
+      colorHex: dco_decode_String(arr[1]),
+      closed: dco_decode_bool(arr[2]),
+      points: dco_decode_list_cad_point_2_d(arr[3]),
+    );
+  }
+
+  @protected
+  CadSceneDto dco_decode_cad_scene_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return CadSceneDto(
+      polylines: dco_decode_list_cad_polyline_dto(arr[0]),
+      arcs: dco_decode_list_cad_arc_dto(arr[1]),
+      symbols: dco_decode_list_cad_symbol_dto(arr[2]),
+      layers: dco_decode_list_cad_layer_dto(arr[3]),
+    );
+  }
+
+  @protected
+  CadSymbolDto dco_decode_cad_symbol_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return CadSymbolDto(
+      layerName: dco_decode_String(arr[0]),
+      colorHex: dco_decode_String(arr[1]),
+      symbolType: dco_decode_String(arr[2]),
+      x: dco_decode_f_64(arr[3]),
+      y: dco_decode_f_64(arr[4]),
+      size: dco_decode_f_64(arr[5]),
+      label: dco_decode_String(arr[6]),
+    );
+  }
+
+  @protected
+  CodingRuleDto dco_decode_coding_rule_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return CodingRuleDto(
+      code: dco_decode_String(arr[0]),
+      layerName: dco_decode_String(arr[1]),
+      colorHex: dco_decode_String(arr[2]),
+      symbolType: dco_decode_String(arr[3]),
+      defaultSize: dco_decode_f_64(arr[4]),
+      description: dco_decode_String(arr[5]),
+    );
   }
 
   @protected
@@ -537,9 +1342,112 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  HelmertReferenceInput dco_decode_helmert_reference_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return HelmertReferenceInput(
+      label: dco_decode_String(arr[0]),
+      knownX: dco_decode_f_64(arr[1]),
+      knownY: dco_decode_f_64(arr[2]),
+      knownZ: dco_decode_f_64(arr[3]),
+      hzRad: dco_decode_f_64(arr[4]),
+      vRad: dco_decode_f_64(arr[5]),
+      slopeDist: dco_decode_f_64(arr[6]),
+      targetHeight: dco_decode_f_64(arr[7]),
+    );
+  }
+
+  @protected
+  HelmertResidual dco_decode_helmert_residual(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return HelmertResidual(
+      label: dco_decode_String(arr[0]),
+      dx: dco_decode_f_64(arr[1]),
+      dy: dco_decode_f_64(arr[2]),
+      dxy: dco_decode_f_64(arr[3]),
+      dz: dco_decode_f_64(arr[4]),
+    );
+  }
+
+  @protected
+  HelmertResult dco_decode_helmert_result(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return HelmertResult(
+      stationX: dco_decode_f_64(arr[0]),
+      stationY: dco_decode_f_64(arr[1]),
+      stationZ: dco_decode_f_64(arr[2]),
+      g0OrientationRad: dco_decode_f_64(arr[3]),
+      scaleFactor: dco_decode_f_64(arr[4]),
+      rmsXy: dco_decode_f_64(arr[5]),
+      rmsZ: dco_decode_f_64(arr[6]),
+      residuals: dco_decode_list_helmert_residual(arr[7]),
+    );
+  }
+
+  @protected
   PlatformInt64 dco_decode_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dcoDecodeI64(raw);
+  }
+
+  @protected
+  List<CadArcDto> dco_decode_list_cad_arc_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_cad_arc_dto).toList();
+  }
+
+  @protected
+  List<CadLayerDto> dco_decode_list_cad_layer_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_cad_layer_dto).toList();
+  }
+
+  @protected
+  List<CadPoint2D> dco_decode_list_cad_point_2_d(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_cad_point_2_d).toList();
+  }
+
+  @protected
+  List<CadPolylineDto> dco_decode_list_cad_polyline_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_cad_polyline_dto).toList();
+  }
+
+  @protected
+  List<CadSymbolDto> dco_decode_list_cad_symbol_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_cad_symbol_dto).toList();
+  }
+
+  @protected
+  List<CodingRuleDto> dco_decode_list_coding_rule_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_coding_rule_dto).toList();
+  }
+
+  @protected
+  List<HelmertReferenceInput> dco_decode_list_helmert_reference_input(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_helmert_reference_input)
+        .toList();
+  }
+
+  @protected
+  List<HelmertResidual> dco_decode_list_helmert_residual(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_helmert_residual).toList();
   }
 
   @protected
@@ -561,20 +1469,64 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ProjectNoteDto> dco_decode_list_project_note_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_project_note_dto).toList();
+  }
+
+  @protected
+  List<ProjectPhotoDto> dco_decode_list_project_photo_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_project_photo_dto).toList();
+  }
+
+  @protected
   List<StationDto> dco_decode_list_station_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_station_dto).toList();
   }
 
   @protected
+  List<SurveyDto> dco_decode_list_survey_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_survey_dto).toList();
+  }
+
+  @protected
   MeasuredPointDto dco_decode_measured_point_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return MeasuredPointDto(
       observationId: dco_decode_i_64(arr[0]),
       projectId: dco_decode_i_64(arr[1]),
+      surveyId: dco_decode_i_64(arr[2]),
+      stationId: dco_decode_i_64(arr[3]),
+      pointNumber: dco_decode_String(arr[4]),
+      hzRad: dco_decode_f_64(arr[5]),
+      vRad: dco_decode_f_64(arr[6]),
+      slopeDist: dco_decode_f_64(arr[7]),
+      targetHeight: dco_decode_f_64(arr[8]),
+      code: dco_decode_String(arr[9]),
+      label: dco_decode_String(arr[10]),
+      mode: dco_decode_String(arr[11]),
+      timestamp: dco_decode_String(arr[12]),
+      x: dco_decode_f_64(arr[13]),
+      y: dco_decode_f_64(arr[14]),
+      z: dco_decode_f_64(arr[15]),
+    );
+  }
+
+  @protected
+  NewObservationInput dco_decode_new_observation_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return NewObservationInput(
+      projectId: dco_decode_i_64(arr[0]),
+      surveyId: dco_decode_i_64(arr[1]),
       stationId: dco_decode_i_64(arr[2]),
       pointNumber: dco_decode_String(arr[3]),
       hzRad: dco_decode_f_64(arr[4]),
@@ -584,44 +1536,81 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       code: dco_decode_String(arr[8]),
       label: dco_decode_String(arr[9]),
       mode: dco_decode_String(arr[10]),
-      timestamp: dco_decode_String(arr[11]),
-      x: dco_decode_f_64(arr[12]),
-      y: dco_decode_f_64(arr[13]),
-      z: dco_decode_f_64(arr[14]),
     );
   }
 
   @protected
-  NewObservationInput dco_decode_new_observation_input(dynamic raw) {
+  NewProjectInput dco_decode_new_project_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
-    return NewObservationInput(
-      projectId: dco_decode_i_64(arr[0]),
-      stationId: dco_decode_i_64(arr[1]),
-      pointNumber: dco_decode_String(arr[2]),
-      hzRad: dco_decode_f_64(arr[3]),
-      vRad: dco_decode_f_64(arr[4]),
-      slopeDist: dco_decode_f_64(arr[5]),
-      targetHeight: dco_decode_f_64(arr[6]),
-      code: dco_decode_String(arr[7]),
-      label: dco_decode_String(arr[8]),
-      mode: dco_decode_String(arr[9]),
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return NewProjectInput(
+      name: dco_decode_String(arr[0]),
+      projectType: dco_decode_String(arr[1]),
+      clientName: dco_decode_String(arr[2]),
+      address: dco_decode_String(arr[3]),
+      notes: dco_decode_String(arr[4]),
+      referenceCode: dco_decode_String(arr[5]),
     );
+  }
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
   }
 
   @protected
   ProjectDto dco_decode_project_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return ProjectDto(
       id: dco_decode_i_64(arr[0]),
       name: dco_decode_String(arr[1]),
-      createdAt: dco_decode_String(arr[2]),
-      updatedAt: dco_decode_String(arr[3]),
+      projectType: dco_decode_String(arr[2]),
+      clientName: dco_decode_String(arr[3]),
+      address: dco_decode_String(arr[4]),
+      notes: dco_decode_String(arr[5]),
+      referenceCode: dco_decode_String(arr[6]),
+      createdAt: dco_decode_String(arr[7]),
+      updatedAt: dco_decode_String(arr[8]),
+      surveyCount: dco_decode_i_64(arr[9]),
+      photoCount: dco_decode_i_64(arr[10]),
+      pointCount: dco_decode_i_64(arr[11]),
+    );
+  }
+
+  @protected
+  ProjectNoteDto dco_decode_project_note_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return ProjectNoteDto(
+      id: dco_decode_i_64(arr[0]),
+      projectId: dco_decode_i_64(arr[1]),
+      title: dco_decode_String(arr[2]),
+      content: dco_decode_String(arr[3]),
+      createdAt: dco_decode_String(arr[4]),
+    );
+  }
+
+  @protected
+  ProjectPhotoDto dco_decode_project_photo_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return ProjectPhotoDto(
+      id: dco_decode_i_64(arr[0]),
+      projectId: dco_decode_i_64(arr[1]),
+      surveyId: dco_decode_opt_box_autoadd_i_64(arr[2]),
+      filePath: dco_decode_String(arr[3]),
+      caption: dco_decode_String(arr[4]),
+      takenAt: dco_decode_String(arr[5]),
     );
   }
 
@@ -629,18 +1618,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StationDto dco_decode_station_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return StationDto(
       id: dco_decode_i_64(arr[0]),
       projectId: dco_decode_i_64(arr[1]),
+      surveyId: dco_decode_i_64(arr[2]),
+      name: dco_decode_String(arr[3]),
+      x: dco_decode_f_64(arr[4]),
+      y: dco_decode_f_64(arr[5]),
+      z: dco_decode_f_64(arr[6]),
+      g0Orientation: dco_decode_f_64(arr[7]),
+      instrumentHeight: dco_decode_f_64(arr[8]),
+      isActive: dco_decode_bool(arr[9]),
+    );
+  }
+
+  @protected
+  SurveyDto dco_decode_survey_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return SurveyDto(
+      id: dco_decode_i_64(arr[0]),
+      projectId: dco_decode_i_64(arr[1]),
       name: dco_decode_String(arr[2]),
-      x: dco_decode_f_64(arr[3]),
-      y: dco_decode_f_64(arr[4]),
-      z: dco_decode_f_64(arr[5]),
-      g0Orientation: dco_decode_f_64(arr[6]),
-      instrumentHeight: dco_decode_f_64(arr[7]),
-      isActive: dco_decode_bool(arr[8]),
+      mode: dco_decode_String(arr[3]),
+      createdAt: dco_decode_String(arr[4]),
+      pointCount: dco_decode_i_64(arr[5]),
     );
   }
 
@@ -676,11 +1682,146 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CodingRuleDto sse_decode_box_autoadd_coding_rule_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_coding_rule_dto(deserializer));
+  }
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_i_64(deserializer));
+  }
+
+  @protected
   NewObservationInput sse_decode_box_autoadd_new_observation_input(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_new_observation_input(deserializer));
+  }
+
+  @protected
+  NewProjectInput sse_decode_box_autoadd_new_project_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_new_project_input(deserializer));
+  }
+
+  @protected
+  CadArcDto sse_decode_cad_arc_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_layerName = sse_decode_String(deserializer);
+    var var_colorHex = sse_decode_String(deserializer);
+    var var_centerX = sse_decode_f_64(deserializer);
+    var var_centerY = sse_decode_f_64(deserializer);
+    var var_radius = sse_decode_f_64(deserializer);
+    var var_startAngle = sse_decode_f_64(deserializer);
+    var var_sweepAngle = sse_decode_f_64(deserializer);
+    return CadArcDto(
+      layerName: var_layerName,
+      colorHex: var_colorHex,
+      centerX: var_centerX,
+      centerY: var_centerY,
+      radius: var_radius,
+      startAngle: var_startAngle,
+      sweepAngle: var_sweepAngle,
+    );
+  }
+
+  @protected
+  CadLayerDto sse_decode_cad_layer_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_colorHex = sse_decode_String(deserializer);
+    var var_entityCount = sse_decode_i_64(deserializer);
+    return CadLayerDto(
+      name: var_name,
+      colorHex: var_colorHex,
+      entityCount: var_entityCount,
+    );
+  }
+
+  @protected
+  CadPoint2D sse_decode_cad_point_2_d(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_x = sse_decode_f_64(deserializer);
+    var var_y = sse_decode_f_64(deserializer);
+    var var_z = sse_decode_f_64(deserializer);
+    return CadPoint2D(x: var_x, y: var_y, z: var_z);
+  }
+
+  @protected
+  CadPolylineDto sse_decode_cad_polyline_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_layerName = sse_decode_String(deserializer);
+    var var_colorHex = sse_decode_String(deserializer);
+    var var_closed = sse_decode_bool(deserializer);
+    var var_points = sse_decode_list_cad_point_2_d(deserializer);
+    return CadPolylineDto(
+      layerName: var_layerName,
+      colorHex: var_colorHex,
+      closed: var_closed,
+      points: var_points,
+    );
+  }
+
+  @protected
+  CadSceneDto sse_decode_cad_scene_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_polylines = sse_decode_list_cad_polyline_dto(deserializer);
+    var var_arcs = sse_decode_list_cad_arc_dto(deserializer);
+    var var_symbols = sse_decode_list_cad_symbol_dto(deserializer);
+    var var_layers = sse_decode_list_cad_layer_dto(deserializer);
+    return CadSceneDto(
+      polylines: var_polylines,
+      arcs: var_arcs,
+      symbols: var_symbols,
+      layers: var_layers,
+    );
+  }
+
+  @protected
+  CadSymbolDto sse_decode_cad_symbol_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_layerName = sse_decode_String(deserializer);
+    var var_colorHex = sse_decode_String(deserializer);
+    var var_symbolType = sse_decode_String(deserializer);
+    var var_x = sse_decode_f_64(deserializer);
+    var var_y = sse_decode_f_64(deserializer);
+    var var_size = sse_decode_f_64(deserializer);
+    var var_label = sse_decode_String(deserializer);
+    return CadSymbolDto(
+      layerName: var_layerName,
+      colorHex: var_colorHex,
+      symbolType: var_symbolType,
+      x: var_x,
+      y: var_y,
+      size: var_size,
+      label: var_label,
+    );
+  }
+
+  @protected
+  CodingRuleDto sse_decode_coding_rule_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_code = sse_decode_String(deserializer);
+    var var_layerName = sse_decode_String(deserializer);
+    var var_colorHex = sse_decode_String(deserializer);
+    var var_symbolType = sse_decode_String(deserializer);
+    var var_defaultSize = sse_decode_f_64(deserializer);
+    var var_description = sse_decode_String(deserializer);
+    return CodingRuleDto(
+      code: var_code,
+      layerName: var_layerName,
+      colorHex: var_colorHex,
+      symbolType: var_symbolType,
+      defaultSize: var_defaultSize,
+      description: var_description,
+    );
   }
 
   @protected
@@ -690,9 +1831,182 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  HelmertReferenceInput sse_decode_helmert_reference_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_label = sse_decode_String(deserializer);
+    var var_knownX = sse_decode_f_64(deserializer);
+    var var_knownY = sse_decode_f_64(deserializer);
+    var var_knownZ = sse_decode_f_64(deserializer);
+    var var_hzRad = sse_decode_f_64(deserializer);
+    var var_vRad = sse_decode_f_64(deserializer);
+    var var_slopeDist = sse_decode_f_64(deserializer);
+    var var_targetHeight = sse_decode_f_64(deserializer);
+    return HelmertReferenceInput(
+      label: var_label,
+      knownX: var_knownX,
+      knownY: var_knownY,
+      knownZ: var_knownZ,
+      hzRad: var_hzRad,
+      vRad: var_vRad,
+      slopeDist: var_slopeDist,
+      targetHeight: var_targetHeight,
+    );
+  }
+
+  @protected
+  HelmertResidual sse_decode_helmert_residual(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_label = sse_decode_String(deserializer);
+    var var_dx = sse_decode_f_64(deserializer);
+    var var_dy = sse_decode_f_64(deserializer);
+    var var_dxy = sse_decode_f_64(deserializer);
+    var var_dz = sse_decode_f_64(deserializer);
+    return HelmertResidual(
+      label: var_label,
+      dx: var_dx,
+      dy: var_dy,
+      dxy: var_dxy,
+      dz: var_dz,
+    );
+  }
+
+  @protected
+  HelmertResult sse_decode_helmert_result(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_stationX = sse_decode_f_64(deserializer);
+    var var_stationY = sse_decode_f_64(deserializer);
+    var var_stationZ = sse_decode_f_64(deserializer);
+    var var_g0OrientationRad = sse_decode_f_64(deserializer);
+    var var_scaleFactor = sse_decode_f_64(deserializer);
+    var var_rmsXy = sse_decode_f_64(deserializer);
+    var var_rmsZ = sse_decode_f_64(deserializer);
+    var var_residuals = sse_decode_list_helmert_residual(deserializer);
+    return HelmertResult(
+      stationX: var_stationX,
+      stationY: var_stationY,
+      stationZ: var_stationZ,
+      g0OrientationRad: var_g0OrientationRad,
+      scaleFactor: var_scaleFactor,
+      rmsXy: var_rmsXy,
+      rmsZ: var_rmsZ,
+      residuals: var_residuals,
+    );
+  }
+
+  @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
+  List<CadArcDto> sse_decode_list_cad_arc_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CadArcDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_cad_arc_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<CadLayerDto> sse_decode_list_cad_layer_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CadLayerDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_cad_layer_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<CadPoint2D> sse_decode_list_cad_point_2_d(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CadPoint2D>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_cad_point_2_d(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<CadPolylineDto> sse_decode_list_cad_polyline_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CadPolylineDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_cad_polyline_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<CadSymbolDto> sse_decode_list_cad_symbol_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CadSymbolDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_cad_symbol_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<CodingRuleDto> sse_decode_list_coding_rule_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CodingRuleDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_coding_rule_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<HelmertReferenceInput> sse_decode_list_helmert_reference_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <HelmertReferenceInput>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_helmert_reference_input(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<HelmertResidual> sse_decode_list_helmert_residual(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <HelmertResidual>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_helmert_residual(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -729,6 +2043,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ProjectNoteDto> sse_decode_list_project_note_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ProjectNoteDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_project_note_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ProjectPhotoDto> sse_decode_list_project_photo_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ProjectPhotoDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_project_photo_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<StationDto> sse_decode_list_station_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -741,10 +2083,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<SurveyDto> sse_decode_list_survey_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SurveyDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_survey_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   MeasuredPointDto sse_decode_measured_point_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_observationId = sse_decode_i_64(deserializer);
     var var_projectId = sse_decode_i_64(deserializer);
+    var var_surveyId = sse_decode_i_64(deserializer);
     var var_stationId = sse_decode_i_64(deserializer);
     var var_pointNumber = sse_decode_String(deserializer);
     var var_hzRad = sse_decode_f_64(deserializer);
@@ -761,6 +2116,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return MeasuredPointDto(
       observationId: var_observationId,
       projectId: var_projectId,
+      surveyId: var_surveyId,
       stationId: var_stationId,
       pointNumber: var_pointNumber,
       hzRad: var_hzRad,
@@ -783,6 +2139,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_projectId = sse_decode_i_64(deserializer);
+    var var_surveyId = sse_decode_i_64(deserializer);
     var var_stationId = sse_decode_i_64(deserializer);
     var var_pointNumber = sse_decode_String(deserializer);
     var var_hzRad = sse_decode_f_64(deserializer);
@@ -794,6 +2151,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_mode = sse_decode_String(deserializer);
     return NewObservationInput(
       projectId: var_projectId,
+      surveyId: var_surveyId,
       stationId: var_stationId,
       pointNumber: var_pointNumber,
       hzRad: var_hzRad,
@@ -807,17 +2165,99 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  NewProjectInput sse_decode_new_project_input(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_projectType = sse_decode_String(deserializer);
+    var var_clientName = sse_decode_String(deserializer);
+    var var_address = sse_decode_String(deserializer);
+    var var_notes = sse_decode_String(deserializer);
+    var var_referenceCode = sse_decode_String(deserializer);
+    return NewProjectInput(
+      name: var_name,
+      projectType: var_projectType,
+      clientName: var_clientName,
+      address: var_address,
+      notes: var_notes,
+      referenceCode: var_referenceCode,
+    );
+  }
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_i_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   ProjectDto sse_decode_project_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_i_64(deserializer);
     var var_name = sse_decode_String(deserializer);
+    var var_projectType = sse_decode_String(deserializer);
+    var var_clientName = sse_decode_String(deserializer);
+    var var_address = sse_decode_String(deserializer);
+    var var_notes = sse_decode_String(deserializer);
+    var var_referenceCode = sse_decode_String(deserializer);
     var var_createdAt = sse_decode_String(deserializer);
     var var_updatedAt = sse_decode_String(deserializer);
+    var var_surveyCount = sse_decode_i_64(deserializer);
+    var var_photoCount = sse_decode_i_64(deserializer);
+    var var_pointCount = sse_decode_i_64(deserializer);
     return ProjectDto(
       id: var_id,
       name: var_name,
+      projectType: var_projectType,
+      clientName: var_clientName,
+      address: var_address,
+      notes: var_notes,
+      referenceCode: var_referenceCode,
       createdAt: var_createdAt,
       updatedAt: var_updatedAt,
+      surveyCount: var_surveyCount,
+      photoCount: var_photoCount,
+      pointCount: var_pointCount,
+    );
+  }
+
+  @protected
+  ProjectNoteDto sse_decode_project_note_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_64(deserializer);
+    var var_projectId = sse_decode_i_64(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    var var_createdAt = sse_decode_String(deserializer);
+    return ProjectNoteDto(
+      id: var_id,
+      projectId: var_projectId,
+      title: var_title,
+      content: var_content,
+      createdAt: var_createdAt,
+    );
+  }
+
+  @protected
+  ProjectPhotoDto sse_decode_project_photo_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_64(deserializer);
+    var var_projectId = sse_decode_i_64(deserializer);
+    var var_surveyId = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_filePath = sse_decode_String(deserializer);
+    var var_caption = sse_decode_String(deserializer);
+    var var_takenAt = sse_decode_String(deserializer);
+    return ProjectPhotoDto(
+      id: var_id,
+      projectId: var_projectId,
+      surveyId: var_surveyId,
+      filePath: var_filePath,
+      caption: var_caption,
+      takenAt: var_takenAt,
     );
   }
 
@@ -826,6 +2266,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_i_64(deserializer);
     var var_projectId = sse_decode_i_64(deserializer);
+    var var_surveyId = sse_decode_i_64(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_x = sse_decode_f_64(deserializer);
     var var_y = sse_decode_f_64(deserializer);
@@ -836,6 +2277,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return StationDto(
       id: var_id,
       projectId: var_projectId,
+      surveyId: var_surveyId,
       name: var_name,
       x: var_x,
       y: var_y,
@@ -843,6 +2285,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       g0Orientation: var_g0Orientation,
       instrumentHeight: var_instrumentHeight,
       isActive: var_isActive,
+    );
+  }
+
+  @protected
+  SurveyDto sse_decode_survey_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_64(deserializer);
+    var var_projectId = sse_decode_i_64(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_mode = sse_decode_String(deserializer);
+    var var_createdAt = sse_decode_String(deserializer);
+    var var_pointCount = sse_decode_i_64(deserializer);
+    return SurveyDto(
+      id: var_id,
+      projectId: var_projectId,
+      name: var_name,
+      mode: var_mode,
+      createdAt: var_createdAt,
+      pointCount: var_pointCount,
     );
   }
 
@@ -882,6 +2343,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_coding_rule_dto(
+    CodingRuleDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_coding_rule_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_new_observation_input(
     NewObservationInput self,
     SseSerializer serializer,
@@ -891,15 +2370,237 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_new_project_input(
+    NewProjectInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_new_project_input(self, serializer);
+  }
+
+  @protected
+  void sse_encode_cad_arc_dto(CadArcDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.layerName, serializer);
+    sse_encode_String(self.colorHex, serializer);
+    sse_encode_f_64(self.centerX, serializer);
+    sse_encode_f_64(self.centerY, serializer);
+    sse_encode_f_64(self.radius, serializer);
+    sse_encode_f_64(self.startAngle, serializer);
+    sse_encode_f_64(self.sweepAngle, serializer);
+  }
+
+  @protected
+  void sse_encode_cad_layer_dto(CadLayerDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.colorHex, serializer);
+    sse_encode_i_64(self.entityCount, serializer);
+  }
+
+  @protected
+  void sse_encode_cad_point_2_d(CadPoint2D self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.x, serializer);
+    sse_encode_f_64(self.y, serializer);
+    sse_encode_f_64(self.z, serializer);
+  }
+
+  @protected
+  void sse_encode_cad_polyline_dto(
+    CadPolylineDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.layerName, serializer);
+    sse_encode_String(self.colorHex, serializer);
+    sse_encode_bool(self.closed, serializer);
+    sse_encode_list_cad_point_2_d(self.points, serializer);
+  }
+
+  @protected
+  void sse_encode_cad_scene_dto(CadSceneDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_cad_polyline_dto(self.polylines, serializer);
+    sse_encode_list_cad_arc_dto(self.arcs, serializer);
+    sse_encode_list_cad_symbol_dto(self.symbols, serializer);
+    sse_encode_list_cad_layer_dto(self.layers, serializer);
+  }
+
+  @protected
+  void sse_encode_cad_symbol_dto(CadSymbolDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.layerName, serializer);
+    sse_encode_String(self.colorHex, serializer);
+    sse_encode_String(self.symbolType, serializer);
+    sse_encode_f_64(self.x, serializer);
+    sse_encode_f_64(self.y, serializer);
+    sse_encode_f_64(self.size, serializer);
+    sse_encode_String(self.label, serializer);
+  }
+
+  @protected
+  void sse_encode_coding_rule_dto(
+    CodingRuleDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.code, serializer);
+    sse_encode_String(self.layerName, serializer);
+    sse_encode_String(self.colorHex, serializer);
+    sse_encode_String(self.symbolType, serializer);
+    sse_encode_f_64(self.defaultSize, serializer);
+    sse_encode_String(self.description, serializer);
+  }
+
+  @protected
   void sse_encode_f_64(double self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putFloat64(self);
   }
 
   @protected
+  void sse_encode_helmert_reference_input(
+    HelmertReferenceInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.label, serializer);
+    sse_encode_f_64(self.knownX, serializer);
+    sse_encode_f_64(self.knownY, serializer);
+    sse_encode_f_64(self.knownZ, serializer);
+    sse_encode_f_64(self.hzRad, serializer);
+    sse_encode_f_64(self.vRad, serializer);
+    sse_encode_f_64(self.slopeDist, serializer);
+    sse_encode_f_64(self.targetHeight, serializer);
+  }
+
+  @protected
+  void sse_encode_helmert_residual(
+    HelmertResidual self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.label, serializer);
+    sse_encode_f_64(self.dx, serializer);
+    sse_encode_f_64(self.dy, serializer);
+    sse_encode_f_64(self.dxy, serializer);
+    sse_encode_f_64(self.dz, serializer);
+  }
+
+  @protected
+  void sse_encode_helmert_result(HelmertResult self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.stationX, serializer);
+    sse_encode_f_64(self.stationY, serializer);
+    sse_encode_f_64(self.stationZ, serializer);
+    sse_encode_f_64(self.g0OrientationRad, serializer);
+    sse_encode_f_64(self.scaleFactor, serializer);
+    sse_encode_f_64(self.rmsXy, serializer);
+    sse_encode_f_64(self.rmsZ, serializer);
+    sse_encode_list_helmert_residual(self.residuals, serializer);
+  }
+
+  @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putPlatformInt64(self);
+  }
+
+  @protected
+  void sse_encode_list_cad_arc_dto(
+    List<CadArcDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_cad_arc_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_cad_layer_dto(
+    List<CadLayerDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_cad_layer_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_cad_point_2_d(
+    List<CadPoint2D> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_cad_point_2_d(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_cad_polyline_dto(
+    List<CadPolylineDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_cad_polyline_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_cad_symbol_dto(
+    List<CadSymbolDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_cad_symbol_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_coding_rule_dto(
+    List<CodingRuleDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_coding_rule_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_helmert_reference_input(
+    List<HelmertReferenceInput> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_helmert_reference_input(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_helmert_residual(
+    List<HelmertResidual> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_helmert_residual(item, serializer);
+    }
   }
 
   @protected
@@ -937,6 +2638,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_project_note_dto(
+    List<ProjectNoteDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_project_note_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_project_photo_dto(
+    List<ProjectPhotoDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_project_photo_dto(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_station_dto(
     List<StationDto> self,
     SseSerializer serializer,
@@ -949,6 +2674,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_survey_dto(
+    List<SurveyDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_survey_dto(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_measured_point_dto(
     MeasuredPointDto self,
     SseSerializer serializer,
@@ -956,6 +2693,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self.observationId, serializer);
     sse_encode_i_64(self.projectId, serializer);
+    sse_encode_i_64(self.surveyId, serializer);
     sse_encode_i_64(self.stationId, serializer);
     sse_encode_String(self.pointNumber, serializer);
     sse_encode_f_64(self.hzRad, serializer);
@@ -978,6 +2716,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self.projectId, serializer);
+    sse_encode_i_64(self.surveyId, serializer);
     sse_encode_i_64(self.stationId, serializer);
     sse_encode_String(self.pointNumber, serializer);
     sse_encode_f_64(self.hzRad, serializer);
@@ -990,12 +2729,74 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_new_project_input(
+    NewProjectInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.projectType, serializer);
+    sse_encode_String(self.clientName, serializer);
+    sse_encode_String(self.address, serializer);
+    sse_encode_String(self.notes, serializer);
+    sse_encode_String(self.referenceCode, serializer);
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_i_64(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_project_dto(ProjectDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self.id, serializer);
     sse_encode_String(self.name, serializer);
+    sse_encode_String(self.projectType, serializer);
+    sse_encode_String(self.clientName, serializer);
+    sse_encode_String(self.address, serializer);
+    sse_encode_String(self.notes, serializer);
+    sse_encode_String(self.referenceCode, serializer);
     sse_encode_String(self.createdAt, serializer);
     sse_encode_String(self.updatedAt, serializer);
+    sse_encode_i_64(self.surveyCount, serializer);
+    sse_encode_i_64(self.photoCount, serializer);
+    sse_encode_i_64(self.pointCount, serializer);
+  }
+
+  @protected
+  void sse_encode_project_note_dto(
+    ProjectNoteDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.id, serializer);
+    sse_encode_i_64(self.projectId, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.content, serializer);
+    sse_encode_String(self.createdAt, serializer);
+  }
+
+  @protected
+  void sse_encode_project_photo_dto(
+    ProjectPhotoDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.id, serializer);
+    sse_encode_i_64(self.projectId, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.surveyId, serializer);
+    sse_encode_String(self.filePath, serializer);
+    sse_encode_String(self.caption, serializer);
+    sse_encode_String(self.takenAt, serializer);
   }
 
   @protected
@@ -1003,6 +2804,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self.id, serializer);
     sse_encode_i_64(self.projectId, serializer);
+    sse_encode_i_64(self.surveyId, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_f_64(self.x, serializer);
     sse_encode_f_64(self.y, serializer);
@@ -1010,6 +2812,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_64(self.g0Orientation, serializer);
     sse_encode_f_64(self.instrumentHeight, serializer);
     sse_encode_bool(self.isActive, serializer);
+  }
+
+  @protected
+  void sse_encode_survey_dto(SurveyDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.id, serializer);
+    sse_encode_i_64(self.projectId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.mode, serializer);
+    sse_encode_String(self.createdAt, serializer);
+    sse_encode_i_64(self.pointCount, serializer);
   }
 
   @protected

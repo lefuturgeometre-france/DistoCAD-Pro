@@ -1,10 +1,15 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 use chrono::Utc;
 use rusqlite::{params, Connection};
 
-use crate::db::models::{MeasuredPointDto, NewObservationInput, ProjectDto, StationDto};
+use crate::coding::parser::{default_coding_rules, CodingRuleDto};
+use crate::db::models::{
+    MeasuredPointDto, NewObservationInput, NewProjectInput, ProjectDto, ProjectNoteDto,
+    ProjectPhotoDto, StationDto, SurveyDto,
+};
 use crate::math::{polar_to_cartesian, PolarObservation, StationCoords};
 
 static DB_CONN: OnceLock<Mutex<Option<Connection>>> = OnceLock::new();
@@ -13,7 +18,7 @@ fn conn_mutex() -> &'static Mutex<Option<Connection>> {
     DB_CONN.get_or_init(|| Mutex::new(None))
 }
 
-fn with_conn<F, R>(f: F) -> Result<R, String>
+pub(crate) fn with_conn<F, R>(f: F) -> Result<R, String>
 where
     F: FnOnce(&mut Connection) -> Result<R, String>,
 {
@@ -36,8 +41,9 @@ pub fn init_database(db_path: &str) -> Result<(), String> {
         }
     }
 
-    let conn = Connection::open(db_path).map_err(|e| format!("Failed to open SQLite db: {e}"))?;
-    setup_schema(&conn)?;
+    let mut conn =
+        Connection::open(db_path).map_err(|e| format!("Failed to open SQLite db: {e}"))?;
+    setup_schema(&mut conn)?;
 
     let mut guard = conn_mutex()
         .lock()
@@ -46,7 +52,33 @@ pub fn init_database(db_path: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn setup_schema(conn: &Connection) -> Result<(), String> {
+fn table_columns(conn: &Connection, table: &str) -> Result<HashSet<String>, String> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|e| format!("Failed to inspect table {table}: {e}"))?;
+    let cols = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| format!("Failed to read columns of {table}: {e}"))?
+        .collect::<Result<HashSet<_>, _>>()
+        .map_err(|e| format!("Failed to collect columns of {table}: {e}"))?;
+    Ok(cols)
+}
+
+fn ensure_column(
+    conn: &Connection,
+    table: &str,
+    cols: &HashSet<String>,
+    col_name: &str,
+    alter_sql: &str,
+) -> Result<(), String> {
+    if !cols.contains(col_name) {
+        conn.execute(alter_sql, [])
+            .map_err(|e| format!("Failed to add {col_name} to {table}: {e}"))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
     conn.execute_batch(
         "
         PRAGMA foreign_keys = ON;
@@ -54,13 +86,28 @@ fn setup_schema(conn: &Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS projects (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
+            project_type TEXT NOT NULL DEFAULT 'COMPLET',
+            client_name TEXT NOT NULL DEFAULT '',
+            address TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            reference_code TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS surveys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            mode TEXT NOT NULL DEFAULT 'PLAN',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
         );
 
         CREATE TABLE IF NOT EXISTS stations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             project_id INTEGER NOT NULL,
+            survey_id INTEGER NOT NULL DEFAULT 0,
             name TEXT NOT NULL,
             x REAL NOT NULL,
             y REAL NOT NULL,
@@ -74,6 +121,7 @@ fn setup_schema(conn: &Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS observations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             project_id INTEGER NOT NULL,
+            survey_id INTEGER NOT NULL DEFAULT 0,
             station_id INTEGER NOT NULL,
             point_number TEXT NOT NULL,
             hz_rad REAL NOT NULL,
@@ -95,47 +143,293 @@ fn setup_schema(conn: &Connection) -> Result<(), String> {
             z REAL NOT NULL,
             FOREIGN KEY (observation_id) REFERENCES observations(id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS project_photos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL,
+            survey_id INTEGER,
+            file_path TEXT NOT NULL,
+            caption TEXT NOT NULL DEFAULT '',
+            taken_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+            FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE SET NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS project_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS coding_rules (
+            code TEXT PRIMARY KEY,
+            layer_name TEXT NOT NULL,
+            color_hex TEXT NOT NULL,
+            symbol_type TEXT NOT NULL DEFAULT 'none',
+            default_size REAL NOT NULL DEFAULT 0.5,
+            description TEXT NOT NULL DEFAULT ''
+        );
         ",
     )
-    .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))
+    .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
+
+    seed_coding_rules(conn)?;
+    migrate_existing_schema(conn)
 }
 
-pub fn create_project(name: &str) -> Result<ProjectDto, String> {
-    with_conn(|conn| create_project_on(conn, name))
+fn seed_coding_rules(conn: &Connection) -> Result<(), String> {
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM coding_rules", [], |row| row.get(0))
+        .map_err(|e| format!("Failed to count coding_rules: {e}"))?;
+    if count == 0 {
+        for r in default_coding_rules() {
+            conn.execute(
+                "INSERT INTO coding_rules (code, layer_name, color_hex, symbol_type, default_size, description)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![r.code, r.layer_name, r.color_hex, r.symbol_type, r.default_size, r.description],
+            )
+            .map_err(|e| format!("Failed to seed coding rule {}: {e}", r.code))?;
+        }
+    }
+    Ok(())
 }
 
-fn create_project_on(conn: &mut Connection, name: &str) -> Result<ProjectDto, String> {
+pub fn list_coding_rules() -> Result<Vec<CodingRuleDto>, String> {
+    with_conn(|conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT code, layer_name, color_hex, symbol_type, default_size, description
+                 FROM coding_rules ORDER BY code ASC",
+            )
+            .map_err(|e| format!("Failed to prepare list_coding_rules: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(CodingRuleDto {
+                    code: row.get(0)?,
+                    layer_name: row.get(1)?,
+                    color_hex: row.get(2)?,
+                    symbol_type: row.get(3)?,
+                    default_size: row.get(4)?,
+                    description: row.get(5)?,
+                })
+            })
+            .map_err(|e| format!("Failed to query coding_rules: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to read coding_rule row: {e}"))
+    })
+}
+
+pub fn upsert_coding_rule(rule: CodingRuleDto) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "INSERT OR REPLACE INTO coding_rules (code, layer_name, color_hex, symbol_type, default_size, description)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                rule.code.trim().to_uppercase(),
+                rule.layer_name.trim(),
+                rule.color_hex.trim(),
+                rule.symbol_type.trim(),
+                rule.default_size,
+                rule.description.trim()
+            ],
+        )
+        .map_err(|e| format!("Failed to upsert coding rule: {e}"))?;
+        Ok(())
+    })
+}
+
+fn migrate_existing_schema(conn: &mut Connection) -> Result<(), String> {
+    let p_cols = table_columns(conn, "projects")?;
+    ensure_column(
+        conn,
+        "projects",
+        &p_cols,
+        "project_type",
+        "ALTER TABLE projects ADD COLUMN project_type TEXT NOT NULL DEFAULT 'COMPLET'",
+    )?;
+    ensure_column(
+        conn,
+        "projects",
+        &p_cols,
+        "client_name",
+        "ALTER TABLE projects ADD COLUMN client_name TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "projects",
+        &p_cols,
+        "address",
+        "ALTER TABLE projects ADD COLUMN address TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "projects",
+        &p_cols,
+        "notes",
+        "ALTER TABLE projects ADD COLUMN notes TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "projects",
+        &p_cols,
+        "reference_code",
+        "ALTER TABLE projects ADD COLUMN reference_code TEXT NOT NULL DEFAULT ''",
+    )?;
+
+    let s_cols = table_columns(conn, "stations")?;
+    ensure_column(
+        conn,
+        "stations",
+        &s_cols,
+        "survey_id",
+        "ALTER TABLE stations ADD COLUMN survey_id INTEGER NOT NULL DEFAULT 0",
+    )?;
+
+    let o_cols = table_columns(conn, "observations")?;
+    ensure_column(
+        conn,
+        "observations",
+        &o_cols,
+        "survey_id",
+        "ALTER TABLE observations ADD COLUMN survey_id INTEGER NOT NULL DEFAULT 0",
+    )?;
+
+    // Backfill default surveys for any legacy projects that lack surveys
+    let mut stmt = conn
+        .prepare("SELECT id FROM projects WHERE id NOT IN (SELECT DISTINCT project_id FROM surveys)")
+        .map_err(|e| format!("Failed to query legacy projects: {e}"))?;
+    let legacy_project_ids: Vec<i64> = stmt
+        .query_map([], |row| row.get(0))
+        .map_err(|e| format!("Failed to read legacy project ids: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to collect legacy project ids: {e}"))?;
+    drop(stmt);
+
     let now = Utc::now().to_rfc3339();
+    for pid in legacy_project_ids {
+        conn.execute(
+            "INSERT INTO surveys (project_id, name, mode, created_at) VALUES (?1, 'Plan principal', 'PLAN', ?2)",
+            params![pid, now],
+        )
+        .map_err(|e| format!("Failed to create default survey during migration: {e}"))?;
+        let sid = conn.last_insert_rowid();
+        conn.execute(
+            "UPDATE stations SET survey_id = ?1 WHERE project_id = ?2 AND survey_id = 0",
+            params![sid, pid],
+        )
+        .map_err(|e| format!("Failed to backfill station survey_id: {e}"))?;
+        conn.execute(
+            "UPDATE observations SET survey_id = ?1 WHERE project_id = ?2 AND survey_id = 0",
+            params![sid, pid],
+        )
+        .map_err(|e| format!("Failed to backfill observation survey_id: {e}"))?;
+    }
+
+    Ok(())
+}
+
+fn default_survey_mode(project_type: &str) -> &'static str {
+    match project_type {
+        "FACADE" => "FACADE",
+        "RELEVE_3D" => "3D",
+        _ => "PLAN",
+    }
+}
+
+pub fn create_project(input: NewProjectInput) -> Result<ProjectDto, String> {
+    with_conn(|conn| create_project_on(conn, input))
+}
+
+fn create_project_on(conn: &mut Connection, input: NewProjectInput) -> Result<ProjectDto, String> {
+    let now = Utc::now().to_rfc3339();
+    let ptype = if input.project_type.trim().is_empty() {
+        "COMPLET".to_string()
+    } else {
+        input.project_type.trim().to_string()
+    };
+
     conn.execute(
-        "INSERT INTO projects (name, created_at, updated_at) VALUES (?1, ?2, ?3)",
-        params![name, now, now],
+        "INSERT INTO projects (name, project_type, client_name, address, notes, reference_code, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            input.name.trim(),
+            ptype,
+            input.client_name.trim(),
+            input.address.trim(),
+            input.notes.trim(),
+            input.reference_code.trim(),
+            now,
+            now
+        ],
     )
     .map_err(|e| format!("Failed to insert project: {e}"))?;
     let project_id = conn.last_insert_rowid();
 
-    // Create default active station S1 at (1000.00, 1000.00, 100.00)
-    create_station_on(conn, project_id, "S1", 1000.0, 1000.0, 100.0, 0.0, 1.50, true)?;
+    let mode = default_survey_mode(&ptype);
+    create_survey_on(conn, project_id, "Relevé 1", mode)?;
 
-    Ok(ProjectDto {
-        id: project_id,
-        name: name.to_string(),
-        created_at: now.clone(),
-        updated_at: now,
-    })
+    get_project_on(conn, project_id)
+}
+
+fn get_project_on(conn: &Connection, project_id: i64) -> Result<ProjectDto, String> {
+    conn.query_row(
+        "SELECT p.id, p.name, p.project_type, p.client_name, p.address, p.notes, p.reference_code,
+                p.created_at, p.updated_at,
+                (SELECT COUNT(*) FROM surveys s WHERE s.project_id = p.id),
+                (SELECT COUNT(*) FROM project_photos ph WHERE ph.project_id = p.id),
+                (SELECT COUNT(*) FROM observations o WHERE o.project_id = p.id)
+         FROM projects p WHERE p.id = ?1",
+        params![project_id],
+        |row| {
+            Ok(ProjectDto {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                project_type: row.get(2)?,
+                client_name: row.get(3)?,
+                address: row.get(4)?,
+                notes: row.get(5)?,
+                reference_code: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+                survey_count: row.get(9)?,
+                photo_count: row.get(10)?,
+                point_count: row.get(11)?,
+            })
+        },
+    )
+    .map_err(|e| format!("Project {project_id} not found: {e}"))
 }
 
 pub fn list_projects() -> Result<Vec<ProjectDto>, String> {
     with_conn(|conn| {
         let mut stmt = conn
-            .prepare("SELECT id, name, created_at, updated_at FROM projects ORDER BY id DESC")
+            .prepare(
+                "SELECT p.id, p.name, p.project_type, p.client_name, p.address, p.notes, p.reference_code,
+                        p.created_at, p.updated_at,
+                        (SELECT COUNT(*) FROM surveys s WHERE s.project_id = p.id),
+                        (SELECT COUNT(*) FROM project_photos ph WHERE ph.project_id = p.id),
+                        (SELECT COUNT(*) FROM observations o WHERE o.project_id = p.id)
+                 FROM projects p ORDER BY p.updated_at DESC, p.id DESC",
+            )
             .map_err(|e| format!("Failed to prepare list_projects: {e}"))?;
         let rows = stmt
             .query_map([], |row| {
                 Ok(ProjectDto {
                     id: row.get(0)?,
                     name: row.get(1)?,
-                    created_at: row.get(2)?,
-                    updated_at: row.get(3)?,
+                    project_type: row.get(2)?,
+                    client_name: row.get(3)?,
+                    address: row.get(4)?,
+                    notes: row.get(5)?,
+                    reference_code: row.get(6)?,
+                    created_at: row.get(7)?,
+                    updated_at: row.get(8)?,
+                    survey_count: row.get(9)?,
+                    photo_count: row.get(10)?,
+                    point_count: row.get(11)?,
                 })
             })
             .map_err(|e| format!("Failed to query projects: {e}"))?;
@@ -144,8 +438,378 @@ pub fn list_projects() -> Result<Vec<ProjectDto>, String> {
     })
 }
 
+pub fn update_project_info(
+    project_id: i64,
+    name: &str,
+    project_type: &str,
+    client_name: &str,
+    address: &str,
+    notes: &str,
+    reference_code: &str,
+) -> Result<ProjectDto, String> {
+    with_conn(|conn| {
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE projects
+             SET name = ?1, project_type = ?2, client_name = ?3, address = ?4,
+                 notes = ?5, reference_code = ?6, updated_at = ?7
+             WHERE id = ?8",
+            params![
+                name.trim(),
+                project_type.trim(),
+                client_name.trim(),
+                address.trim(),
+                notes.trim(),
+                reference_code.trim(),
+                now,
+                project_id
+            ],
+        )
+        .map_err(|e| format!("Failed to update project {project_id}: {e}"))?;
+        get_project_on(conn, project_id)
+    })
+}
+
+pub fn duplicate_project(project_id: i64, new_name: &str) -> Result<ProjectDto, String> {
+    with_conn(|conn| {
+        let src = get_project_on(conn, project_id)?;
+        let now = Utc::now().to_rfc3339();
+        let target_name = if new_name.trim().is_empty() {
+            format!("{} (copie)", src.name)
+        } else {
+            new_name.trim().to_string()
+        };
+
+        conn.execute(
+            "INSERT INTO projects (name, project_type, client_name, address, notes, reference_code, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                target_name,
+                src.project_type,
+                src.client_name,
+                src.address,
+                src.notes,
+                src.reference_code,
+                now,
+                now
+            ],
+        )
+        .map_err(|e| format!("Failed to duplicate project: {e}"))?;
+        let new_project_id = conn.last_insert_rowid();
+
+        let surveys = list_surveys_on(conn, project_id)?;
+        for s in surveys {
+            conn.execute(
+                "INSERT INTO surveys (project_id, name, mode, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![new_project_id, s.name, s.mode, now],
+            )
+            .map_err(|e| format!("Failed to duplicate survey: {e}"))?;
+            let new_survey_id = conn.last_insert_rowid();
+
+            let stations = list_survey_stations_on(conn, s.id)?;
+            let mut station_id_map = std::collections::HashMap::new();
+            for st in stations {
+                let new_st = create_station_on(
+                    conn,
+                    new_project_id,
+                    new_survey_id,
+                    &st.name,
+                    st.x,
+                    st.y,
+                    st.z,
+                    st.g0_orientation,
+                    st.instrument_height,
+                    st.is_active,
+                )?;
+                station_id_map.insert(st.id, new_st.id);
+            }
+
+            let points = list_survey_points_on(conn, s.id)?;
+            for pt in points {
+                if let Some(&new_st_id) = station_id_map.get(&pt.station_id) {
+                    add_observation_on(
+                        conn,
+                        NewObservationInput {
+                            project_id: new_project_id,
+                            survey_id: new_survey_id,
+                            station_id: new_st_id,
+                            point_number: pt.point_number,
+                            hz_rad: pt.hz_rad,
+                            v_rad: pt.v_rad,
+                            slope_dist: pt.slope_dist,
+                            target_height: pt.target_height,
+                            code: pt.code,
+                            label: pt.label,
+                            mode: pt.mode,
+                        },
+                    )?;
+                }
+            }
+        }
+
+        let notes = list_project_notes_on(conn, project_id)?;
+        for n in notes {
+            conn.execute(
+                "INSERT INTO project_notes (project_id, title, content, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![new_project_id, n.title, n.content, now],
+            )
+            .map_err(|e| format!("Failed to duplicate project note: {e}"))?;
+        }
+
+        get_project_on(conn, new_project_id)
+    })
+}
+
+pub fn delete_project(project_id: i64) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute("DELETE FROM projects WHERE id = ?1", params![project_id])
+            .map_err(|e| format!("Failed to delete project {project_id}: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn create_survey(project_id: i64, name: &str, mode: &str) -> Result<SurveyDto, String> {
+    with_conn(|conn| create_survey_on(conn, project_id, name, mode))
+}
+
+fn create_survey_on(
+    conn: &mut Connection,
+    project_id: i64,
+    name: &str,
+    mode: &str,
+) -> Result<SurveyDto, String> {
+    let now = Utc::now().to_rfc3339();
+    let normalized_mode = if mode.trim().is_empty() {
+        "PLAN"
+    } else {
+        mode.trim()
+    };
+
+    conn.execute(
+        "INSERT INTO surveys (project_id, name, mode, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![project_id, name.trim(), normalized_mode, now],
+    )
+    .map_err(|e| format!("Failed to insert survey: {e}"))?;
+    let survey_id = conn.last_insert_rowid();
+
+    create_station_on(
+        conn,
+        project_id,
+        survey_id,
+        "S1",
+        1000.0,
+        1000.0,
+        100.0,
+        0.0,
+        1.50,
+        true,
+    )?;
+
+    Ok(SurveyDto {
+        id: survey_id,
+        project_id,
+        name: name.trim().to_string(),
+        mode: normalized_mode.to_string(),
+        created_at: now,
+        point_count: 0,
+    })
+}
+
+pub fn list_surveys(project_id: i64) -> Result<Vec<SurveyDto>, String> {
+    with_conn(|conn| list_surveys_on(conn, project_id))
+}
+
+fn list_surveys_on(conn: &Connection, project_id: i64) -> Result<Vec<SurveyDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT s.id, s.project_id, s.name, s.mode, s.created_at,
+                    (SELECT COUNT(*) FROM observations o WHERE o.survey_id = s.id)
+             FROM surveys s WHERE s.project_id = ?1 ORDER BY s.id ASC",
+        )
+        .map_err(|e| format!("Failed to prepare list_surveys: {e}"))?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            Ok(SurveyDto {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                name: row.get(2)?,
+                mode: row.get(3)?,
+                created_at: row.get(4)?,
+                point_count: row.get(5)?,
+            })
+        })
+        .map_err(|e| format!("Failed to query surveys: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read survey row: {e}"))
+}
+
+pub fn delete_survey(survey_id: i64) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute("DELETE FROM observations WHERE survey_id = ?1", params![survey_id])
+            .map_err(|e| format!("Failed to delete survey observations: {e}"))?;
+        conn.execute("DELETE FROM stations WHERE survey_id = ?1", params![survey_id])
+            .map_err(|e| format!("Failed to delete survey stations: {e}"))?;
+        conn.execute("DELETE FROM surveys WHERE id = ?1", params![survey_id])
+            .map_err(|e| format!("Failed to delete survey {survey_id}: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn list_project_photos(project_id: i64) -> Result<Vec<ProjectPhotoDto>, String> {
+    with_conn(|conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, project_id, survey_id, file_path, caption, taken_at
+                 FROM project_photos WHERE project_id = ?1 ORDER BY id DESC",
+            )
+            .map_err(|e| format!("Failed to prepare list_project_photos: {e}"))?;
+        let rows = stmt
+            .query_map(params![project_id], |row| {
+                Ok(ProjectPhotoDto {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    survey_id: row.get(2)?,
+                    file_path: row.get(3)?,
+                    caption: row.get(4)?,
+                    taken_at: row.get(5)?,
+                })
+            })
+            .map_err(|e| format!("Failed to query photos: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to read photo row: {e}"))
+    })
+}
+
+pub fn add_project_photo(
+    project_id: i64,
+    survey_id: Option<i64>,
+    file_path: &str,
+    caption: &str,
+) -> Result<ProjectPhotoDto, String> {
+    with_conn(|conn| {
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO project_photos (project_id, survey_id, file_path, caption, taken_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![project_id, survey_id, file_path, caption.trim(), now],
+        )
+        .map_err(|e| format!("Failed to insert photo: {e}"))?;
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
+            params![now, project_id],
+        )
+        .map_err(|e| format!("Failed to update project timestamp: {e}"))?;
+        Ok(ProjectPhotoDto {
+            id,
+            project_id,
+            survey_id,
+            file_path: file_path.to_string(),
+            caption: caption.trim().to_string(),
+            taken_at: now,
+        })
+    })
+}
+
+pub fn delete_project_photo(photo_id: i64) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute("DELETE FROM project_photos WHERE id = ?1", params![photo_id])
+            .map_err(|e| format!("Failed to delete photo {photo_id}: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn list_project_notes(project_id: i64) -> Result<Vec<ProjectNoteDto>, String> {
+    with_conn(|conn| list_project_notes_on(conn, project_id))
+}
+
+fn list_project_notes_on(conn: &Connection, project_id: i64) -> Result<Vec<ProjectNoteDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, project_id, title, content, created_at
+             FROM project_notes WHERE project_id = ?1 ORDER BY id DESC",
+        )
+        .map_err(|e| format!("Failed to prepare list_project_notes: {e}"))?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            Ok(ProjectNoteDto {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                title: row.get(2)?,
+                content: row.get(3)?,
+                created_at: row.get(4)?,
+            })
+        })
+        .map_err(|e| format!("Failed to query notes: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read note row: {e}"))
+}
+
+pub fn add_project_note(
+    project_id: i64,
+    title: &str,
+    content: &str,
+) -> Result<ProjectNoteDto, String> {
+    with_conn(|conn| {
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO project_notes (project_id, title, content, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![project_id, title.trim(), content.trim(), now],
+        )
+        .map_err(|e| format!("Failed to insert note: {e}"))?;
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
+            params![now, project_id],
+        )
+        .map_err(|e| format!("Failed to update project timestamp: {e}"))?;
+        Ok(ProjectNoteDto {
+            id,
+            project_id,
+            title: title.trim().to_string(),
+            content: content.trim().to_string(),
+            created_at: now,
+        })
+    })
+}
+
+pub fn update_project_note(note_id: i64, title: &str, content: &str) -> Result<ProjectNoteDto, String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE project_notes SET title = ?1, content = ?2 WHERE id = ?3",
+            params![title.trim(), content.trim(), note_id],
+        )
+        .map_err(|e| format!("Failed to update note {note_id}: {e}"))?;
+        conn.query_row(
+            "SELECT id, project_id, title, content, created_at FROM project_notes WHERE id = ?1",
+            params![note_id],
+            |row| {
+                Ok(ProjectNoteDto {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    title: row.get(2)?,
+                    content: row.get(3)?,
+                    created_at: row.get(4)?,
+                })
+            },
+        )
+        .map_err(|e| format!("Note {note_id} not found: {e}"))
+    })
+}
+
+pub fn delete_project_note(note_id: i64) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute("DELETE FROM project_notes WHERE id = ?1", params![note_id])
+            .map_err(|e| format!("Failed to delete note {note_id}: {e}"))?;
+        Ok(())
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn create_station(
     project_id: i64,
+    survey_id: i64,
     name: &str,
     x: f64,
     y: f64,
@@ -158,6 +822,7 @@ pub fn create_station(
         create_station_on(
             conn,
             project_id,
+            survey_id,
             name,
             x,
             y,
@@ -173,6 +838,7 @@ pub fn create_station(
 fn create_station_on(
     conn: &mut Connection,
     project_id: i64,
+    survey_id: i64,
     name: &str,
     x: f64,
     y: f64,
@@ -183,17 +849,18 @@ fn create_station_on(
 ) -> Result<StationDto, String> {
     if set_active {
         conn.execute(
-            "UPDATE stations SET is_active = 0 WHERE project_id = ?1",
-            params![project_id],
+            "UPDATE stations SET is_active = 0 WHERE survey_id = ?1",
+            params![survey_id],
         )
         .map_err(|e| format!("Failed to clear active station: {e}"))?;
     }
 
     conn.execute(
-        "INSERT INTO stations (project_id, name, x, y, z, g0_orientation, instrument_height, is_active)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO stations (project_id, survey_id, name, x, y, z, g0_orientation, instrument_height, is_active)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             project_id,
+            survey_id,
             name,
             x,
             y,
@@ -209,6 +876,7 @@ fn create_station_on(
     Ok(StationDto {
         id,
         project_id,
+        survey_id,
         name: name.to_string(),
         x,
         y,
@@ -219,45 +887,48 @@ fn create_station_on(
     })
 }
 
-pub fn list_stations(project_id: i64) -> Result<Vec<StationDto>, String> {
-    with_conn(|conn| {
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, project_id, name, x, y, z, g0_orientation, instrument_height, is_active
-                 FROM stations WHERE project_id = ?1 ORDER BY id ASC",
-            )
-            .map_err(|e| format!("Failed to prepare list_stations: {e}"))?;
-        let rows = stmt
-            .query_map(params![project_id], |row| {
-                let active_int: i64 = row.get(8)?;
-                Ok(StationDto {
-                    id: row.get(0)?,
-                    project_id: row.get(1)?,
-                    name: row.get(2)?,
-                    x: row.get(3)?,
-                    y: row.get(4)?,
-                    z: row.get(5)?,
-                    g0_orientation: row.get(6)?,
-                    instrument_height: row.get(7)?,
-                    is_active: active_int != 0,
-                })
-            })
-            .map_err(|e| format!("Failed to query stations: {e}"))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Failed to read station row: {e}"))
-    })
+pub fn list_survey_stations(survey_id: i64) -> Result<Vec<StationDto>, String> {
+    with_conn(|conn| list_survey_stations_on(conn, survey_id))
 }
 
-pub fn set_active_station(project_id: i64, station_id: i64) -> Result<(), String> {
+fn list_survey_stations_on(conn: &Connection, survey_id: i64) -> Result<Vec<StationDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, project_id, survey_id, name, x, y, z, g0_orientation, instrument_height, is_active
+             FROM stations WHERE survey_id = ?1 ORDER BY id ASC",
+        )
+        .map_err(|e| format!("Failed to prepare list_survey_stations: {e}"))?;
+    let rows = stmt
+        .query_map(params![survey_id], |row| {
+            let active_int: i64 = row.get(9)?;
+            Ok(StationDto {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                survey_id: row.get(2)?,
+                name: row.get(3)?,
+                x: row.get(4)?,
+                y: row.get(5)?,
+                z: row.get(6)?,
+                g0_orientation: row.get(7)?,
+                instrument_height: row.get(8)?,
+                is_active: active_int != 0,
+            })
+        })
+        .map_err(|e| format!("Failed to query stations: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read station row: {e}"))
+}
+
+pub fn set_active_station(survey_id: i64, station_id: i64) -> Result<(), String> {
     with_conn(|conn| {
         conn.execute(
-            "UPDATE stations SET is_active = 0 WHERE project_id = ?1",
-            params![project_id],
+            "UPDATE stations SET is_active = 0 WHERE survey_id = ?1",
+            params![survey_id],
         )
         .map_err(|e| format!("Failed to deactivate stations: {e}"))?;
         conn.execute(
-            "UPDATE stations SET is_active = 1 WHERE id = ?1 AND project_id = ?2",
-            params![station_id, project_id],
+            "UPDATE stations SET is_active = 1 WHERE id = ?1 AND survey_id = ?2",
+            params![station_id, survey_id],
         )
         .map_err(|e| format!("Failed to activate station: {e}"))?;
         Ok(())
@@ -288,11 +959,12 @@ fn add_observation_on(
 
     tx.execute(
         "INSERT INTO observations (
-            project_id, station_id, point_number, hz_rad, v_rad, slope_dist,
+            project_id, survey_id, station_id, point_number, hz_rad, v_rad, slope_dist,
             target_height, code, label, mode, timestamp
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             input.project_id,
+            input.survey_id,
             input.station_id,
             input.point_number,
             input.hz_rad,
@@ -327,6 +999,7 @@ fn add_observation_on(
     Ok(MeasuredPointDto {
         observation_id,
         project_id: input.project_id,
+        survey_id: input.survey_id,
         station_id: input.station_id,
         point_number: input.point_number,
         hz_rad: input.hz_rad,
@@ -343,7 +1016,10 @@ fn add_observation_on(
     })
 }
 
-fn get_station_coords(conn: &Connection, station_id: i64) -> Result<StationCoords, String> {
+pub(crate) fn get_station_coords(
+    conn: &Connection,
+    station_id: i64,
+) -> Result<StationCoords, String> {
     conn.query_row(
         "SELECT x, y, z, g0_orientation, instrument_height FROM stations WHERE id = ?1",
         params![station_id],
@@ -360,104 +1036,115 @@ fn get_station_coords(conn: &Connection, station_id: i64) -> Result<StationCoord
     .map_err(|e| format!("Station {station_id} not found: {e}"))
 }
 
-pub fn list_project_points(project_id: i64) -> Result<Vec<MeasuredPointDto>, String> {
-    with_conn(|conn| {
-        let mut stmt = conn
-            .prepare(
-                "SELECT o.id, o.project_id, o.station_id, o.point_number,
-                        o.hz_rad, o.v_rad, o.slope_dist, o.target_height,
-                        o.code, o.label, o.mode, o.timestamp,
-                        c.x, c.y, c.z
-                 FROM observations o
-                 INNER JOIN computed_points c ON c.observation_id = o.id
-                 WHERE o.project_id = ?1
-                 ORDER BY o.id ASC",
-            )
-            .map_err(|e| format!("Failed to prepare list_project_points: {e}"))?;
+pub fn list_survey_points(survey_id: i64) -> Result<Vec<MeasuredPointDto>, String> {
+    with_conn(|conn| list_survey_points_on(conn, survey_id))
+}
 
-        let rows = stmt
-            .query_map(params![project_id], |row| {
-                Ok(MeasuredPointDto {
-                    observation_id: row.get(0)?,
-                    project_id: row.get(1)?,
-                    station_id: row.get(2)?,
-                    point_number: row.get(3)?,
-                    hz_rad: row.get(4)?,
-                    v_rad: row.get(5)?,
-                    slope_dist: row.get(6)?,
-                    target_height: row.get(7)?,
-                    code: row.get(8)?,
-                    label: row.get(9)?,
-                    mode: row.get(10)?,
-                    timestamp: row.get(11)?,
-                    x: row.get(12)?,
-                    y: row.get(13)?,
-                    z: row.get(14)?,
-                })
+pub(crate) fn list_survey_points_on(
+    conn: &Connection,
+    survey_id: i64,
+) -> Result<Vec<MeasuredPointDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT o.id, o.project_id, o.survey_id, o.station_id, o.point_number,
+                    o.hz_rad, o.v_rad, o.slope_dist, o.target_height,
+                    o.code, o.label, o.mode, o.timestamp,
+                    c.x, c.y, c.z
+             FROM observations o
+             INNER JOIN computed_points c ON c.observation_id = o.id
+             WHERE o.survey_id = ?1
+             ORDER BY o.id ASC",
+        )
+        .map_err(|e| format!("Failed to prepare list_survey_points: {e}"))?;
+
+    let rows = stmt
+        .query_map(params![survey_id], |row| {
+            Ok(MeasuredPointDto {
+                observation_id: row.get(0)?,
+                project_id: row.get(1)?,
+                survey_id: row.get(2)?,
+                station_id: row.get(3)?,
+                point_number: row.get(4)?,
+                hz_rad: row.get(5)?,
+                v_rad: row.get(6)?,
+                slope_dist: row.get(7)?,
+                target_height: row.get(8)?,
+                code: row.get(9)?,
+                label: row.get(10)?,
+                mode: row.get(11)?,
+                timestamp: row.get(12)?,
+                x: row.get(13)?,
+                y: row.get(14)?,
+                z: row.get(15)?,
             })
-            .map_err(|e| format!("Failed to query project points: {e}"))?;
+        })
+        .map_err(|e| format!("Failed to query survey points: {e}"))?;
 
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Failed to read point row: {e}"))
-    })
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read point row: {e}"))
 }
 
 pub fn recompute_station_points(station_id: i64) -> Result<u64, String> {
-    with_conn(|conn| {
-        let station = get_station_coords(conn, station_id)?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, hz_rad, v_rad, slope_dist, target_height
-                 FROM observations WHERE station_id = ?1",
-            )
-            .map_err(|e| format!("Failed to prepare recompute query: {e}"))?;
-
-        let observations: Vec<(i64, PolarObservation)> = stmt
-            .query_map(params![station_id], |row| {
-                Ok((
-                    row.get(0)?,
-                    PolarObservation {
-                        hz_rad: row.get(1)?,
-                        v_rad: row.get(2)?,
-                        slope_dist: row.get(3)?,
-                        target_height: row.get(4)?,
-                    },
-                ))
-            })
-            .map_err(|e| format!("Failed to read station observations: {e}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Failed to collect station observations: {e}"))?;
-
-        drop(stmt);
-
-        let tx = conn
-            .transaction()
-            .map_err(|e| format!("Failed to start recompute transaction: {e}"))?;
-
-        let mut count = 0_u64;
-        for (obs_id, obs) in observations {
-            let pt = polar_to_cartesian(&station, &obs);
-            tx.execute(
-                "INSERT OR REPLACE INTO computed_points (observation_id, x, y, z)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![obs_id, pt.x, pt.y, pt.z],
-            )
-            .map_err(|e| format!("Failed to update computed point {obs_id}: {e}"))?;
-            count += 1;
-        }
-
-        tx.commit()
-            .map_err(|e| format!("Failed to commit recompute transaction: {e}"))?;
-        Ok(count)
-    })
+    with_conn(|conn| recompute_station_points_on(conn, station_id))
 }
 
-pub fn get_next_point_number(project_id: i64) -> Result<String, String> {
+pub(crate) fn recompute_station_points_on(
+    conn: &mut Connection,
+    station_id: i64,
+) -> Result<u64, String> {
+    let station = get_station_coords(conn, station_id)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, hz_rad, v_rad, slope_dist, target_height
+             FROM observations WHERE station_id = ?1",
+        )
+        .map_err(|e| format!("Failed to prepare recompute query: {e}"))?;
+
+    let observations: Vec<(i64, PolarObservation)> = stmt
+        .query_map(params![station_id], |row| {
+            Ok((
+                row.get(0)?,
+                PolarObservation {
+                    hz_rad: row.get(1)?,
+                    v_rad: row.get(2)?,
+                    slope_dist: row.get(3)?,
+                    target_height: row.get(4)?,
+                },
+            ))
+        })
+        .map_err(|e| format!("Failed to read station observations: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to collect station observations: {e}"))?;
+
+    drop(stmt);
+
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Failed to start recompute transaction: {e}"))?;
+
+    let mut count = 0_u64;
+    for (obs_id, obs) in observations {
+        let pt = polar_to_cartesian(&station, &obs);
+        tx.execute(
+            "INSERT OR REPLACE INTO computed_points (observation_id, x, y, z)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![obs_id, pt.x, pt.y, pt.z],
+        )
+        .map_err(|e| format!("Failed to update computed point {obs_id}: {e}"))?;
+        count += 1;
+    }
+
+    tx.commit()
+        .map_err(|e| format!("Failed to commit recompute transaction: {e}"))?;
+    Ok(count)
+}
+
+pub fn get_next_point_number(survey_id: i64) -> Result<String, String> {
     with_conn(|conn| {
         let count: i64 = conn
             .query_row(
-                "SELECT COUNT(*) FROM observations WHERE project_id = ?1",
-                params![project_id],
+                "SELECT COUNT(*) FROM observations WHERE survey_id = ?1",
+                params![survey_id],
                 |row| row.get(0),
             )
             .map_err(|e| format!("Failed to count observations: {e}"))?;
@@ -484,14 +1171,32 @@ mod tests {
     #[test]
     fn test_sqlite_workflow_and_recompute() {
         let mut conn = Connection::open_in_memory().unwrap();
-        setup_schema(&conn).unwrap();
+        setup_schema(&mut conn).unwrap();
 
-        let project = create_project_on(&mut conn, "Chantier Test").unwrap();
+        let project = create_project_on(
+            &mut conn,
+            NewProjectInput {
+                name: "Chantier Test".to_string(),
+                project_type: "COMPLET".to_string(),
+                client_name: "M. Dupont".to_string(),
+                address: "12 rue des Lilas".to_string(),
+                notes: "Accès cour".to_string(),
+                reference_code: "REF-001".to_string(),
+            },
+        )
+        .unwrap();
         assert_eq!(project.name, "Chantier Test");
+        assert_eq!(project.survey_count, 1);
+
+        let surveys = list_surveys_on(&conn, project.id).unwrap();
+        let survey_id = surveys[0].id;
+        let stations = list_survey_stations_on(&conn, survey_id).unwrap();
+        let station_id = stations[0].id;
 
         let obs = NewObservationInput {
             project_id: project.id,
-            station_id: 1,
+            survey_id,
+            station_id,
             point_number: "P1".to_string(),
             hz_rad: 0.0,
             v_rad: FRAC_PI_2,
@@ -506,5 +1211,27 @@ mod tests {
         assert!((pt.x - 1000.0).abs() < 1e-6);
         assert!((pt.y - 1010.0).abs() < 1e-6);
         assert!((pt.z - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_legacy_migration_backfills_surveys() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "
+            CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+            CREATE TABLE stations (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, name TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, g0_orientation REAL NOT NULL, instrument_height REAL NOT NULL, is_active INTEGER NOT NULL);
+            CREATE TABLE observations (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, station_id INTEGER NOT NULL, point_number TEXT NOT NULL, hz_rad REAL NOT NULL, v_rad REAL NOT NULL, slope_dist REAL NOT NULL, target_height REAL NOT NULL, code TEXT NOT NULL, label TEXT NOT NULL, mode TEXT NOT NULL, timestamp TEXT NOT NULL);
+            CREATE TABLE computed_points (observation_id INTEGER PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL);
+            INSERT INTO projects (name, created_at, updated_at) VALUES ('Legacy', '2026-01-01', '2026-01-01');
+            INSERT INTO stations (project_id, name, x, y, z, g0_orientation, instrument_height, is_active) VALUES (1, 'S1', 1000, 1000, 100, 0, 1.5, 1);
+            ",
+        ).unwrap();
+
+        setup_schema(&mut conn).unwrap();
+        let surveys = list_surveys_on(&conn, 1).unwrap();
+        assert_eq!(surveys.len(), 1);
+        let stations = list_survey_stations_on(&conn, surveys[0].id).unwrap();
+        assert_eq!(stations.len(), 1);
+        assert_eq!(stations[0].survey_id, surveys[0].id);
     }
 }

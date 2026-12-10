@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/topo_api.dart';
+import 'coding/parser.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -11,6 +12,7 @@ import 'dart:ffi' as ffi;
 
 import 'db/models.dart';
 import 'frb_generated.dart';
+import 'math/helmert.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
@@ -29,13 +31,78 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  CodingRuleDto dco_decode_box_autoadd_coding_rule_dto(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
   NewObservationInput dco_decode_box_autoadd_new_observation_input(dynamic raw);
+
+  @protected
+  NewProjectInput dco_decode_box_autoadd_new_project_input(dynamic raw);
+
+  @protected
+  CadArcDto dco_decode_cad_arc_dto(dynamic raw);
+
+  @protected
+  CadLayerDto dco_decode_cad_layer_dto(dynamic raw);
+
+  @protected
+  CadPoint2D dco_decode_cad_point_2_d(dynamic raw);
+
+  @protected
+  CadPolylineDto dco_decode_cad_polyline_dto(dynamic raw);
+
+  @protected
+  CadSceneDto dco_decode_cad_scene_dto(dynamic raw);
+
+  @protected
+  CadSymbolDto dco_decode_cad_symbol_dto(dynamic raw);
+
+  @protected
+  CodingRuleDto dco_decode_coding_rule_dto(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  HelmertReferenceInput dco_decode_helmert_reference_input(dynamic raw);
+
+  @protected
+  HelmertResidual dco_decode_helmert_residual(dynamic raw);
+
+  @protected
+  HelmertResult dco_decode_helmert_result(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  List<CadArcDto> dco_decode_list_cad_arc_dto(dynamic raw);
+
+  @protected
+  List<CadLayerDto> dco_decode_list_cad_layer_dto(dynamic raw);
+
+  @protected
+  List<CadPoint2D> dco_decode_list_cad_point_2_d(dynamic raw);
+
+  @protected
+  List<CadPolylineDto> dco_decode_list_cad_polyline_dto(dynamic raw);
+
+  @protected
+  List<CadSymbolDto> dco_decode_list_cad_symbol_dto(dynamic raw);
+
+  @protected
+  List<CodingRuleDto> dco_decode_list_coding_rule_dto(dynamic raw);
+
+  @protected
+  List<HelmertReferenceInput> dco_decode_list_helmert_reference_input(
+    dynamic raw,
+  );
+
+  @protected
+  List<HelmertResidual> dco_decode_list_helmert_residual(dynamic raw);
 
   @protected
   List<MeasuredPointDto> dco_decode_list_measured_point_dto(dynamic raw);
@@ -47,7 +114,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ProjectDto> dco_decode_list_project_dto(dynamic raw);
 
   @protected
+  List<ProjectNoteDto> dco_decode_list_project_note_dto(dynamic raw);
+
+  @protected
+  List<ProjectPhotoDto> dco_decode_list_project_photo_dto(dynamic raw);
+
+  @protected
   List<StationDto> dco_decode_list_station_dto(dynamic raw);
+
+  @protected
+  List<SurveyDto> dco_decode_list_survey_dto(dynamic raw);
 
   @protected
   MeasuredPointDto dco_decode_measured_point_dto(dynamic raw);
@@ -56,10 +132,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NewObservationInput dco_decode_new_observation_input(dynamic raw);
 
   @protected
+  NewProjectInput dco_decode_new_project_input(dynamic raw);
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
   ProjectDto dco_decode_project_dto(dynamic raw);
 
   @protected
+  ProjectNoteDto dco_decode_project_note_dto(dynamic raw);
+
+  @protected
+  ProjectPhotoDto dco_decode_project_photo_dto(dynamic raw);
+
+  @protected
   StationDto dco_decode_station_dto(dynamic raw);
+
+  @protected
+  SurveyDto dco_decode_survey_dto(dynamic raw);
 
   @protected
   BigInt dco_decode_u_64(dynamic raw);
@@ -77,15 +168,94 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  CodingRuleDto sse_decode_box_autoadd_coding_rule_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
   NewObservationInput sse_decode_box_autoadd_new_observation_input(
     SseDeserializer deserializer,
   );
 
   @protected
+  NewProjectInput sse_decode_box_autoadd_new_project_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CadArcDto sse_decode_cad_arc_dto(SseDeserializer deserializer);
+
+  @protected
+  CadLayerDto sse_decode_cad_layer_dto(SseDeserializer deserializer);
+
+  @protected
+  CadPoint2D sse_decode_cad_point_2_d(SseDeserializer deserializer);
+
+  @protected
+  CadPolylineDto sse_decode_cad_polyline_dto(SseDeserializer deserializer);
+
+  @protected
+  CadSceneDto sse_decode_cad_scene_dto(SseDeserializer deserializer);
+
+  @protected
+  CadSymbolDto sse_decode_cad_symbol_dto(SseDeserializer deserializer);
+
+  @protected
+  CodingRuleDto sse_decode_coding_rule_dto(SseDeserializer deserializer);
+
+  @protected
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  HelmertReferenceInput sse_decode_helmert_reference_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HelmertResidual sse_decode_helmert_residual(SseDeserializer deserializer);
+
+  @protected
+  HelmertResult sse_decode_helmert_result(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  List<CadArcDto> sse_decode_list_cad_arc_dto(SseDeserializer deserializer);
+
+  @protected
+  List<CadLayerDto> sse_decode_list_cad_layer_dto(SseDeserializer deserializer);
+
+  @protected
+  List<CadPoint2D> sse_decode_list_cad_point_2_d(SseDeserializer deserializer);
+
+  @protected
+  List<CadPolylineDto> sse_decode_list_cad_polyline_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CadSymbolDto> sse_decode_list_cad_symbol_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CodingRuleDto> sse_decode_list_coding_rule_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<HelmertReferenceInput> sse_decode_list_helmert_reference_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<HelmertResidual> sse_decode_list_helmert_residual(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<MeasuredPointDto> sse_decode_list_measured_point_dto(
@@ -99,7 +269,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ProjectDto> sse_decode_list_project_dto(SseDeserializer deserializer);
 
   @protected
+  List<ProjectNoteDto> sse_decode_list_project_note_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ProjectPhotoDto> sse_decode_list_project_photo_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<StationDto> sse_decode_list_station_dto(SseDeserializer deserializer);
+
+  @protected
+  List<SurveyDto> sse_decode_list_survey_dto(SseDeserializer deserializer);
 
   @protected
   MeasuredPointDto sse_decode_measured_point_dto(SseDeserializer deserializer);
@@ -110,10 +293,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NewProjectInput sse_decode_new_project_input(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
   ProjectDto sse_decode_project_dto(SseDeserializer deserializer);
 
   @protected
+  ProjectNoteDto sse_decode_project_note_dto(SseDeserializer deserializer);
+
+  @protected
+  ProjectPhotoDto sse_decode_project_photo_dto(SseDeserializer deserializer);
+
+  @protected
   StationDto sse_decode_station_dto(SseDeserializer deserializer);
+
+  @protected
+  SurveyDto sse_decode_survey_dto(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_u_64(SseDeserializer deserializer);
@@ -134,16 +332,121 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_coding_rule_dto(
+    CodingRuleDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_new_observation_input(
     NewObservationInput self,
     SseSerializer serializer,
   );
 
   @protected
+  void sse_encode_box_autoadd_new_project_input(
+    NewProjectInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cad_arc_dto(CadArcDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cad_layer_dto(CadLayerDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cad_point_2_d(CadPoint2D self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cad_polyline_dto(
+    CadPolylineDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cad_scene_dto(CadSceneDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cad_symbol_dto(CadSymbolDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_coding_rule_dto(CodingRuleDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_helmert_reference_input(
+    HelmertReferenceInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_helmert_residual(
+    HelmertResidual self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_helmert_result(HelmertResult self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_cad_arc_dto(
+    List<CadArcDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_cad_layer_dto(
+    List<CadLayerDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_cad_point_2_d(
+    List<CadPoint2D> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_cad_polyline_dto(
+    List<CadPolylineDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_cad_symbol_dto(
+    List<CadSymbolDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_coding_rule_dto(
+    List<CodingRuleDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_helmert_reference_input(
+    List<HelmertReferenceInput> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_helmert_residual(
+    List<HelmertResidual> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_measured_point_dto(
@@ -164,8 +467,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_project_note_dto(
+    List<ProjectNoteDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_project_photo_dto(
+    List<ProjectPhotoDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_station_dto(
     List<StationDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_survey_dto(
+    List<SurveyDto> self,
     SseSerializer serializer,
   );
 
@@ -182,10 +503,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_new_project_input(
+    NewProjectInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_project_dto(ProjectDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_project_note_dto(
+    ProjectNoteDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_project_photo_dto(
+    ProjectPhotoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_station_dto(StationDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_survey_dto(SurveyDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_64(BigInt self, SseSerializer serializer);
