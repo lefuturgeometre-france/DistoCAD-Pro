@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../core/constants.dart';
 import '../hardware/disto_hardware_service.dart';
@@ -55,6 +55,12 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
       double.tryParse(_htCtrl.text.replaceAll(',', '.')) ??
       AppConstants.defaultTargetHeight;
 
+  void _applyModifier(String mod) {
+    final parts = _codeCtrl.text.trim().split(RegExp(r'\s+'));
+    final base = parts.isEmpty || parts.first.isEmpty ? 'MUR' : parts.first;
+    _codeCtrl.text = '$base $mod';
+  }
+
   Future<void> _onSingleMeasure(RawDistoMeasurement m) async {
     await widget.controller.recordMeasurement(
       measurement: m,
@@ -66,11 +72,13 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
   }
 
   Future<void> _onSimulateRoom(List<RawDistoMeasurement> list) async {
-    for (final m in list) {
+    for (var i = 0; i < list.length; i++) {
+      final m = list[i];
+      final mod = i == 0 ? 'D' : (i == list.length - 1 ? 'C' : 'I');
       await widget.controller.recordMeasurement(
         measurement: m,
         pointNumber: widget.controller.nextPointNumber,
-        code: m.suggestedCode ?? _codeCtrl.text,
+        code: 'MUR $mod',
         label: m.suggestedLabel ?? _labelCtrl.text,
         targetHeight: _targetHeight,
       );
@@ -106,7 +114,7 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Codification du point',
+                  'Codification Covadis',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 8),
@@ -121,10 +129,12 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      flex: 2,
+                      flex: 3,
                       child: TextField(
                         controller: _codeCtrl,
-                        decoration: const InputDecoration(labelText: 'Code'),
+                        decoration: const InputDecoration(
+                          labelText: 'Code (ex: MUR D)',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -157,6 +167,20 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
                         ),
                       )
                       .toList(),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: AppConstants.codingModifiers.map((entry) {
+                    final (mod, desc) = entry;
+                    return ActionChip(
+                      label: Text('$mod ($desc)',
+                          style: const TextStyle(fontSize: 11)),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _applyModifier(mod),
+                    );
+                  }).toList(),
                 ),
               ],
             ),

@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../core/constants.dart';
+import '../../src/rust/coding/parser.dart';
 import '../../src/rust/db/models.dart';
 import 'topo_canvas_painter.dart';
 
@@ -11,12 +12,16 @@ class TopoCanvasView extends StatefulWidget {
   final List<StationDto> stations;
   final StationDto? activeStation;
   final List<MeasuredPointDto> points;
+  final CadSceneDto cadScene;
+  final Set<String> hiddenLayers;
 
   const TopoCanvasView({
     super.key,
     required this.stations,
     required this.activeStation,
     required this.points,
+    required this.cadScene,
+    required this.hiddenLayers,
   });
 
   @override
@@ -151,6 +156,8 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                         stations: widget.stations,
                         activeStation: widget.activeStation,
                         points: widget.points,
+                        cadScene: widget.cadScene,
+                        hiddenLayers: Set.of(widget.hiddenLayers),
                         worldCenter: _worldCenter,
                         pixelsPerMeter: _pixelsPerMeter,
                         isDark: isDark,

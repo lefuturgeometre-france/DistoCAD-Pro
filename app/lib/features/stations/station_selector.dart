@@ -1,13 +1,20 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../core/constants.dart';
 import '../../src/rust/db/models.dart';
+import '../hardware/disto_hardware_service.dart';
 import '../projects/topo_project_controller.dart';
+import 'helmert_resection_dialog.dart';
 
 class StationSelector extends StatelessWidget {
   final TopoProjectController controller;
+  final DistoHardwareService hardware;
 
-  const StationSelector({super.key, required this.controller});
+  const StationSelector({
+    super.key,
+    required this.controller,
+    required this.hardware,
+  });
 
   Future<void> _showNewStationDialog(BuildContext context) async {
     final nextIdx = controller.stations.length + 1;
@@ -131,41 +138,59 @@ class StationSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = controller.activeStation;
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: DropdownButtonFormField<int>(
-            initialValue: active?.id.toInt(),
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Station active',
-              prefixIcon: Icon(Icons.change_history, size: 18, color: Colors.red),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                initialValue: active?.id.toInt(),
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Station active',
+                  prefixIcon:
+                      Icon(Icons.change_history, size: 18, color: Colors.red),
+                ),
+                items: controller.stations
+                    .map(
+                      (StationDto s) => DropdownMenuItem<int>(
+                        value: s.id.toInt(),
+                        child: Text(
+                          '${s.name} (${s.x.toStringAsFixed(2)}, ${s.y.toStringAsFixed(2)}, ${s.z.toStringAsFixed(2)})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (id) {
+                  if (id == null) return;
+                  final found = controller.stations
+                      .where((s) => s.id.toInt() == id)
+                      .firstOrNull;
+                  if (found != null) controller.selectActiveStation(found);
+                },
+              ),
             ),
-            items: controller.stations
-                .map(
-                  (StationDto s) => DropdownMenuItem<int>(
-                    value: s.id.toInt(),
-                    child: Text(
-                      '${s.name} (${s.x.toStringAsFixed(2)}, ${s.y.toStringAsFixed(2)}, ${s.z.toStringAsFixed(2)})',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                )
-                .toList(),
-            onChanged: (id) {
-              if (id == null) return;
-              final found = controller.stations
-                  .where((s) => s.id.toInt() == id)
-                  .firstOrNull;
-              if (found != null) controller.selectActiveStation(found);
-            },
-          ),
+            const SizedBox(width: 6),
+            IconButton.outlined(
+              tooltip: 'Nouvelle station',
+              onPressed: () => _showNewStationDialog(context),
+              icon: const Icon(Icons.add_location_alt_outlined, size: 20),
+            ),
+          ],
         ),
-        const SizedBox(width: 6),
-        IconButton.outlined(
-          tooltip: 'Nouvelle station',
-          onPressed: () => _showNewStationDialog(context),
-          icon: const Icon(Icons.add_location_alt_outlined, size: 20),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          onPressed: () => showDialog(
+            context: context,
+            builder: (_) => HelmertResectionDialog(
+              controller: controller,
+              hardware: hardware,
+            ),
+          ),
+          icon: const Icon(Icons.gps_fixed, size: 17),
+          label: const Text('Changer de station / Recalage'),
         ),
       ],
     );

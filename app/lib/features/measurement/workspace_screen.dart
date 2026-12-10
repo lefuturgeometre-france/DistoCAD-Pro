@@ -1,8 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
+import '../../core/constants.dart';
 import '../canvas_2d/topo_canvas_view.dart';
 import '../hardware/disto_hardware_service.dart';
-import '../projects/project_selector.dart';
 import '../projects/topo_project_controller.dart';
 import '../stations/station_selector.dart';
 import 'measurement_panel.dart';
@@ -21,15 +21,89 @@ class WorkspaceScreen extends StatelessWidget {
     required this.onToggleTheme,
   });
 
+  Color _parseHex(String hex) {
+    final clean = hex.replaceAll('#', '');
+    if (clean.length == 6) {
+      return Color(int.parse('FF$clean', radix: 16));
+    }
+    return Colors.lightBlueAccent;
+  }
+
+  Widget _buildLayersDrawer(BuildContext context) {
+    final sysLayers = <(String, String, Color)>[
+      (AppConstants.sysLayerPoints, 'Points (Croix)', Colors.lightBlueAccent),
+      (AppConstants.sysLayerNumbers, 'Numéros de points', Colors.white70),
+      (AppConstants.sysLayerAltitudes, 'Altitudes Z', Colors.amber),
+      (AppConstants.sysLayerStations, 'Stations', Colors.red),
+      (AppConstants.sysLayerSightlines, 'Lignes de visée', Colors.blueGrey),
+    ];
+
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Text(
+              'Gestionnaire de Calques',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const Divider(),
+            Text(
+              'Calques système',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            ...sysLayers.map((entry) {
+              final (id, label, color) = entry;
+              return SwitchListTile(
+                dense: true,
+                secondary: Icon(Icons.circle, size: 14, color: color),
+                title: Text(label),
+                value: controller.isLayerVisible(id),
+                onChanged: (_) => controller.toggleLayerVisibility(id),
+              );
+            }),
+            const Divider(),
+            Text(
+              'Calques métier (Covadis)',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            if (controller.cadScene.layers.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Aucun calque codé dans ce relevé.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              )
+            else
+              ...controller.cadScene.layers.map((layer) {
+                return SwitchListTile(
+                  dense: true,
+                  secondary: Icon(
+                    Icons.circle,
+                    size: 14,
+                    color: _parseHex(layer.colorHex),
+                  ),
+                  title: Text(layer.name),
+                  subtitle: Text('${layer.entityCount} entités'),
+                  value: controller.isLayerVisible(layer.name),
+                  onChanged: (_) =>
+                      controller.toggleLayerVisibility(layer.name),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildSidePanel() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ProjectSelector(controller: controller),
-          const SizedBox(height: 8),
-          StationSelector(controller: controller),
+          StationSelector(controller: controller, hardware: hardware),
           const SizedBox(height: 10),
           MeasurementPanel(controller: controller, hardware: hardware),
         ],
@@ -42,39 +116,25 @@ class WorkspaceScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        if (controller.loading && !controller.initialized) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
-        }
-
-        if (controller.error != null && !controller.initialized) {
-          return Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'Erreur initialisation SQLite/Rust :\n${controller.error}',
-                  style: const TextStyle(color: Colors.red),
-                ),
-              ),
-            ),
-          );
-        }
-
+        final surveyName = controller.activeSurvey?.name ?? 'Relevé';
+        final projectName = controller.activeProject?.name ?? 'DistoCAD Pro';
         return Scaffold(
+          endDrawer: _buildLayersDrawer(context),
           appBar: AppBar(
-            title: const Row(
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.architecture, size: 22),
-                SizedBox(width: 8),
-                Text('DistoCAD Pro'),
+                Text(surveyName, style: const TextStyle(fontSize: 16)),
+                Text(
+                  projectName,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ],
             ),
             actions: [
               if (controller.activeStation != null)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Center(
                     child: Chip(
                       avatar: const Icon(Icons.change_history,
@@ -86,6 +146,13 @@ class WorkspaceScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+              Builder(
+                builder: (ctx) => IconButton(
+                  tooltip: 'Calques',
+                  onPressed: () => Scaffold.of(ctx).openEndDrawer(),
+                  icon: const Icon(Icons.layers_outlined),
+                ),
+              ),
               IconButton(
                 tooltip: isDark ? 'Mode clair' : 'Mode sombre',
                 onPressed: onToggleTheme,
@@ -102,6 +169,8 @@ class WorkspaceScreen extends StatelessWidget {
                   stations: controller.stations,
                   activeStation: controller.activeStation,
                   points: controller.points,
+                  cadScene: controller.cadScene,
+                  hiddenLayers: controller.hiddenLayers,
                 ),
               );
 

@@ -4,7 +4,7 @@ import 'core/app_theme.dart';
 import 'core/constants.dart';
 import 'features/hardware/disto_hardware_service.dart';
 import 'features/hardware/simulated_disto_service.dart';
-import 'features/measurement/workspace_screen.dart';
+import 'features/projects/project_dashboard_screen.dart';
 import 'features/projects/topo_project_controller.dart';
 import 'src/rust/frb_generated.dart';
 
@@ -47,7 +47,7 @@ class _DistoCadAppState extends State<DistoCadApp> {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: _isDark ? ThemeMode.dark : ThemeMode.light,
-      home: WorkspaceScreen(
+      home: ProjectDashboardScreen(
         controller: _controller,
         hardware: _hardware,
         isDark: _isDark,
