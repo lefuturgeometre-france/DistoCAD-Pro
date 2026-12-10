@@ -167,6 +167,7 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
 
         CREATE TABLE IF NOT EXISTS coding_rules (
             code TEXT PRIMARY KEY,
+            numeric_code TEXT NOT NULL DEFAULT '',
             layer_name TEXT NOT NULL,
             color_hex TEXT NOT NULL,
             symbol_type TEXT NOT NULL DEFAULT 'none',
@@ -185,24 +186,31 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
             x REAL NOT NULL DEFAULT 0.0,
             y REAL NOT NULL DEFAULT 0.0,
             z REAL NOT NULL DEFAULT 0.0,
+            angle_deg REAL NOT NULL DEFAULT 0.0,
+            font_size REAL NOT NULL DEFAULT 12.0,
             FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
         );
         ",
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
 
-    seed_coding_rules(conn)?;
-    migrate_existing_schema(conn)
+    migrate_existing_schema(conn)?;
+    seed_coding_rules(conn)
 }
 
 fn seed_coding_rules(conn: &Connection) -> Result<(), String> {
     for r in default_coding_rules() {
         conn.execute(
-            "INSERT OR IGNORE INTO coding_rules (code, layer_name, color_hex, symbol_type, default_size, description)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![r.code, r.layer_name, r.color_hex, r.symbol_type, r.default_size, r.description],
+            "INSERT OR IGNORE INTO coding_rules (code, numeric_code, layer_name, color_hex, symbol_type, default_size, description)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![r.code, r.numeric_code, r.layer_name, r.color_hex, r.symbol_type, r.default_size, r.description],
         )
         .map_err(|e| format!("Failed to seed coding rule {}: {e}", r.code))?;
+        conn.execute(
+            "UPDATE coding_rules SET numeric_code = ?1 WHERE code = ?2 AND numeric_code = ''",
+            params![r.numeric_code, r.code],
+        )
+        .map_err(|e| format!("Failed to update numeric_code {}: {e}", r.code))?;
     }
     Ok(())
 }
@@ -211,19 +219,20 @@ pub fn list_coding_rules() -> Result<Vec<CodingRuleDto>, String> {
     with_conn(|conn| {
         let mut stmt = conn
             .prepare(
-                "SELECT code, layer_name, color_hex, symbol_type, default_size, description
-                 FROM coding_rules ORDER BY code ASC",
+                "SELECT code, numeric_code, layer_name, color_hex, symbol_type, default_size, description
+                 FROM coding_rules ORDER BY numeric_code ASC, code ASC",
             )
             .map_err(|e| format!("Failed to prepare list_coding_rules: {e}"))?;
         let rows = stmt
             .query_map([], |row| {
                 Ok(CodingRuleDto {
                     code: row.get(0)?,
-                    layer_name: row.get(1)?,
-                    color_hex: row.get(2)?,
-                    symbol_type: row.get(3)?,
-                    default_size: row.get(4)?,
-                    description: row.get(5)?,
+                    numeric_code: row.get(1)?,
+                    layer_name: row.get(2)?,
+                    color_hex: row.get(3)?,
+                    symbol_type: row.get(4)?,
+                    default_size: row.get(5)?,
+                    description: row.get(6)?,
                 })
             })
             .map_err(|e| format!("Failed to query coding_rules: {e}"))?;
@@ -235,10 +244,11 @@ pub fn list_coding_rules() -> Result<Vec<CodingRuleDto>, String> {
 pub fn upsert_coding_rule(rule: CodingRuleDto) -> Result<(), String> {
     with_conn(|conn| {
         conn.execute(
-            "INSERT OR REPLACE INTO coding_rules (code, layer_name, color_hex, symbol_type, default_size, description)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT OR REPLACE INTO coding_rules (code, numeric_code, layer_name, color_hex, symbol_type, default_size, description)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 rule.code.trim().to_uppercase(),
+                rule.numeric_code.trim(),
                 rule.layer_name.trim(),
                 rule.color_hex.trim(),
                 rule.symbol_type.trim(),
@@ -312,6 +322,31 @@ fn migrate_existing_schema(conn: &mut Connection) -> Result<(), String> {
         &o_cols,
         "is_reference_point",
         "ALTER TABLE observations ADD COLUMN is_reference_point INTEGER NOT NULL DEFAULT 0",
+    )?;
+
+    let cr_cols = table_columns(conn, "coding_rules")?;
+    ensure_column(
+        conn,
+        "coding_rules",
+        &cr_cols,
+        "numeric_code",
+        "ALTER TABLE coding_rules ADD COLUMN numeric_code TEXT NOT NULL DEFAULT ''",
+    )?;
+
+    let me_cols = table_columns(conn, "manual_entities")?;
+    ensure_column(
+        conn,
+        "manual_entities",
+        &me_cols,
+        "angle_deg",
+        "ALTER TABLE manual_entities ADD COLUMN angle_deg REAL NOT NULL DEFAULT 0.0",
+    )?;
+    ensure_column(
+        conn,
+        "manual_entities",
+        &me_cols,
+        "font_size",
+        "ALTER TABLE manual_entities ADD COLUMN font_size REAL NOT NULL DEFAULT 12.0",
     )?;
 
     // Backfill default surveys for any legacy projects that lack surveys
@@ -1219,7 +1254,7 @@ pub fn list_manual_entities(survey_id: i64) -> Result<Vec<ManualEntityDto>, Stri
     with_conn(|conn| {
         let mut stmt = conn
             .prepare(
-                "SELECT id, survey_id, entity_type, point_ids_json, layer_name, text_content, color, x, y, z
+                "SELECT id, survey_id, entity_type, point_ids_json, layer_name, text_content, color, x, y, z, angle_deg, font_size
                  FROM manual_entities WHERE survey_id = ?1 ORDER BY id ASC",
             )
             .map_err(|e| format!("Failed to prepare list_manual_entities: {e}"))?;
@@ -1236,6 +1271,8 @@ pub fn list_manual_entities(survey_id: i64) -> Result<Vec<ManualEntityDto>, Stri
                     x: row.get(7)?,
                     y: row.get(8)?,
                     z: row.get(9)?,
+                    angle_deg: row.get(10)?,
+                    font_size: row.get(11)?,
                 })
             })
             .map_err(|e| format!("Failed to query manual_entities: {e}"))?;
@@ -1255,11 +1292,13 @@ pub fn add_manual_entity(
     x: f64,
     y: f64,
     z: f64,
+    angle_deg: f64,
+    font_size: f64,
 ) -> Result<ManualEntityDto, String> {
     with_conn(|conn| {
         conn.execute(
-            "INSERT INTO manual_entities (survey_id, entity_type, point_ids_json, layer_name, text_content, color, x, y, z)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO manual_entities (survey_id, entity_type, point_ids_json, layer_name, text_content, color, x, y, z, angle_deg, font_size)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 survey_id,
                 entity_type.trim(),
@@ -1269,7 +1308,9 @@ pub fn add_manual_entity(
                 color.trim(),
                 x,
                 y,
-                z
+                z,
+                angle_deg,
+                font_size
             ],
         )
         .map_err(|e| format!("Failed to insert manual_entity: {e}"))?;
@@ -1285,7 +1326,55 @@ pub fn add_manual_entity(
             x,
             y,
             z,
+            angle_deg,
+            font_size,
         })
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn add_manual_point(
+    project_id: i64,
+    survey_id: i64,
+    station_id: i64,
+    point_number: &str,
+    x: f64,
+    y: f64,
+    z: f64,
+    code: &str,
+    label: &str,
+) -> Result<MeasuredPointDto, String> {
+    with_conn(|conn| {
+        let station = get_station_coords(conn, station_id)?;
+        let dx = x - station.x;
+        let dy = y - station.y;
+        let dh = (dx * dx + dy * dy).sqrt();
+        let target_height = 1.50;
+        let dz = z - station.z - station.instrument_height + target_height;
+        let slope_dist = (dh * dh + dz * dz).sqrt().max(1e-4);
+        let bearing = dx.atan2(dy);
+        let mut hz_rad = bearing - station.g0_orientation;
+        while hz_rad < 0.0 {
+            hz_rad += std::f64::consts::TAU;
+        }
+        let v_rad = std::f64::consts::FRAC_PI_2 - dz.atan2(dh);
+
+        add_observation_on(
+            conn,
+            NewObservationInput {
+                project_id,
+                survey_id,
+                station_id,
+                point_number: point_number.trim().to_string(),
+                hz_rad,
+                v_rad,
+                slope_dist,
+                target_height,
+                code: code.trim().to_string(),
+                label: label.trim().to_string(),
+                mode: "plan".to_string(),
+            },
+        )
     })
 }
 

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1882362998;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2012568448;
 
 // Section: executor
 
@@ -78,6 +78,8 @@ fn wire__crate__api__topo_api__add_manual_entity_impl(
             let api_x = <f64>::sse_decode(&mut deserializer);
             let api_y = <f64>::sse_decode(&mut deserializer);
             let api_z = <f64>::sse_decode(&mut deserializer);
+            let api_angle_deg = <f64>::sse_decode(&mut deserializer);
+            let api_font_size = <f64>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -91,6 +93,59 @@ fn wire__crate__api__topo_api__add_manual_entity_impl(
                         api_x,
                         api_y,
                         api_z,
+                        api_angle_deg,
+                        api_font_size,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__add_manual_point_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "add_manual_point",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_project_id = <i64>::sse_decode(&mut deserializer);
+            let api_survey_id = <i64>::sse_decode(&mut deserializer);
+            let api_station_id = <i64>::sse_decode(&mut deserializer);
+            let api_point_number = <String>::sse_decode(&mut deserializer);
+            let api_x = <f64>::sse_decode(&mut deserializer);
+            let api_y = <f64>::sse_decode(&mut deserializer);
+            let api_z = <f64>::sse_decode(&mut deserializer);
+            let api_code = <String>::sse_decode(&mut deserializer);
+            let api_label = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::add_manual_point(
+                        api_project_id,
+                        api_survey_id,
+                        api_station_id,
+                        api_point_number,
+                        api_x,
+                        api_y,
+                        api_z,
+                        api_code,
+                        api_label,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -1516,6 +1571,7 @@ impl SseDecode for crate::coding::parser::CodingRuleDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_code = <String>::sse_decode(deserializer);
+        let mut var_numericCode = <String>::sse_decode(deserializer);
         let mut var_layerName = <String>::sse_decode(deserializer);
         let mut var_colorHex = <String>::sse_decode(deserializer);
         let mut var_symbolType = <String>::sse_decode(deserializer);
@@ -1523,6 +1579,7 @@ impl SseDecode for crate::coding::parser::CodingRuleDto {
         let mut var_description = <String>::sse_decode(deserializer);
         return crate::coding::parser::CodingRuleDto {
             code: var_code,
+            numeric_code: var_numericCode,
             layer_name: var_layerName,
             color_hex: var_colorHex,
             symbol_type: var_symbolType,
@@ -1934,6 +1991,8 @@ impl SseDecode for crate::db::models::ManualEntityDto {
         let mut var_x = <f64>::sse_decode(deserializer);
         let mut var_y = <f64>::sse_decode(deserializer);
         let mut var_z = <f64>::sse_decode(deserializer);
+        let mut var_angleDeg = <f64>::sse_decode(deserializer);
+        let mut var_fontSize = <f64>::sse_decode(deserializer);
         return crate::db::models::ManualEntityDto {
             id: var_id,
             survey_id: var_surveyId,
@@ -1945,6 +2004,8 @@ impl SseDecode for crate::db::models::ManualEntityDto {
             x: var_x,
             y: var_y,
             z: var_z,
+            angle_deg: var_angleDeg,
+            font_size: var_fontSize,
         };
     }
 }
@@ -2206,110 +2267,111 @@ fn pde_ffi_dispatcher_primary_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         1 => wire__crate__api__topo_api__add_manual_entity_impl(port, ptr, rust_vec_len, data_len),
-        2 => wire__crate__api__topo_api__add_observation_impl(port, ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__topo_api__add_project_note_impl(port, ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__topo_api__add_project_photo_impl(port, ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__topo_api__auto_match_survey_references_impl(
+        2 => wire__crate__api__topo_api__add_manual_point_impl(port, ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__topo_api__add_observation_impl(port, ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__topo_api__add_project_note_impl(port, ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__topo_api__add_project_photo_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__topo_api__auto_match_survey_references_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        6 => wire__crate__api__topo_api__build_survey_cad_scene_impl(
+        7 => wire__crate__api__topo_api__build_survey_cad_scene_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        7 => wire__crate__api__topo_api__compute_helmert_resection_impl(
+        8 => wire__crate__api__topo_api__compute_helmert_resection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        8 => wire__crate__api__topo_api__create_project_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__topo_api__create_station_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__topo_api__create_survey_impl(port, ptr, rust_vec_len, data_len),
-        11 => {
+        9 => wire__crate__api__topo_api__create_project_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__topo_api__create_station_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__topo_api__create_survey_impl(port, ptr, rust_vec_len, data_len),
+        12 => {
             wire__crate__api__topo_api__delete_manual_entity_impl(port, ptr, rust_vec_len, data_len)
         }
-        12 => {
+        13 => {
             wire__crate__api__topo_api__delete_observation_impl(port, ptr, rust_vec_len, data_len)
         }
-        13 => wire__crate__api__topo_api__delete_project_impl(port, ptr, rust_vec_len, data_len),
-        14 => {
+        14 => wire__crate__api__topo_api__delete_project_impl(port, ptr, rust_vec_len, data_len),
+        15 => {
             wire__crate__api__topo_api__delete_project_note_impl(port, ptr, rust_vec_len, data_len)
         }
-        15 => {
+        16 => {
             wire__crate__api__topo_api__delete_project_photo_impl(port, ptr, rust_vec_len, data_len)
         }
-        16 => wire__crate__api__topo_api__delete_survey_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__topo_api__duplicate_project_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__topo_api__fit_facade_plane_from_points_impl(
+        17 => wire__crate__api__topo_api__delete_survey_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__topo_api__duplicate_project_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__topo_api__fit_facade_plane_from_points_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        19 => wire__crate__api__topo_api__get_next_point_number_impl(
+        20 => wire__crate__api__topo_api__get_next_point_number_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        20 => wire__crate__api__topo_api__init_database_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__topo_api__list_coding_rules_impl(port, ptr, rust_vec_len, data_len),
-        22 => {
+        21 => wire__crate__api__topo_api__init_database_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__topo_api__list_coding_rules_impl(port, ptr, rust_vec_len, data_len),
+        23 => {
             wire__crate__api__topo_api__list_manual_entities_impl(port, ptr, rust_vec_len, data_len)
         }
-        23 => {
+        24 => {
             wire__crate__api__topo_api__list_project_notes_impl(port, ptr, rust_vec_len, data_len)
         }
-        24 => {
+        25 => {
             wire__crate__api__topo_api__list_project_photos_impl(port, ptr, rust_vec_len, data_len)
         }
-        25 => wire__crate__api__topo_api__list_projects_impl(port, ptr, rust_vec_len, data_len),
-        26 => {
+        26 => wire__crate__api__topo_api__list_projects_impl(port, ptr, rust_vec_len, data_len),
+        27 => {
             wire__crate__api__topo_api__list_survey_points_impl(port, ptr, rust_vec_len, data_len)
         }
-        27 => {
+        28 => {
             wire__crate__api__topo_api__list_survey_stations_impl(port, ptr, rust_vec_len, data_len)
         }
-        28 => wire__crate__api__topo_api__list_surveys_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__topo_api__project_survey_to_facade_impl(
+        29 => wire__crate__api__topo_api__list_surveys_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__topo_api__project_survey_to_facade_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        30 => wire__crate__api__topo_api__recompute_station_points_impl(
+        31 => wire__crate__api__topo_api__recompute_station_points_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        31 => {
+        32 => {
             wire__crate__api__topo_api__set_active_station_impl(port, ptr, rust_vec_len, data_len)
         }
-        32 => wire__crate__api__topo_api__update_observation_coding_impl(
+        33 => wire__crate__api__topo_api__update_observation_coding_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => {
+        34 => {
             wire__crate__api__topo_api__update_project_info_impl(port, ptr, rust_vec_len, data_len)
         }
-        34 => {
+        35 => {
             wire__crate__api__topo_api__update_project_note_impl(port, ptr, rust_vec_len, data_len)
         }
-        35 => wire__crate__api__topo_api__update_station_orientation_impl(
+        36 => wire__crate__api__topo_api__update_station_orientation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        36 => {
+        37 => {
             wire__crate__api__topo_api__upsert_coding_rule_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -2544,6 +2606,7 @@ impl flutter_rust_bridge::IntoDart for crate::coding::parser::CodingRuleDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.code.into_into_dart().into_dart(),
+            self.numeric_code.into_into_dart().into_dart(),
             self.layer_name.into_into_dart().into_dart(),
             self.color_hex.into_into_dart().into_dart(),
             self.symbol_type.into_into_dart().into_dart(),
@@ -2706,6 +2769,8 @@ impl flutter_rust_bridge::IntoDart for crate::db::models::ManualEntityDto {
             self.x.into_into_dart().into_dart(),
             self.y.into_into_dart().into_dart(),
             self.z.into_into_dart().into_dart(),
+            self.angle_deg.into_into_dart().into_dart(),
+            self.font_size.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3048,6 +3113,7 @@ impl SseEncode for crate::coding::parser::CodingRuleDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.code, serializer);
+        <String>::sse_encode(self.numeric_code, serializer);
         <String>::sse_encode(self.layer_name, serializer);
         <String>::sse_encode(self.color_hex, serializer);
         <String>::sse_encode(self.symbol_type, serializer);
@@ -3346,6 +3412,8 @@ impl SseEncode for crate::db::models::ManualEntityDto {
         <f64>::sse_encode(self.x, serializer);
         <f64>::sse_encode(self.y, serializer);
         <f64>::sse_encode(self.z, serializer);
+        <f64>::sse_encode(self.angle_deg, serializer);
+        <f64>::sse_encode(self.font_size, serializer);
     }
 }
 

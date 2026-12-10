@@ -75,11 +75,12 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
   Future<void> _onSimulateRoom(List<RawDistoMeasurement> list) async {
     for (var i = 0; i < list.length; i++) {
       final m = list[i];
-      final mod = i == 0 ? 'D' : (i == list.length - 1 ? 'C' : 'I');
+      // 2102 = Mur Début Ligne droite, 2112 = Intermédiaire, 2132 = Clôture
+      final actionDigit = i == 0 ? '0' : (i == list.length - 1 ? '3' : '1');
       await widget.controller.recordMeasurement(
         measurement: m,
         pointNumber: widget.controller.nextPointNumber,
-        code: 'MUR $mod',
+        code: '21${actionDigit}2',
         label: m.suggestedLabel ?? '',
         targetHeight: _targetHeight,
       );

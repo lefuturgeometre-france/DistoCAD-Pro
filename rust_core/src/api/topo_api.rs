@@ -212,6 +212,8 @@ pub fn add_manual_entity(
     x: f64,
     y: f64,
     z: f64,
+    angle_deg: f64,
+    font_size: f64,
 ) -> Result<ManualEntityDto, String> {
     sqlite::add_manual_entity(
         survey_id,
@@ -223,6 +225,33 @@ pub fn add_manual_entity(
         x,
         y,
         z,
+        angle_deg,
+        font_size,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn add_manual_point(
+    project_id: i64,
+    survey_id: i64,
+    station_id: i64,
+    point_number: String,
+    x: f64,
+    y: f64,
+    z: f64,
+    code: String,
+    label: String,
+) -> Result<MeasuredPointDto, String> {
+    sqlite::add_manual_point(
+        project_id,
+        survey_id,
+        station_id,
+        &point_number,
+        x,
+        y,
+        z,
+        &code,
+        &label,
     )
 }
 

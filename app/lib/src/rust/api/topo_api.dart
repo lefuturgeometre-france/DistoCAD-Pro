@@ -223,6 +223,8 @@ Future<ManualEntityDto> addManualEntity({
   required double x,
   required double y,
   required double z,
+  required double angleDeg,
+  required double fontSize,
 }) => RustLib.instance.api.crateApiTopoApiAddManualEntity(
   surveyId: surveyId,
   entityType: entityType,
@@ -233,6 +235,30 @@ Future<ManualEntityDto> addManualEntity({
   x: x,
   y: y,
   z: z,
+  angleDeg: angleDeg,
+  fontSize: fontSize,
+);
+
+Future<MeasuredPointDto> addManualPoint({
+  required PlatformInt64 projectId,
+  required PlatformInt64 surveyId,
+  required PlatformInt64 stationId,
+  required String pointNumber,
+  required double x,
+  required double y,
+  required double z,
+  required String code,
+  required String label,
+}) => RustLib.instance.api.crateApiTopoApiAddManualPoint(
+  projectId: projectId,
+  surveyId: surveyId,
+  stationId: stationId,
+  pointNumber: pointNumber,
+  x: x,
+  y: y,
+  z: z,
+  code: code,
+  label: label,
 );
 
 Future<void> deleteManualEntity({required PlatformInt64 entityId}) =>

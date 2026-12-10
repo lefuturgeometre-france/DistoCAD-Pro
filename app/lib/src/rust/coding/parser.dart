@@ -198,6 +198,7 @@ class CadSymbolDto {
 
 class CodingRuleDto {
   final String code;
+  final String numericCode;
   final String layerName;
   final String colorHex;
   final String symbolType;
@@ -206,6 +207,7 @@ class CodingRuleDto {
 
   const CodingRuleDto({
     required this.code,
+    required this.numericCode,
     required this.layerName,
     required this.colorHex,
     required this.symbolType,
@@ -216,6 +218,7 @@ class CodingRuleDto {
   @override
   int get hashCode =>
       code.hashCode ^
+      numericCode.hashCode ^
       layerName.hashCode ^
       colorHex.hashCode ^
       symbolType.hashCode ^
@@ -228,6 +231,7 @@ class CodingRuleDto {
       other is CodingRuleDto &&
           runtimeType == other.runtimeType &&
           code == other.code &&
+          numericCode == other.numericCode &&
           layerName == other.layerName &&
           colorHex == other.colorHex &&
           symbolType == other.symbolType &&

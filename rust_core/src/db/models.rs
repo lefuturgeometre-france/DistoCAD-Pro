@@ -117,4 +117,6 @@ pub struct ManualEntityDto {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    pub angle_deg: f64,
+    pub font_size: f64,
 }

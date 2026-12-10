@@ -173,9 +173,11 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
       for (final p in widget.controller.points) p.observationId.toInt(): p,
     };
     ManualEntityDto? best;
-    double bestDist = 18.0;
+    double bestDist = 20.0;
     for (final ent in widget.controller.manualEntities) {
-      if (ent.entityType == 'TEXT_NOTE') {
+      if (ent.entityType == 'TEXT_FREE' ||
+          ent.entityType == 'TEXT_NOTE' ||
+          ent.entityType == 'SITE_NOTE') {
         final s = _worldToScreen(ent.x, ent.y, _viewportSize);
         final d = (s - tapPos).distance;
         if (d < bestDist) {
@@ -209,11 +211,49 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
     if (widget.isFacadeMode) return;
     final tool = widget.controller.manualTool;
     final tappedPt = _findNearestPoint(details.localPosition);
+    final world = _screenToWorld(details.localPosition, _viewportSize);
 
     if (tool == ManualEditTool.connect) {
       if (tappedPt != null) {
-        widget.controller.toggleManualConnectPoint(tappedPt.observationId.toInt());
+        widget.controller
+            .toggleManualConnectPoint(tappedPt.observationId.toInt());
       }
+      return;
+    }
+
+    if (tool == ManualEditTool.arc3) {
+      if (tappedPt != null) {
+        widget.controller
+            .toggleManualConnectPoint(tappedPt.observationId.toInt());
+        if (widget.controller.manualConnectIds.length == 3) {
+          await widget.controller.commitManualArc3();
+        }
+      }
+      return;
+    }
+
+    if (tool == ManualEditTool.manualPoint) {
+      final z = widget.controller.activeStation?.z ??
+          AppConstants.defaultStationZ;
+      await _showManualPointDialog(initialX: world.dx, initialY: world.dy, initialZ: z);
+      return;
+    }
+
+    if (tool == ManualEditTool.freeText) {
+      final x = tappedPt?.x ?? world.dx;
+      final y = tappedPt?.y ?? world.dy;
+      final z = tappedPt?.z ??
+          (widget.controller.activeStation?.z ?? AppConstants.defaultStationZ);
+      await _showFreeTextDialog(x: x, y: y, z: z);
+      return;
+    }
+
+    if (tool == ManualEditTool.siteNote) {
+      final x = tappedPt?.x ?? world.dx;
+      final y = tappedPt?.y ?? world.dy;
+      final z = tappedPt?.z ??
+          (widget.controller.activeStation?.z ?? AppConstants.defaultStationZ);
+      await _showSiteNoteDialog(x: x, y: y, z: z);
       return;
     }
 
@@ -225,16 +265,10 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
       return;
     }
 
-    if (tool == ManualEditTool.annotate) {
-      final world = _screenToWorld(details.localPosition, _viewportSize);
-      final x = tappedPt?.x ?? world.dx;
-      final y = tappedPt?.y ?? world.dy;
-      final z = tappedPt?.z ??
-          (widget.controller.activeStation?.z ?? AppConstants.defaultStationZ);
-      final text = await _askAnnotationText();
-      if (text != null && text.trim().isNotEmpty) {
-        await widget.controller.addManualTextNote(text: text, x: x, y: y, z: z);
-      }
+    // Normal mode: check if user clicked a SITE_NOTE pin first
+    final nearEnt = _findNearestManualEntity(details.localPosition);
+    if (nearEnt != null && nearEnt.entityType == 'SITE_NOTE') {
+      await _showExistingSiteNoteDialog(nearEnt);
       return;
     }
 
@@ -243,34 +277,258 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
     }
   }
 
-  Future<String?> _askAnnotationText() async {
-    final ctrl = TextEditingController();
-    final res = await showDialog<String>(
+  Future<void> _showManualPointDialog({
+    required double initialX,
+    required double initialY,
+    required double initialZ,
+  }) async {
+    final numCtrl =
+        TextEditingController(text: widget.controller.nextPointNumber);
+    final xCtrl = TextEditingController(text: initialX.toStringAsFixed(3));
+    final yCtrl = TextEditingController(text: initialY.toStringAsFixed(3));
+    final zCtrl = TextEditingController(text: initialZ.toStringAsFixed(3));
+    final codeCtrl = TextEditingController(text: '0102');
+    final labelCtrl = TextEditingController();
+
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Ajouter une annotation'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Texte visible sur le plan',
-            hintText: 'Ex: Hauteur sous plafond 2.50m',
+        title: const Text('Point manuel (X, Y, Z)'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: numCtrl,
+                      decoration: const InputDecoration(labelText: 'N° Point'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: codeCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Code (4 chiffres)'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: xCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'X (m)'),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: TextField(
+                      controller: yCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Y (m)'),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: TextField(
+                      controller: zCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Z (m)'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: labelCtrl,
+                decoration: const InputDecoration(labelText: 'Libellé'),
+              ),
+            ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Annuler'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Ajouter'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Créer point'),
           ),
         ],
       ),
     );
+
+    if (ok == true) {
+      await widget.controller.addManualPoint(
+        x: double.tryParse(xCtrl.text.replaceAll(',', '.')) ?? initialX,
+        y: double.tryParse(yCtrl.text.replaceAll(',', '.')) ?? initialY,
+        z: double.tryParse(zCtrl.text.replaceAll(',', '.')) ?? initialZ,
+        pointNumber: numCtrl.text,
+        code: codeCtrl.text,
+        label: labelCtrl.text,
+      );
+    }
+
+    numCtrl.dispose();
+    xCtrl.dispose();
+    yCtrl.dispose();
+    zCtrl.dispose();
+    codeCtrl.dispose();
+    labelCtrl.dispose();
+  }
+
+  Future<void> _showFreeTextDialog({
+    required double x,
+    required double y,
+    required double z,
+  }) async {
+    final textCtrl = TextEditingController();
+    final angleCtrl = TextEditingController(text: '0');
+    final sizeCtrl = TextEditingController(text: '13');
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Texte libre (DXF TEXT)'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: textCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Texte',
+                  hintText: 'Ex: RUE VICTOR HUGO',
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: angleCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Orientation (°)'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: sizeCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration:
+                          const InputDecoration(labelText: 'Taille (px)'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Placer'),
+          ),
+        ],
+      ),
+    );
+
+    if (ok == true && textCtrl.text.trim().isNotEmpty) {
+      await widget.controller.addManualFreeText(
+        text: textCtrl.text,
+        x: x,
+        y: y,
+        z: z,
+        angleDeg: double.tryParse(angleCtrl.text.replaceAll(',', '.')) ?? 0.0,
+        fontSize: double.tryParse(sizeCtrl.text.replaceAll(',', '.')) ?? 13.0,
+      );
+    }
+
+    textCtrl.dispose();
+    angleCtrl.dispose();
+    sizeCtrl.dispose();
+  }
+
+  Future<void> _showSiteNoteDialog({
+    required double x,
+    required double y,
+    required double z,
+  }) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Note de chantier'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            labelText: 'Commentaire détaillé',
+            hintText: 'Ex: Regard bloqué, hauteur sous plafond 2.50m...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Épingler'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && ctrl.text.trim().isNotEmpty) {
+      await widget.controller.addSiteNote(text: ctrl.text, x: x, y: y, z: z);
+    }
     ctrl.dispose();
-    return res;
+  }
+
+  Future<void> _showExistingSiteNoteDialog(ManualEntityDto note) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.push_pin, color: Color(0xFFFF7043)),
+            SizedBox(width: 8),
+            Text('Note de chantier'),
+          ],
+        ),
+        content: Text(note.textContent),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await widget.controller.deleteManualEntity(note.id.toInt());
+            },
+            child: const Text('Supprimer', style: TextStyle(color: Colors.red)),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Fermer'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _showFacadeSetupDialog() async {
@@ -457,6 +715,7 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                               horizontal: 6, vertical: 4),
                           child: Wrap(
                             spacing: 4,
+                            runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               ChoiceChip(
@@ -479,24 +738,55 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                                   ),
                                 ),
                               ChoiceChip(
-                                label: const Text('Suppr. lien',
+                                label: const Text('Arc 3 pts',
+                                    style: TextStyle(fontSize: 11)),
+                                selected: tool == ManualEditTool.arc3,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (v) => widget.controller.setManualTool(
+                                  v ? ManualEditTool.arc3 : ManualEditTool.none,
+                                ),
+                              ),
+                              ChoiceChip(
+                                label: const Text('Point',
+                                    style: TextStyle(fontSize: 11)),
+                                selected: tool == ManualEditTool.manualPoint,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (v) => widget.controller.setManualTool(
+                                  v
+                                      ? ManualEditTool.manualPoint
+                                      : ManualEditTool.none,
+                                ),
+                              ),
+                              ChoiceChip(
+                                label: const Text('Texte libre',
+                                    style: TextStyle(fontSize: 11)),
+                                selected: tool == ManualEditTool.freeText,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (v) => widget.controller.setManualTool(
+                                  v
+                                      ? ManualEditTool.freeText
+                                      : ManualEditTool.none,
+                                ),
+                              ),
+                              ChoiceChip(
+                                label: const Text('Note',
+                                    style: TextStyle(fontSize: 11)),
+                                selected: tool == ManualEditTool.siteNote,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (v) => widget.controller.setManualTool(
+                                  v
+                                      ? ManualEditTool.siteNote
+                                      : ManualEditTool.none,
+                                ),
+                              ),
+                              ChoiceChip(
+                                label: const Text('Suppr.',
                                     style: TextStyle(fontSize: 11)),
                                 selected: tool == ManualEditTool.deleteLink,
                                 visualDensity: VisualDensity.compact,
                                 onSelected: (v) => widget.controller.setManualTool(
                                   v
                                       ? ManualEditTool.deleteLink
-                                      : ManualEditTool.none,
-                                ),
-                              ),
-                              ChoiceChip(
-                                label: const Text('Annotation',
-                                    style: TextStyle(fontSize: 11)),
-                                selected: tool == ManualEditTool.annotate,
-                                visualDensity: VisualDensity.compact,
-                                onSelected: (v) => widget.controller.setManualTool(
-                                  v
-                                      ? ManualEditTool.annotate
                                       : ManualEditTool.none,
                                 ),
                               ),

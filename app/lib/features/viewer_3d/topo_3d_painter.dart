@@ -259,7 +259,9 @@ class Topo3DPainter extends CustomPainter {
     final ptMap = {for (final p in points) p.observationId.toInt(): p};
     for (final ent in manualEntities) {
       final color = _parseHex(ent.color);
-      if (ent.entityType == 'TEXT_NOTE') {
+      if (ent.entityType == 'TEXT_FREE' ||
+          ent.entityType == 'TEXT_NOTE' ||
+          ent.entityType == 'SITE_NOTE') {
         final pos = _project(vp, ent.x, ent.y, ent.z, size);
         if (pos != null) {
           _drawText(canvas, ent.textContent, pos, color, 11, bold: true);

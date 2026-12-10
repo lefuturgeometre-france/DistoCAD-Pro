@@ -19,9 +19,9 @@ class TachymeterKeypad extends StatefulWidget {
 
 class _TachymeterKeypadState extends State<TachymeterKeypad> {
   String _digitBuffer = '';
-  String _selectedBaseCode = 'MUR';
-  String _selectedModifier = '';
-  String _lineSuffix = '';
+  String _objectCode = '21'; // 2 digits (e.g. 21 = Mur)
+  String _actionDigit = '0'; // 1 digit (0..4)
+  String _geomDigit = '2'; // 1 digit (1..4)
   final _paramCtrl = TextEditingController();
   final _focusNode = FocusNode();
 
@@ -43,9 +43,13 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
   void _syncFromExternal(String raw) {
     final parts = raw.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty || parts.first.isEmpty) return;
-    _selectedBaseCode = parts.first.toUpperCase();
-    _selectedModifier = parts.length > 1 ? parts[1].toUpperCase() : '';
-    _paramCtrl.text = parts.length > 2 ? parts[2] : '';
+    final head = parts.first;
+    if (head.length == 4 && RegExp(r'^\d{4}$').hasMatch(head)) {
+      _objectCode = head.substring(0, 2);
+      _actionDigit = head.substring(2, 3);
+      _geomDigit = head.substring(3, 4);
+      _paramCtrl.text = parts.length > 1 ? parts[1] : '';
+    }
   }
 
   @override
@@ -56,35 +60,45 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
   }
 
   String _composeCode() {
-    final buf = StringBuffer(_selectedBaseCode);
-    if (_lineSuffix.isNotEmpty &&
-        !RegExp(r'\d$').hasMatch(_selectedBaseCode)) {
-      buf.write(_lineSuffix);
+    final code4 = '$_objectCode$_actionDigit$_geomDigit';
+    final p = _paramCtrl.text.trim();
+    return p.isEmpty ? code4 : '$code4 $p';
+  }
+
+  String _describeCode() {
+    String objLabel = 'Objet $_objectCode';
+    for (final cat in AppConstants.tachymeterMenu) {
+      for (final item in cat.items) {
+        if (item.shortcut == _objectCode) {
+          objLabel = item.label;
+        }
+      }
     }
-    if (_selectedModifier.isNotEmpty) {
-      buf.write(' $_selectedModifier');
-    }
-    if (_paramCtrl.text.trim().isNotEmpty) {
-      buf.write(' ${_paramCtrl.text.trim()}');
-    }
-    return buf.toString();
+    final actLabel = AppConstants.numericActions
+        .where((e) => e.$1 == _actionDigit)
+        .map((e) => e.$2)
+        .firstOrNull ?? '';
+    final geomLabel = AppConstants.numericGeometries
+        .where((e) => e.$1 == _geomDigit)
+        .map((e) => e.$2)
+        .firstOrNull ?? '';
+    return '$objLabel • $actLabel • $geomLabel';
   }
 
   void _onDigit(String d) {
     setState(() {
       _digitBuffer += d;
       if (_digitBuffer.length == 2) {
-        for (final cat in AppConstants.tachymeterMenu) {
-          for (final item in cat.items) {
-            if (item.shortcut == _digitBuffer) {
-              _selectedBaseCode = item.code;
-              _digitBuffer = '';
-              return;
-            }
-          }
+        _objectCode = _digitBuffer;
+      } else if (_digitBuffer.length == 3) {
+        if (['0', '1', '2', '3', '4'].contains(d)) {
+          _actionDigit = d;
         }
-        // If 2 digits didn't match, keep only last digit
-        _digitBuffer = d;
+      } else if (_digitBuffer.length >= 4) {
+        if (['1', '2', '3', '4'].contains(d)) {
+          _geomDigit = d;
+        }
+        _digitBuffer = '';
       }
     });
   }
@@ -93,8 +107,6 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
     setState(() {
       if (_digitBuffer.isNotEmpty) {
         _digitBuffer = _digitBuffer.substring(0, _digitBuffer.length - 1);
-      } else if (_selectedModifier.isNotEmpty) {
-        _selectedModifier = '';
       }
     });
   }
@@ -104,11 +116,12 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
   }
 
   TachymeterCategory? get _activeCategory {
-    if (_digitBuffer.isEmpty) return null;
-    final first = _digitBuffer[0];
-    return AppConstants.tachymeterMenu
-        .where((c) => c.shortcut == first)
-        .firstOrNull;
+    if (_digitBuffer.length == 1) {
+      return AppConstants.tachymeterMenu
+          .where((c) => c.shortcut == _digitBuffer)
+          .firstOrNull;
+    }
+    return null;
   }
 
   @override
@@ -142,23 +155,32 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
                   .withValues(alpha: 0.35),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    'Code : $composed',
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Code : $composed',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
                     ),
-                  ),
+                    if (_digitBuffer.isNotEmpty)
+                      Chip(
+                        label: Text('Saisie : $_digitBuffer'),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
                 ),
-                if (_digitBuffer.isNotEmpty)
-                  Chip(
-                    label: Text('Menu $_digitBuffer...'),
-                    visualDensity: VisualDensity.compact,
-                  ),
+                Text(
+                  _describeCode(),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ],
             ),
           ),
@@ -199,7 +221,7 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
                   spacing: 4,
                   runSpacing: 4,
                   children: activeCat.items.map((item) {
-                    final selected = _selectedBaseCode == item.code;
+                    final selected = _objectCode == item.shortcut;
                     return ChoiceChip(
                       label: Text(
                         '${item.shortcut} ${item.label}',
@@ -209,7 +231,7 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
                       visualDensity: VisualDensity.compact,
                       onSelected: (_) {
                         setState(() {
-                          _selectedBaseCode = item.code;
+                          _objectCode = item.shortcut;
                           _digitBuffer = '';
                         });
                       },
@@ -219,57 +241,46 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
               ],
             ),
           const SizedBox(height: 6),
-          // Modifiers (5 - Géométrie & Modificateurs rapides)
+          // 3rd digit: Action (0..4)
           Wrap(
             spacing: 4,
             runSpacing: 4,
-            children: [
-              ...AppConstants.codingModifiers.map((entry) {
-                final (mod, desc) = entry;
-                final sel = _selectedModifier == mod;
-                return ChoiceChip(
-                  label: Text('$mod ($desc)',
-                      style: const TextStyle(fontSize: 11)),
-                  selected: sel,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (v) {
-                    setState(() => _selectedModifier = v ? mod : '');
-                  },
-                );
-              }),
-              ChoiceChip(
-                label: const Text('L1', style: TextStyle(fontSize: 11)),
-                selected: _lineSuffix == '1',
+            children: AppConstants.numericActions.map((entry) {
+              final (digit, label) = entry;
+              return ChoiceChip(
+                label: Text('$digit: $label',
+                    style: const TextStyle(fontSize: 11)),
+                selected: _actionDigit == digit,
                 visualDensity: VisualDensity.compact,
-                onSelected: (v) =>
-                    setState(() => _lineSuffix = v ? '1' : ''),
-              ),
-              ChoiceChip(
-                label: const Text('L2', style: TextStyle(fontSize: 11)),
-                selected: _lineSuffix == '2',
+                onSelected: (_) => setState(() => _actionDigit = digit),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 4),
+          // 4th digit: Geometry (1..4)
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: AppConstants.numericGeometries.map((entry) {
+              final (digit, label) = entry;
+              return ChoiceChip(
+                label: Text('$digit: $label',
+                    style: const TextStyle(fontSize: 11)),
+                selected: _geomDigit == digit,
                 visualDensity: VisualDensity.compact,
-                onSelected: (v) =>
-                    setState(() => _lineSuffix = v ? '2' : ''),
-              ),
-            ],
+                onSelected: (_) => setState(() => _geomDigit = digit),
+              );
+            }).toList(),
           ),
           const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _paramCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Paramètre (diamètre / largeur m)',
-                  ),
-                ),
-              ),
-            ],
+          TextField(
+            controller: _paramCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Paramètre (diamètre / largeur m)',
+            ),
           ),
           const SizedBox(height: 8),
-          // Numeric Keypad 0-9 + Backspace + Validate
           GridView.count(
             crossAxisCount: 4,
             shrinkWrap: true,

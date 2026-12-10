@@ -18,7 +18,7 @@ import '../hardware/disto_hardware_service.dart';
 
 enum WorkspaceViewMode { plan2d, facade, view3d, split2d3d }
 
-enum ManualEditTool { none, connect, deleteLink, annotate }
+enum ManualEditTool { none, connect, arc3, manualPoint, freeText, siteNote, deleteLink }
 
 class TopoProjectController extends ChangeNotifier {
   bool _initialized = false;
@@ -545,12 +545,89 @@ class TopoProjectController extends ChangeNotifier {
       x: 0.0,
       y: 0.0,
       z: 0.0,
+      angleDeg: 0.0,
+      fontSize: 12.0,
     );
     _manualConnectIds.clear();
     await _refreshSurveyWorkspace();
   }
 
-  Future<void> addManualTextNote({
+  Future<void> commitManualArc3() async {
+    final survey = _activeSurvey;
+    if (survey == null || _manualConnectIds.length != 3) return;
+    await rust_api.addManualEntity(
+      surveyId: survey.id,
+      entityType: 'ARC_3PTS',
+      pointIdsJson: jsonEncode(_manualConnectIds),
+      layerName: AppConstants.sysLayerManual,
+      textContent: '',
+      color: _manualColor,
+      x: 0.0,
+      y: 0.0,
+      z: 0.0,
+      angleDeg: 0.0,
+      fontSize: 12.0,
+    );
+    _manualConnectIds.clear();
+    await _refreshSurveyWorkspace();
+  }
+
+  Future<MeasuredPointDto?> addManualPoint({
+    required double x,
+    required double y,
+    required double z,
+    required String pointNumber,
+    required String code,
+    required String label,
+  }) async {
+    final project = _activeProject;
+    final survey = _activeSurvey;
+    final station = _activeStation;
+    if (project == null || survey == null || station == null) return null;
+
+    final pt = await rust_api.addManualPoint(
+      projectId: project.id,
+      surveyId: survey.id,
+      stationId: station.id,
+      pointNumber: pointNumber.trim().isEmpty ? _nextPointNumber : pointNumber.trim(),
+      x: x,
+      y: y,
+      z: z,
+      code: code.trim(),
+      label: label.trim(),
+    );
+    _selectedPointId = pt.observationId.toInt();
+    await _refreshSurveyWorkspace();
+    return pt;
+  }
+
+  Future<void> addManualFreeText({
+    required String text,
+    required double x,
+    required double y,
+    required double z,
+    required double angleDeg,
+    required double fontSize,
+  }) async {
+    final survey = _activeSurvey;
+    if (survey == null || text.trim().isEmpty) return;
+    await rust_api.addManualEntity(
+      surveyId: survey.id,
+      entityType: 'TEXT_FREE',
+      pointIdsJson: '[]',
+      layerName: AppConstants.sysLayerManual,
+      textContent: text.trim(),
+      color: _manualColor,
+      x: x,
+      y: y,
+      z: z,
+      angleDeg: angleDeg,
+      fontSize: fontSize,
+    );
+    await _refreshSurveyWorkspace();
+  }
+
+  Future<void> addSiteNote({
     required String text,
     required double x,
     required double y,
@@ -560,14 +637,16 @@ class TopoProjectController extends ChangeNotifier {
     if (survey == null || text.trim().isEmpty) return;
     await rust_api.addManualEntity(
       surveyId: survey.id,
-      entityType: 'TEXT_NOTE',
+      entityType: 'SITE_NOTE',
       pointIdsJson: '[]',
       layerName: AppConstants.sysLayerManual,
       textContent: text.trim(),
-      color: _manualColor,
+      color: '#FF7043',
       x: x,
       y: y,
       z: z,
+      angleDeg: 0.0,
+      fontSize: 12.0,
     );
     await _refreshSurveyWorkspace();
   }

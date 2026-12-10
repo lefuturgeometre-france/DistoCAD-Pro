@@ -51,17 +51,32 @@ class AppConstants {
     ('3D', 'Relevé 3D'),
   ];
 
-  static const List<(String mod, String desc)> codingModifiers = [
-    ('D', 'Début'),
-    ('I', 'Inter.'),
-    ('F', 'Fin'),
-    ('C', 'Clôture'),
-    ('CRB', 'Courbe'),
-    ('ARC3', 'Arc 3 pts'),
-    ('S', 'Symbole'),
+  /// 3rd digit: Action / Statut
+  static const List<(String digit, String label)> numericActions = [
+    ('0', 'Début'),
+    ('1', 'Inter.'),
+    ('2', 'Fin'),
+    ('3', 'Clôture'),
+    ('4', 'Symbole'),
+  ];
+
+  /// 4th digit: Géométrie
+  static const List<(String digit, String label)> numericGeometries = [
+    ('1', 'Arc / Courbe'),
+    ('2', 'Ligne droite'),
+    ('3', 'Objet 2 pts'),
+    ('4', 'Objet 3 pts'),
   ];
 
   static const List<TachymeterCategory> tachymeterMenu = [
+    TachymeterCategory(
+      shortcut: '0',
+      title: 'Dessin libre',
+      items: [
+        TachymeterCodeItem(shortcut: '01', code: 'LIBRE_LIGNE', label: 'Ligne libre'),
+        TachymeterCodeItem(shortcut: '02', code: 'LIBRE_ARC', label: 'Arc libre'),
+      ],
+    ),
     TachymeterCategory(
       shortcut: '1',
       title: 'Voirie & Sols',
@@ -112,23 +127,21 @@ class AppConstants {
         TachymeterCodeItem(
           shortcut: '41',
           code: 'PLAQ2',
-          label: 'Plaque rect. 2 pts',
+          label: 'Plaque 2 pts',
           needsParam: true,
           paramHint: 'Largeur (m)',
         ),
-        TachymeterCodeItem(shortcut: '42', code: 'PLAQ3', label: 'Plaque rect. 3 pts'),
-        TachymeterCodeItem(shortcut: '43', code: 'REG2', label: 'Regard circ. 2 pts'),
-        TachymeterCodeItem(shortcut: '44', code: 'REG3', label: 'Regard circ. 3 pts'),
+        TachymeterCodeItem(shortcut: '42', code: 'PLAQ3', label: 'Plaque 3 pts'),
+        TachymeterCodeItem(shortcut: '43', code: 'REG2', label: 'Regard circ.'),
         TachymeterCodeItem(
-          shortcut: '45',
-          code: 'COFF2',
-          label: 'Coffret 2 pts',
+          shortcut: '44',
+          code: 'COFF',
+          label: 'Coffret 2/3 pts',
           needsParam: true,
           paramHint: 'Largeur (m)',
         ),
-        TachymeterCodeItem(shortcut: '46', code: 'COFF3', label: 'Coffret 3 pts'),
-        TachymeterCodeItem(shortcut: '47', code: 'CAND', label: 'Candélabre'),
-        TachymeterCodeItem(shortcut: '48', code: 'BAC', label: 'Bouche à clé'),
+        TachymeterCodeItem(shortcut: '45', code: 'CAND', label: 'Candélabre'),
+        TachymeterCodeItem(shortcut: '46', code: 'BAC', label: 'Bouche à clé'),
       ],
     ),
   ];

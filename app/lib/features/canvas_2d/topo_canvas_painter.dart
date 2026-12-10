@@ -265,38 +265,95 @@ class TopoCanvasPainter extends CustomPainter {
 
     for (final ent in manualEntities) {
       final color = _parseHex(ent.color);
-      if (ent.entityType == 'TEXT_NOTE') {
+      if (ent.entityType == 'TEXT_FREE' || ent.entityType == 'TEXT_NOTE') {
         final pos = worldToScreen(ent.x, ent.y, size);
-        final bg = Paint()
-          ..color = (isDark ? const Color(0xFF1E293B) : Colors.white)
-              .withValues(alpha: 0.9);
-        final border = Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2;
         final tp = TextPainter(
           text: TextSpan(
             text: ent.textContent,
-            style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              color: color,
+              fontSize: ent.fontSize.clamp(8.0, 48.0),
+              fontWeight: FontWeight.w600,
+            ),
           ),
           textDirection: TextDirection.ltr,
-        )..layout(maxWidth: 180);
+        )..layout(maxWidth: 260);
 
-        final rect = Rect.fromLTWH(
-          pos.dx + 4,
-          pos.dy - tp.height - 6,
-          tp.width + 10,
-          tp.height + 6,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, const Radius.circular(4)),
-          bg,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, const Radius.circular(4)),
-          border,
-        );
-        tp.paint(canvas, Offset(pos.dx + 9, pos.dy - tp.height - 3));
+        canvas.save();
+        canvas.translate(pos.dx, pos.dy);
+        canvas.rotate(-ent.angleDeg * math.pi / 180.0);
+        tp.paint(canvas, Offset(4, -tp.height));
+        canvas.restore();
+      } else if (ent.entityType == 'SITE_NOTE') {
+        final pos = worldToScreen(ent.x, ent.y, size);
+        final pinPaint = Paint()
+          ..color = const Color(0xFFFF7043)
+          ..style = PaintingStyle.fill;
+        final borderPaint = Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5;
+        canvas.drawCircle(pos + const Offset(0, -10), 8, pinPaint);
+        canvas.drawCircle(pos + const Offset(0, -10), 8, borderPaint);
+        canvas.drawLine(pos, pos + const Offset(0, -3), pinPaint..strokeWidth = 2);
+        _drawText(canvas, '!', pos + const Offset(-2.5, -17), Colors.white, 11,
+            bold: true);
+      } else if (ent.entityType == 'ARC_3PTS') {
+        final ids = (jsonDecode(ent.pointIdsJson) as List)
+            .map((e) => (e as num).toInt())
+            .toList();
+        if (ids.length == 3) {
+          final p1 = ptMap[ids[0]];
+          final p2 = ptMap[ids[1]];
+          final p3 = ptMap[ids[2]];
+          if (p1 != null && p2 != null && p3 != null) {
+            final d = 2.0 *
+                (p1.x * (p2.y - p3.y) +
+                    p2.x * (p3.y - p1.y) +
+                    p3.x * (p1.y - p2.y));
+            if (d.abs() > 1e-9) {
+              final p1Sq = p1.x * p1.x + p1.y * p1.y;
+              final p2Sq = p2.x * p2.x + p2.y * p2.y;
+              final p3Sq = p3.x * p3.x + p3.y * p3.y;
+              final ux = (p1Sq * (p2.y - p3.y) +
+                      p2Sq * (p3.y - p1.y) +
+                      p3Sq * (p1.y - p2.y)) /
+                  d;
+              final uy = (p1Sq * (p3.x - p2.x) +
+                      p2Sq * (p1.x - p3.x) +
+                      p3Sq * (p2.x - p1.x)) /
+                  d;
+              final radius =
+                  math.sqrt(math.pow(p1.x - ux, 2) + math.pow(p1.y - uy, 2));
+              final a1 = math.atan2(p1.y - uy, p1.x - ux);
+              final a2 = math.atan2(p2.y - uy, p2.x - ux);
+              final a3 = math.atan2(p3.y - uy, p3.x - ux);
+              double norm(double a) {
+                var r = a % (math.pi * 2);
+                if (r < 0) r += math.pi * 2;
+                return r;
+              }
+
+              final ccw12 = norm(a2 - a1);
+              final ccw13 = norm(a3 - a1);
+              final sweep = ccw12 <= ccw13 ? ccw13 : ccw13 - math.pi * 2;
+              final center = worldToScreen(ux, uy, size);
+              final rPx = radius * pixelsPerMeter;
+              if (rPx > 0.5) {
+                canvas.drawArc(
+                  Rect.fromCircle(center: center, radius: rPx),
+                  -a1,
+                  -sweep,
+                  false,
+                  Paint()
+                    ..color = color
+                    ..style = PaintingStyle.stroke
+                    ..strokeWidth = 2.2,
+                );
+              }
+            }
+          }
+        }
       } else {
         final ids = (jsonDecode(ent.pointIdsJson) as List)
             .map((e) => (e as num).toInt())

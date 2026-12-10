@@ -18,6 +18,8 @@ class ManualEntityDto {
   final double x;
   final double y;
   final double z;
+  final double angleDeg;
+  final double fontSize;
 
   const ManualEntityDto({
     required this.id,
@@ -30,6 +32,8 @@ class ManualEntityDto {
     required this.x,
     required this.y,
     required this.z,
+    required this.angleDeg,
+    required this.fontSize,
   });
 
   @override
@@ -43,7 +47,9 @@ class ManualEntityDto {
       color.hashCode ^
       x.hashCode ^
       y.hashCode ^
-      z.hashCode;
+      z.hashCode ^
+      angleDeg.hashCode ^
+      fontSize.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -59,7 +65,9 @@ class ManualEntityDto {
           color == other.color &&
           x == other.x &&
           y == other.y &&
-          z == other.z;
+          z == other.z &&
+          angleDeg == other.angleDeg &&
+          fontSize == other.fontSize;
 }
 
 class MeasuredPointDto {
