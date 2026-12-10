@@ -4,6 +4,7 @@ import '../../core/constants.dart';
 import '../hardware/disto_hardware_service.dart';
 import '../hardware/disto_simulator_panel.dart';
 import '../projects/topo_project_controller.dart';
+import 'tachymeter_keypad.dart';
 
 class MeasurementPanel extends StatefulWidget {
   final TopoProjectController controller;
@@ -21,31 +22,35 @@ class MeasurementPanel extends StatefulWidget {
 
 class _MeasurementPanelState extends State<MeasurementPanel> {
   late final TextEditingController _pointCtrl;
-  final _codeCtrl = TextEditingController(text: 'MUR');
   final _labelCtrl = TextEditingController();
   final _htCtrl = TextEditingController(
     text: AppConstants.defaultTargetHeight.toStringAsFixed(2),
   );
   bool _pointsExpanded = true;
+  int? _lastSyncedPointId;
 
   @override
   void initState() {
     super.initState();
     _pointCtrl = TextEditingController(text: widget.controller.nextPointNumber);
-    widget.controller.addListener(_syncNextPoint);
+    widget.controller.addListener(_syncSelection);
   }
 
-  void _syncNextPoint() {
+  void _syncSelection() {
     if (_pointCtrl.text != widget.controller.nextPointNumber) {
       _pointCtrl.text = widget.controller.nextPointNumber;
+    }
+    final sel = widget.controller.selectedPoint;
+    if (sel != null && sel.observationId.toInt() != _lastSyncedPointId) {
+      _lastSyncedPointId = sel.observationId.toInt();
+      _labelCtrl.text = sel.label;
     }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_syncNextPoint);
+    widget.controller.removeListener(_syncSelection);
     _pointCtrl.dispose();
-    _codeCtrl.dispose();
     _labelCtrl.dispose();
     _htCtrl.dispose();
     super.dispose();
@@ -55,18 +60,14 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
       double.tryParse(_htCtrl.text.replaceAll(',', '.')) ??
       AppConstants.defaultTargetHeight;
 
-  void _applyModifier(String mod) {
-    final parts = _codeCtrl.text.trim().split(RegExp(r'\s+'));
-    final base = parts.isEmpty || parts.first.isEmpty ? 'MUR' : parts.first;
-    _codeCtrl.text = '$base $mod';
-  }
-
+  /// Measure-first: captures the point immediately without waiting for coding,
+  /// then highlights it so the user can code it on the Tachymeter Keypad.
   Future<void> _onSingleMeasure(RawDistoMeasurement m) async {
     await widget.controller.recordMeasurement(
       measurement: m,
       pointNumber: _pointCtrl.text,
-      code: m.suggestedCode ?? _codeCtrl.text,
-      label: m.suggestedLabel ?? _labelCtrl.text,
+      code: '',
+      label: '',
       targetHeight: _targetHeight,
     );
   }
@@ -79,28 +80,38 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
         measurement: m,
         pointNumber: widget.controller.nextPointNumber,
         code: 'MUR $mod',
-        label: m.suggestedLabel ?? _labelCtrl.text,
+        label: m.suggestedLabel ?? '',
         targetHeight: _targetHeight,
       );
     }
   }
 
+  Future<void> _applyCodeToSelected(String code) async {
+    final sel = widget.controller.selectedPoint;
+    if (sel == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mesurez ou sélectionnez un point d\'abord.'),
+        ),
+      );
+      return;
+    }
+    await widget.controller.updateObservationCoding(
+      observationId: sel.observationId.toInt(),
+      code: code,
+      label: _labelCtrl.text,
+      isReferencePoint: sel.isReferencePoint,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final points = widget.controller.points;
+    final selected = widget.controller.selectedPoint;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(value: 'plan', label: Text('Plan')),
-            ButtonSegment(value: 'facade', label: Text('Façade')),
-            ButtonSegment(value: '3d', label: Text('3D')),
-          ],
-          selected: {widget.controller.mode},
-          onSelectionChanged: (sel) => widget.controller.setMode(sel.first),
-        ),
-        const SizedBox(height: 10),
         DistoSimulatorPanel(
           hardware: widget.hardware,
           onMeasure: _onSingleMeasure,
@@ -113,28 +124,48 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Codification Covadis',
-                  style: Theme.of(context).textTheme.titleSmall,
+                Row(
+                  children: [
+                    Icon(
+                      selected != null ? Icons.edit_location_alt : Icons.dialpad,
+                      size: 18,
+                      color: selected != null ? Colors.amber : null,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        selected != null
+                            ? 'Codifier : ${selected.pointNumber}'
+                            : 'Codification Tachéomètre',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                    if (selected != null)
+                      FilterChip(
+                        label: const Text('Repère',
+                            style: TextStyle(fontSize: 11)),
+                        selected: selected.isReferencePoint,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (v) {
+                          widget.controller.updateObservationCoding(
+                            observationId: selected.observationId.toInt(),
+                            code: selected.code,
+                            label: _labelCtrl.text,
+                            isReferencePoint: v,
+                          );
+                        },
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Row(
                   children: [
                     Expanded(
                       flex: 2,
                       child: TextField(
                         controller: _pointCtrl,
-                        decoration: const InputDecoration(labelText: 'N° Point'),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      flex: 3,
-                      child: TextField(
-                        controller: _codeCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Code (ex: MUR D)',
-                        ),
+                        decoration:
+                            const InputDecoration(labelText: 'Prochain N°'),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -147,40 +178,20 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
                         decoration: const InputDecoration(labelText: 'ht (m)'),
                       ),
                     ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: _labelCtrl,
+                        decoration: const InputDecoration(labelText: 'Libellé'),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: _labelCtrl,
-                  decoration: const InputDecoration(labelText: 'Libellé'),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: AppConstants.commonCodes
-                      .map(
-                        (c) => ActionChip(
-                          label: Text(c, style: const TextStyle(fontSize: 11)),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => _codeCtrl.text = c,
-                        ),
-                      )
-                      .toList(),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: AppConstants.codingModifiers.map((entry) {
-                    final (mod, desc) = entry;
-                    return ActionChip(
-                      label: Text('$mod ($desc)',
-                          style: const TextStyle(fontSize: 11)),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _applyModifier(mod),
-                    );
-                  }).toList(),
+                TachymeterKeypad(
+                  currentCode: selected?.code ?? '',
+                  onApplyCode: _applyCodeToSelected,
                 ),
               ],
             ),
@@ -213,10 +224,17 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final pt = points[points.length - 1 - index];
+                      final isSel =
+                          selected?.observationId == pt.observationId;
                       return ListTile(
                         dense: true,
+                        selected: isSel,
+                        leading: pt.isReferencePoint
+                            ? const Icon(Icons.my_location,
+                                size: 16, color: Colors.amber)
+                            : null,
                         title: Text(
-                          '${pt.pointNumber} ${pt.code.isNotEmpty ? "[${pt.code}]" : ""} ${pt.label}',
+                          '${pt.pointNumber} ${pt.code.isNotEmpty ? "[${pt.code}]" : "(à codifier)"} ${pt.label}',
                           overflow: TextOverflow.ellipsis,
                         ),
                         subtitle: Text(
@@ -226,6 +244,8 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
                             fontSize: 11,
                           ),
                         ),
+                        onTap: () => widget.controller
+                            .selectPoint(pt.observationId.toInt()),
                         trailing: IconButton(
                           icon: const Icon(Icons.delete_outline, size: 18),
                           tooltip: 'Supprimer',

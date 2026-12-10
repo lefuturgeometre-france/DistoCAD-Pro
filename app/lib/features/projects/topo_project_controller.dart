@@ -1,15 +1,24 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    as frb;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/constants.dart';
 import '../../src/rust/api/topo_api.dart' as rust_api;
 import '../../src/rust/coding/parser.dart';
 import '../../src/rust/db/models.dart';
+import '../../src/rust/math/auto_match.dart';
+import '../../src/rust/math/facade.dart';
 import '../../src/rust/math/helmert.dart';
 import '../hardware/disto_hardware_service.dart';
+
+enum WorkspaceViewMode { plan2d, facade, view3d, split2d3d }
+
+enum ManualEditTool { none, connect, deleteLink, annotate }
 
 class TopoProjectController extends ChangeNotifier {
   bool _initialized = false;
@@ -27,6 +36,7 @@ class TopoProjectController extends ChangeNotifier {
   List<StationDto> _stations = [];
   StationDto? _activeStation;
   List<MeasuredPointDto> _points = [];
+  List<ManualEntityDto> _manualEntities = [];
   CadSceneDto _cadScene = const CadSceneDto(
     polylines: [],
     arcs: [],
@@ -35,6 +45,15 @@ class TopoProjectController extends ChangeNotifier {
   );
   List<CodingRuleDto> _codingRules = [];
   final Set<String> _hiddenLayers = {};
+
+  int? _selectedPointId;
+  WorkspaceViewMode _viewMode = WorkspaceViewMode.plan2d;
+  ManualEditTool _manualTool = ManualEditTool.none;
+  final List<int> _manualConnectIds = [];
+  String _manualColor = '#FFB300';
+
+  FacadePlaneDto? _facadePlane;
+  List<FacadeProjectedPointDto> _facadePoints = [];
 
   String _nextPointNumber = 'P1';
   String _mode = 'plan';
@@ -51,9 +70,22 @@ class TopoProjectController extends ChangeNotifier {
   List<StationDto> get stations => _stations;
   StationDto? get activeStation => _activeStation;
   List<MeasuredPointDto> get points => _points;
+  List<ManualEntityDto> get manualEntities => _manualEntities;
   CadSceneDto get cadScene => _cadScene;
   List<CodingRuleDto> get codingRules => _codingRules;
   Set<String> get hiddenLayers => _hiddenLayers;
+  int? get selectedPointId => _selectedPointId;
+  MeasuredPointDto? get selectedPoint => _selectedPointId == null
+      ? null
+      : _points
+          .where((p) => p.observationId.toInt() == _selectedPointId)
+          .firstOrNull;
+  WorkspaceViewMode get viewMode => _viewMode;
+  ManualEditTool get manualTool => _manualTool;
+  List<int> get manualConnectIds => List.unmodifiable(_manualConnectIds);
+  String get manualColor => _manualColor;
+  FacadePlaneDto? get facadePlane => _facadePlane;
+  List<FacadeProjectedPointDto> get facadePoints => _facadePoints;
   String get nextPointNumber => _nextPointNumber;
   String get mode => _mode;
 
@@ -68,9 +100,51 @@ class TopoProjectController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setViewMode(WorkspaceViewMode mode) {
+    _viewMode = mode;
+    if (mode == WorkspaceViewMode.facade) {
+      _mode = 'facade';
+    } else if (mode == WorkspaceViewMode.view3d) {
+      _mode = '3d';
+    } else if (mode == WorkspaceViewMode.plan2d) {
+      _mode = 'plan';
+    }
+    notifyListeners();
+  }
+
   void setMode(String mode) {
     _mode = mode;
+    if (mode == 'facade') {
+      _viewMode = WorkspaceViewMode.facade;
+    } else if (mode == '3d') {
+      _viewMode = WorkspaceViewMode.view3d;
+    } else {
+      _viewMode = WorkspaceViewMode.plan2d;
+    }
     notifyListeners();
+  }
+
+  void selectPoint(int? observationId) {
+    _selectedPointId = observationId;
+    notifyListeners();
+  }
+
+  void setManualTool(ManualEditTool tool) {
+    _manualTool = tool;
+    _manualConnectIds.clear();
+    notifyListeners();
+  }
+
+  void setManualColor(String hex) {
+    _manualColor = hex;
+    notifyListeners();
+  }
+
+  void toggleManualConnectPoint(int obsId) {
+    if (!_manualConnectIds.contains(obsId)) {
+      _manualConnectIds.add(obsId);
+      notifyListeners();
+    }
   }
 
   Future<void> initialize() async {
@@ -99,9 +173,8 @@ class TopoProjectController extends ChangeNotifier {
   Future<void> refreshProjects() async {
     _projects = await rust_api.listProjects();
     if (_activeProject != null) {
-      _activeProject = _projects
-          .where((p) => p.id == _activeProject!.id)
-          .firstOrNull;
+      _activeProject =
+          _projects.where((p) => p.id == _activeProject!.id).firstOrNull;
     }
     notifyListeners();
   }
@@ -192,11 +265,22 @@ class TopoProjectController extends ChangeNotifier {
 
   Future<void> openSurvey(SurveyDto survey) async {
     _activeSurvey = survey;
-    _mode = switch (survey.mode.toUpperCase()) {
-      'FACADE' => 'facade',
-      '3D' => '3d',
-      _ => 'plan',
-    };
+    _selectedPointId = null;
+    _facadePlane = null;
+    _facadePoints = [];
+    _manualTool = ManualEditTool.none;
+    _manualConnectIds.clear();
+    switch (survey.mode.toUpperCase()) {
+      case 'FACADE':
+        _mode = 'facade';
+        _viewMode = WorkspaceViewMode.facade;
+      case '3D':
+        _mode = '3d';
+        _viewMode = WorkspaceViewMode.view3d;
+      default:
+        _mode = 'plan';
+        _viewMode = WorkspaceViewMode.plan2d;
+    }
     await _refreshSurveyWorkspace();
   }
 
@@ -208,8 +292,17 @@ class TopoProjectController extends ChangeNotifier {
     _activeStation = _stations.where((s) => s.isActive).firstOrNull ??
         (_stations.isNotEmpty ? _stations.first : null);
     _points = await rust_api.listSurveyPoints(surveyId: survey.id);
+    _manualEntities = await rust_api.listManualEntities(surveyId: survey.id);
     _cadScene = await rust_api.buildSurveyCadScene(surveyId: survey.id);
     _nextPointNumber = await rust_api.getNextPointNumber(surveyId: survey.id);
+
+    if (_facadePlane != null) {
+      _facadePoints = await rust_api.projectSurveyToFacade(
+        surveyId: survey.id,
+        plane: _facadePlane!,
+      );
+    }
+
     await refreshProjects();
     notifyListeners();
   }
@@ -309,6 +402,23 @@ class TopoProjectController extends ChangeNotifier {
     await _refreshSurveyWorkspace();
   }
 
+  Future<void> updateStationOrientation({
+    required StationDto station,
+    required double newG0Rad,
+  }) async {
+    final survey = _activeSurvey;
+    if (survey == null) return;
+    await rust_api.setActiveStation(
+      surveyId: survey.id,
+      stationId: station.id,
+    );
+    await rust_api.updateStationOrientation(
+      stationId: station.id,
+      g0Orientation: newG0Rad,
+    );
+    await _refreshSurveyWorkspace();
+  }
+
   Future<HelmertResult> computeHelmert({
     required List<HelmertReferenceInput> references,
     required double instrumentHeight,
@@ -318,6 +428,23 @@ class TopoProjectController extends ChangeNotifier {
       references: references,
       instrumentHeight: instrumentHeight,
       useScale: useScale,
+    );
+  }
+
+  Future<AutoMatchResult> autoMatchReferences({
+    required List<AutoMatchSighting> sightings,
+    required double instrumentHeight,
+    double toleranceM = 0.02,
+  }) {
+    final survey = _activeSurvey;
+    if (survey == null) {
+      throw StateError('Aucun relevé actif.');
+    }
+    return rust_api.autoMatchSurveyReferences(
+      surveyId: survey.id,
+      sightings: sightings,
+      instrumentHeight: instrumentHeight,
+      toleranceM: toleranceM,
     );
   }
 
@@ -343,6 +470,7 @@ class TopoProjectController extends ChangeNotifier {
     await _refreshSurveyWorkspace();
   }
 
+  /// Measure-first: captures the raw point immediately and highlights it for coding.
   Future<MeasuredPointDto> recordMeasurement({
     required RawDistoMeasurement measurement,
     required String pointNumber,
@@ -375,12 +503,100 @@ class TopoProjectController extends ChangeNotifier {
       ),
     );
 
+    _selectedPointId = pt.observationId.toInt();
     await _refreshSurveyWorkspace();
     return pt;
   }
 
+  Future<void> updateObservationCoding({
+    required int observationId,
+    required String code,
+    required String label,
+    required bool isReferencePoint,
+  }) async {
+    await rust_api.updateObservationCoding(
+      observationId: observationId,
+      code: code,
+      label: label,
+      isReferencePoint: isReferencePoint,
+    );
+    await _refreshSurveyWorkspace();
+  }
+
   Future<void> deleteObservation(int observationId) async {
     await rust_api.deleteObservation(observationId: observationId);
+    if (_selectedPointId == observationId) {
+      _selectedPointId = null;
+    }
     await _refreshSurveyWorkspace();
+  }
+
+  Future<void> commitManualConnectPolyline() async {
+    final survey = _activeSurvey;
+    if (survey == null || _manualConnectIds.length < 2) return;
+    final entityType = _manualConnectIds.length == 2 ? 'LINE' : 'POLYLINE';
+    await rust_api.addManualEntity(
+      surveyId: survey.id,
+      entityType: entityType,
+      pointIdsJson: jsonEncode(_manualConnectIds),
+      layerName: AppConstants.sysLayerManual,
+      textContent: '',
+      color: _manualColor,
+      x: 0.0,
+      y: 0.0,
+      z: 0.0,
+    );
+    _manualConnectIds.clear();
+    await _refreshSurveyWorkspace();
+  }
+
+  Future<void> addManualTextNote({
+    required String text,
+    required double x,
+    required double y,
+    required double z,
+  }) async {
+    final survey = _activeSurvey;
+    if (survey == null || text.trim().isEmpty) return;
+    await rust_api.addManualEntity(
+      surveyId: survey.id,
+      entityType: 'TEXT_NOTE',
+      pointIdsJson: '[]',
+      layerName: AppConstants.sysLayerManual,
+      textContent: text.trim(),
+      color: _manualColor,
+      x: x,
+      y: y,
+      z: z,
+    );
+    await _refreshSurveyWorkspace();
+  }
+
+  Future<void> deleteManualEntity(int entityId) async {
+    await rust_api.deleteManualEntity(entityId: entityId);
+    await _refreshSurveyWorkspace();
+  }
+
+  Future<void> defineFacadePlane(List<int> pointIds) async {
+    final survey = _activeSurvey;
+    if (survey == null || pointIds.length < 2) return;
+    final plane = await rust_api.fitFacadePlaneFromPoints(
+      surveyId: survey.id,
+      pointIds: frb.Int64List.fromList(pointIds),
+    );
+    _facadePlane = plane;
+    _facadePoints = await rust_api.projectSurveyToFacade(
+      surveyId: survey.id,
+      plane: plane,
+    );
+    _viewMode = WorkspaceViewMode.facade;
+    _mode = 'facade';
+    notifyListeners();
+  }
+
+  void clearFacadePlane() {
+    _facadePlane = null;
+    _facadePoints = [];
+    notifyListeners();
   }
 }

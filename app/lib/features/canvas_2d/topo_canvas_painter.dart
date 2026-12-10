@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -5,13 +6,20 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/constants.dart';
 import '../../src/rust/coding/parser.dart';
 import '../../src/rust/db/models.dart';
+import '../../src/rust/math/facade.dart';
 
 class TopoCanvasPainter extends CustomPainter {
   final List<StationDto> stations;
   final StationDto? activeStation;
   final List<MeasuredPointDto> points;
+  final List<ManualEntityDto> manualEntities;
   final CadSceneDto cadScene;
   final Set<String> hiddenLayers;
+  final int? selectedPointId;
+  final List<int> manualConnectIds;
+  final bool isFacadeMode;
+  final List<FacadeProjectedPointDto> facadePoints;
+  final bool showFacadeDepth;
   final Offset worldCenter;
   final double pixelsPerMeter;
   final bool isDark;
@@ -20,8 +28,14 @@ class TopoCanvasPainter extends CustomPainter {
     required this.stations,
     required this.activeStation,
     required this.points,
+    required this.manualEntities,
     required this.cadScene,
     required this.hiddenLayers,
+    required this.selectedPointId,
+    required this.manualConnectIds,
+    required this.isFacadeMode,
+    required this.facadePoints,
+    required this.showFacadeDepth,
     required this.worldCenter,
     required this.pixelsPerMeter,
     required this.isDark,
@@ -58,11 +72,20 @@ class TopoCanvasPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     _drawGrid(canvas, size);
+    if (isFacadeMode) {
+      _drawFacadePoints(canvas, size);
+      return;
+    }
+
     if (_visible(AppConstants.sysLayerSightlines)) {
       _drawSightlines(canvas, size);
     }
     _drawCadEntities(canvas, size);
+    if (_visible(AppConstants.sysLayerManual)) {
+      _drawManualEntities(canvas, size);
+    }
     _drawPoints(canvas, size);
+    _drawConnectPreview(canvas, size);
     if (_visible(AppConstants.sysLayerStations)) {
       _drawStations(canvas, size);
     }
@@ -90,7 +113,9 @@ class TopoCanvasPainter extends CustomPainter {
       canvas.drawLine(Offset(sx, 0), Offset(sx, size.height), gridPaint);
       _drawText(
         canvas,
-        x.toStringAsFixed(step < 1 ? 1 : 0),
+        isFacadeMode
+            ? 'U ${x.toStringAsFixed(step < 1 ? 1 : 0)}'
+            : x.toStringAsFixed(step < 1 ? 1 : 0),
         Offset(sx + 3, 4),
         labelColor,
         10,
@@ -102,11 +127,44 @@ class TopoCanvasPainter extends CustomPainter {
       canvas.drawLine(Offset(0, sy), Offset(size.width, sy), gridPaint);
       _drawText(
         canvas,
-        y.toStringAsFixed(step < 1 ? 1 : 0),
+        isFacadeMode
+            ? 'Z ${y.toStringAsFixed(step < 1 ? 1 : 1)}'
+            : y.toStringAsFixed(step < 1 ? 1 : 0),
         Offset(4, sy - 13),
         labelColor,
         10,
       );
+    }
+  }
+
+  void _drawFacadePoints(Canvas canvas, Size size) {
+    final crossPaint = Paint()
+      ..color = isDark ? const Color(0xFF4FC3F7) : const Color(0xFF0277BD)
+      ..strokeWidth = 1.8;
+    final numColor = isDark ? Colors.white : const Color(0xFF111827);
+    final wColor = isDark ? const Color(0xFFFFCA28) : const Color(0xFFBF360C);
+
+    for (final fp in facadePoints) {
+      final pos = worldToScreen(fp.u, fp.v, size);
+      const r = 5.0;
+      canvas.drawLine(
+          Offset(pos.dx - r, pos.dy), Offset(pos.dx + r, pos.dy), crossPaint);
+      canvas.drawLine(
+          Offset(pos.dx, pos.dy - r), Offset(pos.dx, pos.dy + r), crossPaint);
+
+      final label =
+          fp.code.isEmpty ? fp.pointNumber : '${fp.pointNumber} [${fp.code}]';
+      _drawText(canvas, label, Offset(pos.dx + 7, pos.dy - 12), numColor, 11,
+          bold: true);
+      if (showFacadeDepth) {
+        _drawText(
+          canvas,
+          'Z:${fp.v.toStringAsFixed(2)} W:${fp.w.toStringAsFixed(2)}',
+          Offset(pos.dx + 7, pos.dy + 1),
+          wColor,
+          10,
+        );
+      }
     }
   }
 
@@ -140,7 +198,8 @@ class TopoCanvasPainter extends CustomPainter {
         ..strokeJoin = StrokeJoin.round;
 
       final path = Path();
-      final first = worldToScreen(poly.points.first.x, poly.points.first.y, size);
+      final first =
+          worldToScreen(poly.points.first.x, poly.points.first.y, size);
       path.moveTo(first.dx, first.dy);
       for (var i = 1; i < poly.points.length; i++) {
         final p = worldToScreen(poly.points[i].x, poly.points[i].y, size);
@@ -201,6 +260,98 @@ class TopoCanvasPainter extends CustomPainter {
     }
   }
 
+  void _drawManualEntities(Canvas canvas, Size size) {
+    final ptMap = {for (final p in points) p.observationId.toInt(): p};
+
+    for (final ent in manualEntities) {
+      final color = _parseHex(ent.color);
+      if (ent.entityType == 'TEXT_NOTE') {
+        final pos = worldToScreen(ent.x, ent.y, size);
+        final bg = Paint()
+          ..color = (isDark ? const Color(0xFF1E293B) : Colors.white)
+              .withValues(alpha: 0.9);
+        final border = Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2;
+        final tp = TextPainter(
+          text: TextSpan(
+            text: ent.textContent,
+            style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: 180);
+
+        final rect = Rect.fromLTWH(
+          pos.dx + 4,
+          pos.dy - tp.height - 6,
+          tp.width + 10,
+          tp.height + 6,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(4)),
+          bg,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(4)),
+          border,
+        );
+        tp.paint(canvas, Offset(pos.dx + 9, pos.dy - tp.height - 3));
+      } else {
+        final ids = (jsonDecode(ent.pointIdsJson) as List)
+            .map((e) => (e as num).toInt())
+            .toList();
+        if (ids.length < 2) continue;
+        final paint = Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0;
+
+        final path = Path();
+        var started = false;
+        for (final id in ids) {
+          final p = ptMap[id];
+          if (p == null) continue;
+          final s = worldToScreen(p.x, p.y, size);
+          if (!started) {
+            path.moveTo(s.dx, s.dy);
+            started = true;
+          } else {
+            path.lineTo(s.dx, s.dy);
+          }
+        }
+        if (started) canvas.drawPath(path, paint);
+      }
+    }
+  }
+
+  void _drawConnectPreview(Canvas canvas, Size size) {
+    if (manualConnectIds.isEmpty) return;
+    final ptMap = {for (final p in points) p.observationId.toInt(): p};
+    final paint = Paint()
+      ..color = Colors.amberAccent
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke;
+
+    final path = Path();
+    var started = false;
+    for (final id in manualConnectIds) {
+      final p = ptMap[id];
+      if (p == null) continue;
+      final s = worldToScreen(p.x, p.y, size);
+      canvas.drawCircle(s, 7, paint);
+      if (!started) {
+        path.moveTo(s.dx, s.dy);
+        started = true;
+      } else {
+        path.lineTo(s.dx, s.dy);
+      }
+    }
+    if (started && manualConnectIds.length >= 2) {
+      canvas.drawPath(path, paint);
+    }
+  }
+
   void _drawDashedLine(
     Canvas canvas,
     Offset start,
@@ -225,28 +376,39 @@ class TopoCanvasPainter extends CustomPainter {
     final showCross = _visible(AppConstants.sysLayerPoints);
     final showNumbers = _visible(AppConstants.sysLayerNumbers);
     final showAltitudes = _visible(AppConstants.sysLayerAltitudes);
-    if (!showCross && !showNumbers && !showAltitudes) return;
+    final showRefs = _visible(AppConstants.sysLayerReferences);
 
     final crossPaint = Paint()
       ..color = isDark ? const Color(0xFF4FC3F7) : const Color(0xFF0277BD)
       ..strokeWidth = 1.6;
+    final refPaint = Paint()
+      ..color = const Color(0xFFFFB300)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8;
+    final selPaint = Paint()
+      ..color = const Color(0xFFFFEA00)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2;
     final numColor = isDark ? Colors.white : const Color(0xFF111827);
     final zColor = isDark ? const Color(0xFFFFCA28) : const Color(0xFFBF360C);
 
     for (final pt in points) {
       final pos = worldToScreen(pt.x, pt.y, size);
-      if (showCross) {
+      if (selectedPointId == pt.observationId.toInt()) {
+        canvas.drawCircle(pos, 10, selPaint);
+      }
+      if (pt.isReferencePoint && showRefs) {
+        canvas.drawCircle(pos, 8, refPaint);
+        canvas.drawLine(
+            Offset(pos.dx - 11, pos.dy), Offset(pos.dx + 11, pos.dy), refPaint);
+        canvas.drawLine(
+            Offset(pos.dx, pos.dy - 11), Offset(pos.dx, pos.dy + 11), refPaint);
+      } else if (showCross) {
         const r = 5.0;
         canvas.drawLine(
-          Offset(pos.dx - r, pos.dy),
-          Offset(pos.dx + r, pos.dy),
-          crossPaint,
-        );
+            Offset(pos.dx - r, pos.dy), Offset(pos.dx + r, pos.dy), crossPaint);
         canvas.drawLine(
-          Offset(pos.dx, pos.dy - r),
-          Offset(pos.dx, pos.dy + r),
-          crossPaint,
-        );
+            Offset(pos.dx, pos.dy - r), Offset(pos.dx, pos.dy + r), crossPaint);
       }
 
       if (showNumbers) {
@@ -332,14 +494,5 @@ class TopoCanvasPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant TopoCanvasPainter oldDelegate) {
-    return oldDelegate.stations != stations ||
-        oldDelegate.activeStation != activeStation ||
-        oldDelegate.points != points ||
-        oldDelegate.cadScene != cadScene ||
-        oldDelegate.hiddenLayers != hiddenLayers ||
-        oldDelegate.worldCenter != worldCenter ||
-        oldDelegate.pixelsPerMeter != pixelsPerMeter ||
-        oldDelegate.isDark != isDark;
-  }
+  bool shouldRepaint(covariant TopoCanvasPainter oldDelegate) => true;
 }

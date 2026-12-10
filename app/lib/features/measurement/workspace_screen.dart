@@ -5,6 +5,7 @@ import '../canvas_2d/topo_canvas_view.dart';
 import '../hardware/disto_hardware_service.dart';
 import '../projects/topo_project_controller.dart';
 import '../stations/station_selector.dart';
+import '../viewer_3d/topo_3d_view.dart';
 import 'measurement_panel.dart';
 
 class WorkspaceScreen extends StatelessWidget {
@@ -34,8 +35,10 @@ class WorkspaceScreen extends StatelessWidget {
       (AppConstants.sysLayerPoints, 'Points (Croix)', Colors.lightBlueAccent),
       (AppConstants.sysLayerNumbers, 'Numéros de points', Colors.white70),
       (AppConstants.sysLayerAltitudes, 'Altitudes Z', Colors.amber),
+      (AppConstants.sysLayerReferences, 'Points de repère', Colors.amberAccent),
       (AppConstants.sysLayerStations, 'Stations', Colors.red),
       (AppConstants.sysLayerSightlines, 'Lignes de visée', Colors.blueGrey),
+      (AppConstants.sysLayerManual, 'Édition manuelle', Colors.orange),
     ];
 
     return Drawer(
@@ -111,6 +114,91 @@ class WorkspaceScreen extends StatelessWidget {
     );
   }
 
+  Widget _buildViewportArea(bool isWide) {
+    final mode = controller.viewMode;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SegmentedButton<WorkspaceViewMode>(
+                segments: [
+                  const ButtonSegment(
+                    value: WorkspaceViewMode.plan2d,
+                    icon: Icon(Icons.map_outlined, size: 16),
+                    label: Text('Plan 2D'),
+                  ),
+                  const ButtonSegment(
+                    value: WorkspaceViewMode.facade,
+                    icon: Icon(Icons.view_agenda_outlined, size: 16),
+                    label: Text('Façade'),
+                  ),
+                  const ButtonSegment(
+                    value: WorkspaceViewMode.view3d,
+                    icon: Icon(Icons.view_in_ar, size: 16),
+                    label: Text('Vue 3D'),
+                  ),
+                  if (isWide)
+                    const ButtonSegment(
+                      value: WorkspaceViewMode.split2d3d,
+                      icon: Icon(Icons.vertical_split, size: 16),
+                      label: Text('Split 2D / 3D'),
+                    ),
+                ],
+                selected: {
+                  (!isWide && mode == WorkspaceViewMode.split2d3d)
+                      ? WorkspaceViewMode.plan2d
+                      : mode
+                },
+                onSelectionChanged: (sel) =>
+                    controller.setViewMode(sel.first),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: switch (mode) {
+              WorkspaceViewMode.plan2d => TopoCanvasView(
+                  controller: controller,
+                  isFacadeMode: false,
+                ),
+              WorkspaceViewMode.facade => TopoCanvasView(
+                  controller: controller,
+                  isFacadeMode: true,
+                ),
+              WorkspaceViewMode.view3d => Topo3DView(controller: controller),
+              WorkspaceViewMode.split2d3d => isWide
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: TopoCanvasView(
+                            controller: controller,
+                            isFacadeMode: false,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(child: Topo3DView(controller: controller)),
+                      ],
+                    )
+                  : TopoCanvasView(
+                      controller: controller,
+                      isFacadeMode: false,
+                    ),
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -163,21 +251,12 @@ class WorkspaceScreen extends StatelessWidget {
           body: LayoutBuilder(
             builder: (context, constraints) {
               final isWide = constraints.maxWidth >= 900;
-              final canvas = Padding(
-                padding: const EdgeInsets.all(8),
-                child: TopoCanvasView(
-                  stations: controller.stations,
-                  activeStation: controller.activeStation,
-                  points: controller.points,
-                  cadScene: controller.cadScene,
-                  hiddenLayers: controller.hiddenLayers,
-                ),
-              );
+              final viewport = _buildViewportArea(isWide);
 
               if (isWide) {
                 return Row(
                   children: [
-                    Expanded(flex: 7, child: canvas),
+                    Expanded(flex: 7, child: viewport),
                     const VerticalDivider(width: 1),
                     Expanded(flex: 3, child: _buildSidePanel()),
                   ],
@@ -186,7 +265,7 @@ class WorkspaceScreen extends StatelessWidget {
 
               return Column(
                 children: [
-                  Expanded(flex: 5, child: canvas),
+                  Expanded(flex: 5, child: viewport),
                   const Divider(height: 1),
                   Expanded(flex: 5, child: _buildSidePanel()),
                 ],
