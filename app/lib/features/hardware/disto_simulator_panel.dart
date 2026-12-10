@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'disto_hardware_service.dart';
+import 'real_disto_service.dart';
 
 class DistoSimulatorPanel extends StatefulWidget {
   final DistoHardwareService hardware;
+  final VoidCallback? onToggleHardwareMode;
   final Future<void> Function(RawDistoMeasurement measurement) onMeasure;
   final Future<void> Function(List<RawDistoMeasurement> measurements)
       onSimulateRoom;
@@ -11,6 +13,7 @@ class DistoSimulatorPanel extends StatefulWidget {
   const DistoSimulatorPanel({
     super.key,
     required this.hardware,
+    this.onToggleHardwareMode,
     required this.onMeasure,
     required this.onSimulateRoom,
   });
@@ -105,6 +108,16 @@ class _DistoSimulatorPanelState extends State<DistoSimulatorPanel> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (widget.onToggleHardwareMode != null)
+                      TextButton(
+                        onPressed: widget.onToggleHardwareMode,
+                        child: Text(
+                          widget.hardware.isSimulated
+                              ? 'Mode Réel'
+                              : 'Simulateur',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
                     Switch(
                       value: status.isConnected,
                       onChanged: (val) => val
@@ -113,6 +126,35 @@ class _DistoSimulatorPanelState extends State<DistoSimulatorPanel> {
                     ),
                   ],
                 ),
+                if (widget.hardware is RealDistoService) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            (widget.hardware as RealDistoService).startScan(),
+                        icon: const Icon(Icons.bluetooth_searching, size: 16),
+                        label: const Text('Scanner DISTO'),
+                      ),
+                    ],
+                  ),
+                  ...(widget.hardware as RealDistoService)
+                      .discoveredDevices
+                      .map(
+                        (d) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(d.name),
+                          subtitle: Text('${d.address} (${d.rssi} dBm)'),
+                          trailing: FilledButton(
+                            onPressed: () =>
+                                (widget.hardware as RealDistoService)
+                                    .connectToAddress(d.address),
+                            child: const Text('Connecter'),
+                          ),
+                        ),
+                      ),
+                ],
                 const SizedBox(height: 4),
                 Wrap(
                   spacing: 10,

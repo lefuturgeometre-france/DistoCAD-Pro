@@ -5,6 +5,7 @@ import '../../src/rust/db/models.dart';
 import '../hardware/disto_hardware_service.dart';
 import '../projects/topo_project_controller.dart';
 import 'helmert_resection_dialog.dart';
+import 'p2p_leveling_dialog.dart';
 
 class StationSelector extends StatelessWidget {
   final TopoProjectController controller;
@@ -181,16 +182,36 @@ class StationSelector extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        OutlinedButton.icon(
-          onPressed: () => showDialog(
-            context: context,
-            builder: (_) => HelmertResectionDialog(
-              controller: controller,
-              hardware: hardware,
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => HelmertResectionDialog(
+                    controller: controller,
+                    hardware: hardware,
+                  ),
+                ),
+                icon: const Icon(Icons.gps_fixed, size: 17),
+                label: const Text('Recalage'),
+              ),
             ),
-          ),
-          icon: const Icon(Icons.gps_fixed, size: 17),
-          label: const Text('Changer de station / Recalage'),
+            const SizedBox(width: 6),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => P2PLevelingDialog(
+                    controller: controller,
+                    hardware: hardware,
+                  ),
+                ),
+                icon: const Icon(Icons.explore, size: 17),
+                label: const Text('Bulle P2P'),
+              ),
+            ),
+          ],
         ),
       ],
     );

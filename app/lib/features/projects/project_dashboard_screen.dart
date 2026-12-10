@@ -9,6 +9,7 @@ import '../hardware/disto_hardware_service.dart';
 class ProjectDashboardScreen extends StatefulWidget {
   final TopoProjectController controller;
   final DistoHardwareService hardware;
+  final VoidCallback? onToggleHardwareMode;
   final bool isDark;
   final VoidCallback onToggleTheme;
 
@@ -16,6 +17,7 @@ class ProjectDashboardScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.hardware,
+    this.onToggleHardwareMode,
     required this.isDark,
     required this.onToggleTheme,
   });
@@ -181,6 +183,7 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
         builder: (_) => ProjectHubScreen(
           controller: widget.controller,
           hardware: widget.hardware,
+          onToggleHardwareMode: widget.onToggleHardwareMode,
           isDark: widget.isDark,
           onToggleTheme: widget.onToggleTheme,
         ),

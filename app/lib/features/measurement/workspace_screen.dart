@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants.dart';
 import '../canvas_2d/topo_canvas_view.dart';
+import '../exports/export_dialog.dart';
 import '../hardware/disto_hardware_service.dart';
 import '../projects/topo_project_controller.dart';
 import '../stations/station_selector.dart';
@@ -11,6 +12,7 @@ import 'measurement_panel.dart';
 class WorkspaceScreen extends StatelessWidget {
   final TopoProjectController controller;
   final DistoHardwareService hardware;
+  final VoidCallback? onToggleHardwareMode;
   final bool isDark;
   final VoidCallback onToggleTheme;
 
@@ -18,6 +20,7 @@ class WorkspaceScreen extends StatelessWidget {
     super.key,
     required this.controller,
     required this.hardware,
+    this.onToggleHardwareMode,
     required this.isDark,
     required this.onToggleTheme,
   });
@@ -108,7 +111,11 @@ class WorkspaceScreen extends StatelessWidget {
         children: [
           StationSelector(controller: controller, hardware: hardware),
           const SizedBox(height: 10),
-          MeasurementPanel(controller: controller, hardware: hardware),
+          MeasurementPanel(
+            controller: controller,
+            hardware: hardware,
+            onToggleHardwareMode: onToggleHardwareMode,
+          ),
         ],
       ),
     );
@@ -234,6 +241,14 @@ class WorkspaceScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+              IconButton(
+                tooltip: 'Exporter (DXF, DWG, CSV, LandXML, PDF)',
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => ExportDialog(controller: controller),
+                ),
+                icon: const Icon(Icons.ios_share),
+              ),
               Builder(
                 builder: (ctx) => IconButton(
                   tooltip: 'Calques',

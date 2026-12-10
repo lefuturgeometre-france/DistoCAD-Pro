@@ -20,6 +20,8 @@ class TopoCanvasPainter extends CustomPainter {
   final bool isFacadeMode;
   final List<FacadeProjectedPointDto> facadePoints;
   final bool showFacadeDepth;
+  final bool isMeasure2Pts;
+  final ({double area, double perimeter, double cx, double cy})? areaBadge;
   final Offset worldCenter;
   final double pixelsPerMeter;
   final bool isDark;
@@ -36,6 +38,8 @@ class TopoCanvasPainter extends CustomPainter {
     required this.isFacadeMode,
     required this.facadePoints,
     required this.showFacadeDepth,
+    required this.isMeasure2Pts,
+    required this.areaBadge,
     required this.worldCenter,
     required this.pixelsPerMeter,
     required this.isDark,
@@ -86,9 +90,95 @@ class TopoCanvasPainter extends CustomPainter {
     }
     _drawPoints(canvas, size);
     _drawConnectPreview(canvas, size);
+    _drawMeasure2PtsOverlay(canvas, size);
+    _drawAreaBadgeOverlay(canvas, size);
     if (_visible(AppConstants.sysLayerStations)) {
       _drawStations(canvas, size);
     }
+  }
+
+  void _drawMeasure2PtsOverlay(Canvas canvas, Size size) {
+    if (!isMeasure2Pts || manualConnectIds.length != 2) return;
+    final ptMap = {for (final p in points) p.observationId.toInt(): p};
+    final p1 = ptMap[manualConnectIds[0]];
+    final p2 = ptMap[manualConnectIds[1]];
+    if (p1 == null || p2 == null) return;
+
+    final s1 = worldToScreen(p1.x, p1.y, size);
+    final s2 = worldToScreen(p2.x, p2.y, size);
+    canvas.drawLine(
+      s1,
+      s2,
+      Paint()
+        ..color = Colors.cyanAccent
+        ..strokeWidth = 2.4,
+    );
+
+    final dx = p2.x - p1.x;
+    final dy = p2.y - p1.y;
+    final dz = p2.z - p1.z;
+    final dh = math.sqrt(dx * dx + dy * dy);
+    final di = math.sqrt(dh * dh + dz * dz);
+    var g = math.atan2(dx, dy) * 180.0 / math.pi;
+    if (g < 0) g += 360.0;
+    final slopePct = dh > 1e-6 ? (dz / dh) * 100.0 : 0.0;
+
+    final mid = Offset((s1.dx + s2.dx) / 2, (s1.dy + s2.dy) / 2);
+    final label =
+        'Dh: ${dh.toStringAsFixed(3)} m | Di: ${di.toStringAsFixed(3)} m\n'
+        'ΔZ: ${dz.toStringAsFixed(3)} m | G: ${g.toStringAsFixed(2)}° | Pente: ${slopePct.toStringAsFixed(1)}%';
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: const TextStyle(
+          color: Colors.cyanAccent,
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    final rect = Rect.fromCenter(
+      center: mid + const Offset(0, -24),
+      width: tp.width + 14,
+      height: tp.height + 10,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(6)),
+      Paint()..color = Colors.black.withValues(alpha: 0.85),
+    );
+    tp.paint(canvas, Offset(rect.left + 7, rect.top + 5));
+  }
+
+  void _drawAreaBadgeOverlay(Canvas canvas, Size size) {
+    final badge = areaBadge;
+    if (badge == null) return;
+    final c = worldToScreen(badge.cx, badge.cy, size);
+    final label =
+        'Surface: ${badge.area.toStringAsFixed(2)} m²\nPérimètre: ${badge.perimeter.toStringAsFixed(2)} m';
+    final tp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: const TextStyle(
+          color: Colors.lightGreenAccent,
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final rect = Rect.fromCenter(
+      center: c,
+      width: tp.width + 16,
+      height: tp.height + 12,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(6)),
+      Paint()..color = Colors.black.withValues(alpha: 0.85),
+    );
+    tp.paint(canvas, Offset(rect.left + 8, rect.top + 6));
   }
 
   void _drawGrid(Canvas canvas, Size size) {

@@ -1,19 +1,25 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants.dart';
 import '../hardware/disto_hardware_service.dart';
 import '../hardware/disto_simulator_panel.dart';
+import '../hardware/transfer_pc_panel.dart';
+import '../hardware/transfer_pc_service.dart';
 import '../projects/topo_project_controller.dart';
 import 'tachymeter_keypad.dart';
 
 class MeasurementPanel extends StatefulWidget {
   final TopoProjectController controller;
   final DistoHardwareService hardware;
+  final VoidCallback? onToggleHardwareMode;
 
   const MeasurementPanel({
     super.key,
     required this.controller,
     required this.hardware,
+    this.onToggleHardwareMode,
   });
 
   @override
@@ -28,6 +34,7 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
   );
   bool _pointsExpanded = true;
   int? _lastSyncedPointId;
+  final TransferPcState _transferState = TransferPcState();
 
   @override
   void initState() {
@@ -53,6 +60,7 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
     _pointCtrl.dispose();
     _labelCtrl.dispose();
     _htCtrl.dispose();
+    _transferState.dispose();
     super.dispose();
   }
 
@@ -63,13 +71,27 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
   /// Measure-first: captures the point immediately without waiting for coding,
   /// then highlights it so the user can code it on the Tachymeter Keypad.
   Future<void> _onSingleMeasure(RawDistoMeasurement m) async {
-    await widget.controller.recordMeasurement(
+    final pt = await widget.controller.recordMeasurement(
       measurement: m,
       pointNumber: _pointCtrl.text,
       code: '',
       label: '',
       targetHeight: _targetHeight,
     );
+    if (Platform.isWindows &&
+        (_transferState.autoClipboard || _transferState.keyboardWedge)) {
+      final formatted = TransferPcService.formatPoint(pt, _transferState.format);
+      if (_transferState.autoClipboard) {
+        await TransferPcService.copyToClipboard(formatted);
+      }
+      if (_transferState.keyboardWedge) {
+        TransferPcService.injectKeyboardText(
+          formatted,
+          trailingKey: _transferState.trailingKey,
+        );
+      }
+      _transferState.setLastSent(formatted);
+    }
   }
 
   Future<void> _onSimulateRoom(List<RawDistoMeasurement> list) async {
@@ -115,9 +137,14 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
       children: [
         DistoSimulatorPanel(
           hardware: widget.hardware,
+          onToggleHardwareMode: widget.onToggleHardwareMode,
           onMeasure: _onSingleMeasure,
           onSimulateRoom: _onSimulateRoom,
         ),
+        if (Platform.isWindows) ...[
+          const SizedBox(height: 8),
+          TransferPcPanel(state: _transferState),
+        ],
         const SizedBox(height: 10),
         Card(
           child: Padding(

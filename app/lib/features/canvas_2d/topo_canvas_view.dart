@@ -265,6 +265,18 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
       return;
     }
 
+    if (tool == ManualEditTool.measure2Pts) {
+      if (tappedPt != null) {
+        widget.controller.toggleMeasurePoint(tappedPt.observationId.toInt());
+      }
+      return;
+    }
+
+    if (tool == ManualEditTool.areaCalc) {
+      widget.controller.computeAreaForClosedPolylineAt(world.dx, world.dy);
+      return;
+    }
+
     // Normal mode: check if user clicked a SITE_NOTE pin first
     final nearEnt = _findNearestManualEntity(details.localPosition);
     if (nearEnt != null && nearEnt.entityType == 'SITE_NOTE') {
@@ -666,6 +678,8 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                         isFacadeMode: widget.isFacadeMode,
                         facadePoints: widget.controller.facadePoints,
                         showFacadeDepth: _showFacadeDepth,
+                        isMeasure2Pts: tool == ManualEditTool.measure2Pts,
+                        areaBadge: widget.controller.areaBadge,
                         worldCenter: _worldCenter,
                         pixelsPerMeter: _pixelsPerMeter,
                         isDark: isDark,
@@ -787,6 +801,28 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                                 onSelected: (v) => widget.controller.setManualTool(
                                   v
                                       ? ManualEditTool.deleteLink
+                                      : ManualEditTool.none,
+                                ),
+                              ),
+                              ChoiceChip(
+                                label: const Text('Mesure 2 pts',
+                                    style: TextStyle(fontSize: 11)),
+                                selected: tool == ManualEditTool.measure2Pts,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (v) => widget.controller.setManualTool(
+                                  v
+                                      ? ManualEditTool.measure2Pts
+                                      : ManualEditTool.none,
+                                ),
+                              ),
+                              ChoiceChip(
+                                label: const Text('Surface',
+                                    style: TextStyle(fontSize: 11)),
+                                selected: tool == ManualEditTool.areaCalc,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (v) => widget.controller.setManualTool(
+                                  v
+                                      ? ManualEditTool.areaCalc
                                       : ManualEditTool.none,
                                 ),
                               ),

@@ -18,7 +18,17 @@ import '../hardware/disto_hardware_service.dart';
 
 enum WorkspaceViewMode { plan2d, facade, view3d, split2d3d }
 
-enum ManualEditTool { none, connect, arc3, manualPoint, freeText, siteNote, deleteLink }
+enum ManualEditTool {
+  none,
+  connect,
+  arc3,
+  manualPoint,
+  freeText,
+  siteNote,
+  deleteLink,
+  measure2Pts,
+  areaCalc,
+}
 
 class TopoProjectController extends ChangeNotifier {
   bool _initialized = false;
@@ -54,6 +64,7 @@ class TopoProjectController extends ChangeNotifier {
 
   FacadePlaneDto? _facadePlane;
   List<FacadeProjectedPointDto> _facadePoints = [];
+  ({double area, double perimeter, double cx, double cy})? _areaBadge;
 
   String _nextPointNumber = 'P1';
   String _mode = 'plan';
@@ -86,6 +97,8 @@ class TopoProjectController extends ChangeNotifier {
   String get manualColor => _manualColor;
   FacadePlaneDto? get facadePlane => _facadePlane;
   List<FacadeProjectedPointDto> get facadePoints => _facadePoints;
+  ({double area, double perimeter, double cx, double cy})? get areaBadge =>
+      _areaBadge;
   String get nextPointNumber => _nextPointNumber;
   String get mode => _mode;
 
@@ -132,7 +145,70 @@ class TopoProjectController extends ChangeNotifier {
   void setManualTool(ManualEditTool tool) {
     _manualTool = tool;
     _manualConnectIds.clear();
+    _areaBadge = null;
     notifyListeners();
+  }
+
+  void toggleMeasurePoint(int obsId) {
+    if (_manualConnectIds.length >= 2) {
+      _manualConnectIds.clear();
+    }
+    if (!_manualConnectIds.contains(obsId)) {
+      _manualConnectIds.add(obsId);
+    }
+    notifyListeners();
+  }
+
+  void computeAreaForClosedPolylineAt(double wx, double wy) {
+    for (final poly in _cadScene.polylines.where((p) => p.closed)) {
+      if (_pointInPolygon(wx, wy, poly.points)) {
+        final area = _shoelaceArea(poly.points);
+        final perim = _polyPerimeter(poly.points);
+        final cx =
+            poly.points.map((p) => p.x).reduce((a, b) => a + b) / poly.points.length;
+        final cy =
+            poly.points.map((p) => p.y).reduce((a, b) => a + b) / poly.points.length;
+        _areaBadge = (area: area, perimeter: perim, cx: cx, cy: cy);
+        notifyListeners();
+        return;
+      }
+    }
+  }
+
+  bool _pointInPolygon(double x, double y, List<CadPoint2D> pts) {
+    var inside = false;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      final xi = pts[i].x;
+      final yi = pts[i].y;
+      final xj = pts[j].x;
+      final yj = pts[j].y;
+      final intersect = ((yi > y) != (yj > y)) &&
+          (x < (xj - xi) * (y - yi) / ((yj - yi) == 0 ? 1e-9 : (yj - yi)) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  double _shoelaceArea(List<CadPoint2D> pts) {
+    if (pts.length < 3) return 0.0;
+    double sum = 0.0;
+    for (var i = 0; i < pts.length; i++) {
+      final j = (i + 1) % pts.length;
+      sum += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+    }
+    return sum.abs() * 0.5;
+  }
+
+  double _polyPerimeter(List<CadPoint2D> pts) {
+    if (pts.length < 2) return 0.0;
+    double len = 0.0;
+    for (var i = 0; i < pts.length; i++) {
+      final j = (i + 1) % pts.length;
+      len += math.sqrt(
+        math.pow(pts[j].x - pts[i].x, 2) + math.pow(pts[j].y - pts[i].y, 2),
+      );
+    }
+    return len;
   }
 
   void setManualColor(String hex) {

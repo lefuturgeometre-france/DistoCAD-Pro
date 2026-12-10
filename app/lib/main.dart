@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/app_theme.dart';
 import 'core/constants.dart';
-import 'features/hardware/disto_hardware_service.dart';
+import 'features/hardware/real_disto_service.dart';
 import 'features/hardware/simulated_disto_service.dart';
 import 'features/projects/project_dashboard_screen.dart';
 import 'features/projects/topo_project_controller.dart';
@@ -23,7 +23,9 @@ class DistoCadApp extends StatefulWidget {
 
 class _DistoCadAppState extends State<DistoCadApp> {
   final TopoProjectController _controller = TopoProjectController();
-  final DistoHardwareService _hardware = SimulatedDistoService();
+  final SimulatedDistoService _simService = SimulatedDistoService();
+  final RealDistoService _realService = RealDistoService();
+  bool _useRealHardware = false;
   bool _isDark = true;
 
   @override
@@ -35,7 +37,8 @@ class _DistoCadAppState extends State<DistoCadApp> {
   @override
   void dispose() {
     _controller.dispose();
-    _hardware.dispose();
+    _simService.dispose();
+    _realService.dispose();
     super.dispose();
   }
 
@@ -49,7 +52,9 @@ class _DistoCadAppState extends State<DistoCadApp> {
       themeMode: _isDark ? ThemeMode.dark : ThemeMode.light,
       home: ProjectDashboardScreen(
         controller: _controller,
-        hardware: _hardware,
+        hardware: _useRealHardware ? _realService : _simService,
+        onToggleHardwareMode: () =>
+            setState(() => _useRealHardware = !_useRealHardware),
         isDark: _isDark,
         onToggleTheme: () => setState(() => _isDark = !_isDark),
       ),
