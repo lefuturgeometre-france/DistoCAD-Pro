@@ -11,3 +11,5 @@ app/windows/flutter/ephemeral/
 app/android/.gradle/
 app/android/local.properties
 *.iml
+
+/leica_sdk
