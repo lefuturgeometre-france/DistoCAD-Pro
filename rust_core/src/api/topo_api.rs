@@ -11,6 +11,8 @@ pub use crate::math::{
 };
 use crate::coding::parse_survey_coding;
 use crate::db::sqlite;
+use crate::exporters::dxf_exporter::generate_dxf_string;
+use crate::exporters::text_exporters::{generate_csv_string, generate_landxml_string};
 use crate::math::{
     auto_match_references, compute_helmert_resection as helmert_solve, fit_facade_plane,
     project_point_to_facade,
@@ -320,4 +322,58 @@ pub fn project_survey_to_facade(
             }
         })
         .collect())
+}
+
+pub fn export_survey_dxf(
+    survey_id: i64,
+    output_path: String,
+    mode: String,
+    decimals: u32,
+    facade_plane: Option<FacadePlaneDto>,
+) -> Result<String, String> {
+    let stations = sqlite::list_survey_stations(survey_id)?;
+    let points = sqlite::list_survey_points(survey_id)?;
+    let manual = sqlite::list_manual_entities(survey_id)?;
+    let rules = sqlite::list_coding_rules()?;
+    let scene = parse_survey_coding(&points, &rules);
+    let content = generate_dxf_string(
+        &stations,
+        &points,
+        &manual,
+        &scene,
+        &mode,
+        decimals as usize,
+        facade_plane.as_ref(),
+    );
+    std::fs::write(&output_path, &content)
+        .map_err(|e| format!("Failed to write DXF file '{output_path}': {e}"))?;
+    Ok(output_path)
+}
+
+pub fn export_survey_csv(
+    survey_id: i64,
+    output_path: String,
+    separator: String,
+    columns: Vec<String>,
+) -> Result<String, String> {
+    let stations = sqlite::list_survey_stations(survey_id)?;
+    let points = sqlite::list_survey_points(survey_id)?;
+    let content = generate_csv_string(&stations, &points, &separator, &columns);
+    std::fs::write(&output_path, &content)
+        .map_err(|e| format!("Failed to write CSV/TXT file '{output_path}': {e}"))?;
+    Ok(output_path)
+}
+
+pub fn export_survey_landxml(
+    project_name: String,
+    survey_id: i64,
+    output_path: String,
+) -> Result<String, String> {
+    let points = sqlite::list_survey_points(survey_id)?;
+    let rules = sqlite::list_coding_rules()?;
+    let scene = parse_survey_coding(&points, &rules);
+    let content = generate_landxml_string(&project_name, &points, &scene);
+    std::fs::write(&output_path, &content)
+        .map_err(|e| format!("Failed to write LandXML file '{output_path}': {e}"))?;
+    Ok(output_path)
 }

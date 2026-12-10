@@ -291,3 +291,39 @@ Future<List<FacadeProjectedPointDto>> projectSurveyToFacade({
   surveyId: surveyId,
   plane: plane,
 );
+
+Future<String> exportSurveyDxf({
+  required PlatformInt64 surveyId,
+  required String outputPath,
+  required String mode,
+  required int decimals,
+  FacadePlaneDto? facadePlane,
+}) => RustLib.instance.api.crateApiTopoApiExportSurveyDxf(
+  surveyId: surveyId,
+  outputPath: outputPath,
+  mode: mode,
+  decimals: decimals,
+  facadePlane: facadePlane,
+);
+
+Future<String> exportSurveyCsv({
+  required PlatformInt64 surveyId,
+  required String outputPath,
+  required String separator,
+  required List<String> columns,
+}) => RustLib.instance.api.crateApiTopoApiExportSurveyCsv(
+  surveyId: surveyId,
+  outputPath: outputPath,
+  separator: separator,
+  columns: columns,
+);
+
+Future<String> exportSurveyLandxml({
+  required String projectName,
+  required PlatformInt64 surveyId,
+  required String outputPath,
+}) => RustLib.instance.api.crateApiTopoApiExportSurveyLandxml(
+  projectName: projectName,
+  surveyId: surveyId,
+  outputPath: outputPath,
+);
