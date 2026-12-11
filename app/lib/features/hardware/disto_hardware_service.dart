@@ -154,7 +154,6 @@ abstract class DistoHardwareService extends ChangeNotifier {
   Stream<DistoLiveTelemetry> get telemetryStream;
   Stream<RawDistoMeasurement> get measurementStream;
 
-  Future<void> setLaser(bool on);
   Future<void> triggerSingleMeasurement();
   Future<void> startContinuousMeasurement();
   Future<void> stopContinuousMeasurement();

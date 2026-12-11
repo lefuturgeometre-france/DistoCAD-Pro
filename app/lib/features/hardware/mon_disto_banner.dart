@@ -341,13 +341,6 @@ class _MonDistoBannerState extends State<MonDistoBanner> {
                               style: const TextStyle(fontSize: 11),
                             ),
                           ),
-                        FilledButton.tonal(
-                          onPressed: () => widget.hardware.setLaser(!t.laserOn),
-                          child: Text(
-                            t.laserOn ? 'Laser ON' : 'Laser OFF',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        ),
                         FilledButton(
                           onPressed: () =>
                               widget.hardware.triggerSingleMeasurement(),

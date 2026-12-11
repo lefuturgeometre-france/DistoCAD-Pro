@@ -127,13 +127,6 @@ class SimulatedDistoService extends DistoHardwareService {
   }
 
   @override
-  Future<void> setLaser(bool on) async {
-    _telemetry = _telemetry.copyWith(laserOn: on);
-    _telemetryCtrl.add(_telemetry);
-    notifyListeners();
-  }
-
-  @override
   Future<void> triggerSingleMeasurement() async {
     _ensureReady();
     _telemetry = _telemetry.copyWith(laserOn: true);

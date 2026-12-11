@@ -379,13 +379,6 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     }).detach();
   }
 
-  void SetLaserAsync(bool on, std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
-    laser_on_ = on;
-    EmitTelemetry();
-    // Official commands.json: ble LaserOn = 'o', LaserOff = 'p' on DS_COMMAND (3AB10109)
-    WriteDsCommandAsync(static_cast<uint8_t>(on ? 'o' : 'p'), std::move(result));
-  }
-
   void TriggerMeasureAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     laser_on_ = true;
     if (is_yeti_) {
@@ -1040,15 +1033,6 @@ void RegisterLeicaDistoPlugin(flutter::FlutterEngine* engine) {
           } else if (call.method_name() == "disconnect") {
             g_bridge->Disconnect();
             result->Success(flutter::EncodableValue(true));
-          } else if (call.method_name() == "setLaser") {
-            bool on = false;
-            if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
-              auto it = args->find(flutter::EncodableValue("on"));
-              if (it != args->end() && std::holds_alternative<bool>(it->second)) {
-                on = std::get<bool>(it->second);
-              }
-            }
-            g_bridge->SetLaserAsync(on, result);
           } else if (call.method_name() == "triggerSingleMeasurement" ||
                      call.method_name() == "triggerMeasure") {
             g_bridge->TriggerMeasureAsync(result);

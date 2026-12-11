@@ -127,6 +127,7 @@ class RealDistoService extends DistoHardwareService {
       _telemetryCtrl.add(_telemetry);
       notifyListeners();
     } else if (type == 'measurement') {
+      _isMeasurementInFlight = false;
       final dist =
           (event['slopeDistM'] ?? event['distance'] as num?)?.toDouble() ?? 0.0;
       final hz = (event['hzDeg'] ?? event['hz'] as num?)?.toDouble() ?? 0.0;
@@ -153,6 +154,7 @@ class RealDistoService extends DistoHardwareService {
       final msg = event['message'] as String? ?? '';
       DiagnosticsService.instance.log('BLE_DBG', msg);
     } else if (type == 'error') {
+      _isMeasurementInFlight = false;
       final code = (event['code'] as num?)?.toInt() ?? -1;
       final msg = event['message'] as String? ?? 'Erreur inconnue';
       _telemetry = _telemetry.copyWith(errorCode: code);
@@ -161,6 +163,10 @@ class RealDistoService extends DistoHardwareService {
       notifyListeners();
     }
   }
+
+  Timer? _trackingTimer;
+  bool _isMeasurementInFlight = false;
+  DateTime? _inFlightStartedAt;
 
   @override
   DistoStatus get status => _status;
@@ -264,20 +270,15 @@ class RealDistoService extends DistoHardwareService {
 
   @override
   Future<void> disconnect() async {
+    _trackingTimer?.cancel();
+    _trackingTimer = null;
+    _isMeasurementInFlight = false;
     await _methodChannel.invokeMethod('disconnect');
   }
 
   @override
   void setBubbleLevelOk(bool ok) {
     _status = _status.copyWith(bubbleLevelOk: ok);
-    notifyListeners();
-  }
-
-  @override
-  Future<void> setLaser(bool on) async {
-    await _methodChannel.invokeMethod('setLaser', {'on': on});
-    _telemetry = _telemetry.copyWith(laserOn: on);
-    _telemetryCtrl.add(_telemetry);
     notifyListeners();
   }
 
@@ -289,20 +290,49 @@ class RealDistoService extends DistoHardwareService {
     await _methodChannel.invokeMethod('triggerSingleMeasurement');
   }
 
+  Future<void> _pollSingleMeasurementForTracking() async {
+    if (!_telemetry.isTracking || !_status.isConnected) return;
+    if (_isMeasurementInFlight) {
+      if (_inFlightStartedAt != null &&
+          DateTime.now().difference(_inFlightStartedAt!) >
+              const Duration(seconds: 2)) {
+        _isMeasurementInFlight = false;
+      } else {
+        return;
+      }
+    }
+    _isMeasurementInFlight = true;
+    _inFlightStartedAt = DateTime.now();
+    try {
+      await triggerSingleMeasurement();
+    } catch (_) {
+      _isMeasurementInFlight = false;
+    }
+  }
+
   @override
   Future<void> startContinuousMeasurement() async {
     if (!_status.isConnected) {
       throw StateError('Aucun DISTO réel connecté.');
     }
-    await _methodChannel.invokeMethod('startContinuousMeasurement');
-    _telemetry = _telemetry.copyWith(isTracking: true, laserOn: true);
+    _trackingTimer?.cancel();
+    _isMeasurementInFlight = false;
+    _telemetry = _telemetry.copyWith(isTracking: true);
     _telemetryCtrl.add(_telemetry);
     notifyListeners();
+
+    _trackingTimer = Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) => _pollSingleMeasurementForTracking(),
+    );
+    unawaited(_pollSingleMeasurementForTracking());
   }
 
   @override
   Future<void> stopContinuousMeasurement() async {
-    await _methodChannel.invokeMethod('stopContinuousMeasurement');
+    _trackingTimer?.cancel();
+    _trackingTimer = null;
+    _isMeasurementInFlight = false;
     _telemetry = _telemetry.copyWith(isTracking: false);
     _telemetryCtrl.add(_telemetry);
     notifyListeners();
@@ -310,8 +340,11 @@ class RealDistoService extends DistoHardwareService {
 
   @override
   Future<void> clearDevice() async {
+    _trackingTimer?.cancel();
+    _trackingTimer = null;
+    _isMeasurementInFlight = false;
     await _methodChannel.invokeMethod('clearDevice');
-    _telemetry = _telemetry.copyWith(isTracking: false, laserOn: false, errorCode: 0);
+    _telemetry = _telemetry.copyWith(isTracking: false, errorCode: 0);
     _telemetryCtrl.add(_telemetry);
     notifyListeners();
   }
@@ -347,6 +380,7 @@ class RealDistoService extends DistoHardwareService {
 
   @override
   void dispose() {
+    _trackingTimer?.cancel();
     _sub?.cancel();
     _scanCtrl.close();
     _connStateCtrl.close();

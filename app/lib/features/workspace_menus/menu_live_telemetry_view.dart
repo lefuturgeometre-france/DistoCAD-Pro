@@ -79,13 +79,6 @@ class MenuLiveTelemetryView extends StatelessWidget {
                     spacing: 10,
                     runSpacing: 10,
                     children: [
-                      FilledButton.tonalIcon(
-                        onPressed: () => hardware.setLaser(!t.laserOn),
-                        icon: Icon(t.laserOn
-                            ? Icons.highlight
-                            : Icons.highlight_outlined),
-                        label: Text(t.laserOn ? 'Laser ON' : 'Laser OFF'),
-                      ),
                       FilledButton.icon(
                         onPressed: hardware.triggerSingleMeasurement,
                         icon: const Icon(Icons.radar),

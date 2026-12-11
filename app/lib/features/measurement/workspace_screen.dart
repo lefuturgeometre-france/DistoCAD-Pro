@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_theme.dart';
@@ -60,6 +62,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     text: AppConstants.defaultTargetHeight.toStringAsFixed(2),
   );
   int? _lastSyncedPointId;
+  StreamSubscription<RawDistoMeasurement>? _measSub;
+  StreamSubscription<DistoLiveTelemetry>? _telSub;
 
   static const _menuDefs = <(WorkspaceMenu menu, IconData icon, String label)>[
     (WorkspaceMenu.leve, Icons.edit_location_alt_outlined, 'Levé & Codes'),
@@ -78,6 +82,60 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     super.initState();
     _pointCtrl.text = widget.controller.nextPointNumber;
     widget.controller.addListener(_syncSelection);
+    _subscribeHardware();
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkspaceScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.hardware != widget.hardware) {
+      _measSub?.cancel();
+      _telSub?.cancel();
+      _subscribeHardware();
+    }
+  }
+
+  void _subscribeHardware() {
+    _measSub = widget.hardware.measurementStream.listen(_onHardwareMeasurement);
+    _telSub = widget.hardware.telemetryStream.listen(_onHardwareTelemetry);
+  }
+
+  void _onHardwareTelemetry(DistoLiveTelemetry t) {
+    if (!mounted) return;
+    if (t.isTracking && t.distanceM > 0) {
+      widget.controller.setLiveLaserPoint(widget.controller.computeLivePoint(t));
+    } else {
+      widget.controller.setLiveLaserPoint(null);
+    }
+  }
+
+  Future<void> _onHardwareMeasurement(RawDistoMeasurement m) async {
+    if (!mounted) return;
+    // Ignore simulated manual calls (handled directly by _quickMeasure)
+    if (widget.hardware.isSimulated && !m.fromDeviceButton) return;
+    if (!m.slopeDistM.isFinite ||
+        m.slopeDistM <= 0 ||
+        !m.hzDeg.isFinite ||
+        !m.vDeg.isFinite) {
+      return;
+    }
+    final ptNum = _pointCtrl.text.trim().isEmpty
+        ? widget.controller.suggestNextPointNumber()
+        : _pointCtrl.text.trim();
+    DiagnosticsService.instance.log(
+      'DISTO',
+      'Enregistrement mesure $ptNum: Hz=${m.hzDeg.toStringAsFixed(2)}° V=${m.vDeg.toStringAsFixed(2)}° Di=${m.slopeDistM.toStringAsFixed(4)}m',
+    );
+    await widget.controller.recordMeasurement(
+      measurement: m,
+      pointNumber: ptNum,
+      code: '',
+      label: '',
+      targetHeight: _targetHeight,
+    );
+    if (mounted) {
+      _pointCtrl.text = widget.controller.nextPointNumber;
+    }
   }
 
   void _syncSelection() {
@@ -94,6 +152,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   @override
   void dispose() {
+    _measSub?.cancel();
+    _telSub?.cancel();
     widget.controller.removeListener(_syncSelection);
     _pointCtrl.dispose();
     _labelCtrl.dispose();
