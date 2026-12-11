@@ -32,8 +32,12 @@ class LeicaDistoPlugin(
 
         val DISTO_SERVICE_UUID: UUID = UUID.fromString("3ab10100-f831-4395-b29d-570977d5bf94")
         val DISTO_DIST_CHAR_UUID: UUID = UUID.fromString("3ab10101-f831-4395-b29d-570977d5bf94")
-        val DISTO_ANGLE_CHAR_UUID: UUID = UUID.fromString("3ab10102-f831-4395-b29d-570977d5bf94")
         val DISTO_CMD_CHAR_UUID: UUID = UUID.fromString("3ab10109-f831-4395-b29d-570977d5bf94")
+        val IMU_BASIC_UUID: UUID = UUID.fromString("3ab1010d-f831-4395-b29d-570977d5bf94")
+        val IMU_P2P_UUID: UUID = UUID.fromString("3ab1010f-f831-4395-b29d-570977d5bf94")
+        val DISTOCOM_RX_UUID: UUID = UUID.fromString("3ab10120-f831-4395-b29d-570977d5bf94")
+        val DISTOCOM_TX_UUID: UUID = UUID.fromString("3ab10121-f831-4395-b29d-570977d5bf94")
+        val DISTOCOM_EV_UUID: UUID = UUID.fromString("3ab10122-f831-4395-b29d-570977d5bf94")
         val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
         val BATTERY_CHAR_UUID: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
@@ -156,20 +160,20 @@ class LeicaDistoPlugin(
             "startContinuousMeasurement" -> {
                 laserOn = true
                 isTracking = true
-                val ok = writeCommandByte('h'.code.toByte())
+                val ok = writeCommandByte('t'.code.toByte())
                 emitTelemetry()
                 result.success(ok)
             }
             "stopContinuousMeasurement" -> {
                 isTracking = false
-                val ok = writeCommandByte('p'.code.toByte())
+                val ok = writeCommandByte('s'.code.toByte())
                 emitTelemetry()
                 result.success(ok)
             }
             "clearDevice" -> {
                 isTracking = false
                 laserOn = false
-                val ok = writeCommandByte('c'.code.toByte())
+                val ok = writeCommandByte('p'.code.toByte())
                 emitTelemetry()
                 result.success(ok)
             }
@@ -321,17 +325,32 @@ class LeicaDistoPlugin(
             val service = gatt.getService(DISTO_SERVICE_UUID) ?: return
             cmdChar = service.getCharacteristic(DISTO_CMD_CHAR_UUID)
             val distChar = service.getCharacteristic(DISTO_DIST_CHAR_UUID)
-            val angleChar = service.getCharacteristic(DISTO_ANGLE_CHAR_UUID)
+            val imuBasicChar = service.getCharacteristic(IMU_BASIC_UUID)
+            val imuP2pChar = service.getCharacteristic(IMU_P2P_UUID)
+            val distocomTx = service.getCharacteristic(DISTOCOM_TX_UUID)
+            val distocomEv = service.getCharacteristic(DISTOCOM_EV_UUID)
+            val distocomRx = service.getCharacteristic(DISTOCOM_RX_UUID)
 
-            distChar?.let { enableNotify(gatt, it) }
-            mainHandler.postDelayed({
-                angleChar?.let { enableNotify(gatt, it) }
-            }, 250)
+            var delayMs = 150L
+            distocomTx?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
+            distocomEv?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
+            imuBasicChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
+            imuP2pChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
+            if (imuBasicChar == null && distChar != null) {
+                mainHandler.postDelayed({ enableNotify(gatt, distChar) }, delayMs)
+                delayMs += 200L
+            }
+            if (distocomRx != null) {
+                mainHandler.postDelayed({
+                    distocomRx.value = "raiseEvent 100\r\n".toByteArray(Charsets.UTF_8)
+                    gatt.writeCharacteristic(distocomRx)
+                }, delayMs + 1500L)
+            }
 
             val batSvc = gatt.getService(BATTERY_SERVICE_UUID)
             val batChar = batSvc?.getCharacteristic(BATTERY_CHAR_UUID)
             if (batChar != null) {
-                mainHandler.postDelayed({ gatt.readCharacteristic(batChar) }, 500)
+                mainHandler.postDelayed({ gatt.readCharacteristic(batChar) }, delayMs + 300L)
             }
         }
 
@@ -363,6 +382,46 @@ class LeicaDistoPlugin(
         ) {
             val bytes = characteristic.value ?: return
             when (characteristic.uuid) {
+                DISTOCOM_TX_UUID, DISTOCOM_EV_UUID -> {
+                    val txt = String(bytes, Charsets.UTF_8)
+                    if (txt.contains("245")) {
+                        emitEvent(
+                            mapOf(
+                                "type" to "error",
+                                "code" to 245,
+                                "message" to "Erreur 245 Leica : Conflit d'état P2P/DST 360 ou commande invalide."
+                            )
+                        )
+                    }
+                }
+                IMU_BASIC_UUID -> if (bytes.size >= 16) {
+                    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                    val dist = bb.getFloat(0).toDouble()
+                    if (dist > 0.0) {
+                        lastDistM = dist
+                        emitTelemetry()
+                        if (!isTracking) {
+                            emitEvent(
+                                mapOf(
+                                    "type" to "measurement",
+                                    "hzDeg" to lastHzDeg,
+                                    "vDeg" to lastVDeg,
+                                    "slopeDistM" to lastDistM,
+                                    "fromDeviceButton" to true
+                                )
+                            )
+                        }
+                    }
+                }
+                IMU_P2P_UUID -> if (bytes.size >= 8) {
+                    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                    val hzRad = bb.getFloat(0).toDouble()
+                    val vRad = bb.getFloat(4).toDouble()
+                    lastHzDeg = Math.toDegrees(hzRad)
+                    lastVDeg = Math.toDegrees(vRad)
+                    dst360Attached = true
+                    emitTelemetry()
+                }
                 DISTO_DIST_CHAR_UUID -> if (bytes.size >= 4) {
                     val dist = ByteBuffer.wrap(bytes, 0, 4)
                         .order(ByteOrder.LITTLE_ENDIAN)
@@ -381,19 +440,6 @@ class LeicaDistoPlugin(
                             )
                         )
                     }
-                }
-                DISTO_ANGLE_CHAR_UUID -> if (bytes.size >= 8) {
-                    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-                    val hzRad = bb.float.toDouble()
-                    val vRad = bb.float.toDouble()
-                    lastHzDeg = Math.toDegrees(hzRad)
-                    lastVDeg = Math.toDegrees(vRad)
-                    dst360Attached = true
-                    if (bytes.size >= 16) {
-                        lastTiltX = Math.toDegrees(bb.float.toDouble())
-                        lastTiltY = Math.toDegrees(bb.float.toDouble())
-                    }
-                    emitTelemetry()
                 }
             }
         }

@@ -159,6 +159,7 @@ abstract class DistoHardwareService extends ChangeNotifier {
   Future<void> startContinuousMeasurement();
   Future<void> stopContinuousMeasurement();
   Future<void> clearDevice();
+  Future<void> startP2PMode() async {}
 
   Future<RawDistoMeasurement> measureManual({
     required double hzDeg,

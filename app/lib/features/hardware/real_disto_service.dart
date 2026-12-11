@@ -317,6 +317,16 @@ class RealDistoService extends DistoHardwareService {
   }
 
   @override
+  Future<void> startP2PMode() async {
+    if (!_status.isConnected) {
+      throw StateError('Aucun DISTO réel connecté.');
+    }
+    DiagnosticsService.instance
+        .log('BLE', 'Envoi commande officielle StartMeasurePlan (raiseEvent 100)...');
+    await _methodChannel.invokeMethod('startP2PMode');
+  }
+
+  @override
   Future<RawDistoMeasurement> measureManual({
     required double hzDeg,
     required double vDeg,

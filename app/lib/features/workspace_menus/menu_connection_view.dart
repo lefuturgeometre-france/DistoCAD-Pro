@@ -131,6 +131,12 @@ class _MenuConnectionViewState extends State<MenuConnectionView> {
                               icon: const Icon(Icons.link_off),
                               label: const Text('Déconnecter'),
                             ),
+                          if (st.isConnected)
+                            FilledButton.tonalIcon(
+                              onPressed: widget.hardware.startP2PMode,
+                              icon: const Icon(Icons.my_location),
+                              label: const Text('Lancer Mode P2P'),
+                            ),
                           FilledButton.tonalIcon(
                             onPressed: () => showDialog(
                               context: context,
@@ -152,6 +158,38 @@ class _MenuConnectionViewState extends State<MenuConnectionView> {
                           color: st.bubbleLevelOk ? Colors.green : Colors.red,
                         ),
                       ),
+                      if (tel.errorCode == 245) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.red.shade400),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.warning_amber_rounded,
+                                  color: Colors.red),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text(
+                                  'Erreur 245 détectée : Vérifiez que le DISTO X4 est bien verrouillé sur le DST 360, nivelé (< ±5°), et que la séquence P2P (raiseEvent 100) est active.',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton(
+                                onPressed: () async {
+                                  await widget.hardware.clearDevice();
+                                  await widget.hardware.startP2PMode();
+                                },
+                                child: const Text('Clear + Relancer P2P'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

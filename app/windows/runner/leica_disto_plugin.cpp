@@ -15,6 +15,7 @@
 #include <winrt/Windows.Storage.Streams.h>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <exception>
@@ -36,18 +37,50 @@ namespace {
 
 constexpr UINT WM_DISTO_EVENT = WM_APP + 201;
 
+// Official Leica DISTO Service & Characteristics from Leica.Sdk.Resources.commands.json
 const winrt::guid kDistoServiceUuid{
     0x3ab10100, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
-const winrt::guid kDistoAltServiceUuid1{
-    0x2f57d720, 0xdc0a, 0x4861, {0xac, 0xc7, 0xc3, 0x12, 0x18, 0x19, 0x25, 0xf5}};
-const winrt::guid kDistoAltServiceUuid2{
-    0xbb7bb05e, 0x5972, 0x42b5, {0x94, 0xfc, 0x76, 0xea, 0xa7, 0x08, 0x4d, 0x49}};
-const winrt::guid kDistoDistUuid{
+
+// Classic BLE characteristics
+const winrt::guid kDsDistanceUuid{
     0x3ab10101, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
-const winrt::guid kDistoAngleUuid{
-    0x3ab10102, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
-const winrt::guid kDistoCmdUuid{
+const winrt::guid kDsCommandUuid{
     0x3ab10109, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+
+// Yeti (DISTO X3 / X4 / DST 360) characteristics
+const winrt::guid kImuBasicMeasurementsUuid{
+    0x3ab1010d, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+const winrt::guid kImuP2PUuid{
+    0x3ab1010f, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+const winrt::guid kImuDistocomReceiveUuid{
+    0x3ab10120, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+const winrt::guid kImuDistocomTransmitUuid{
+    0x3ab10121, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+const winrt::guid kImuDistocomEventUuid{
+    0x3ab10122, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+
+// Standard Battery Service
+const winrt::guid kBatteryServiceUuid{
+    0x0000180f, 0x0000, 0x1000, {0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb}};
+const winrt::guid kBatteryLevelUuid{
+    0x00002a19, 0x0000, 0x1000, {0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb}};
+
+std::string WideToUtf8(const winrt::hstring& ws) {
+  if (ws.empty()) return "";
+  int len = WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, nullptr, 0, nullptr, nullptr);
+  if (len <= 1) return "";
+  std::string out(len - 1, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, out.data(), len, nullptr, nullptr);
+  return out;
+}
+
+std::string FormatMacAddress(uint64_t addr) {
+  char buf[32];
+  snprintf(buf, sizeof(buf), "%02llX:%02llX:%02llX:%02llX:%02llX:%02llX",
+           (addr >> 40) & 0xFF, (addr >> 32) & 0xFF, (addr >> 24) & 0xFF,
+           (addr >> 16) & 0xFF, (addr >> 8) & 0xFF, addr & 0xFF);
+  return std::string(buf);
+}
 
 std::string GuidToString(const winrt::guid& g) {
   char buf[40];
@@ -72,23 +105,6 @@ std::string GattStatusToString(GattCommunicationStatus s) {
     default:
       return "Unknown";
   }
-}
-
-std::string WideToUtf8(const winrt::hstring& ws) {
-  if (ws.empty()) return "";
-  int len = WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, nullptr, 0, nullptr, nullptr);
-  if (len <= 1) return "";
-  std::string out(len - 1, '\0');
-  WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, out.data(), len, nullptr, nullptr);
-  return out;
-}
-
-std::string FormatMacAddress(uint64_t addr) {
-  char buf[32];
-  snprintf(buf, sizeof(buf), "%02llX:%02llX:%02llX:%02llX:%02llX:%02llX",
-           (addr >> 40) & 0xFF, (addr >> 32) & 0xFF, (addr >> 24) & 0xFF,
-           (addr >> 16) & 0xFF, (addr >> 8) & 0xFF, addr & 0xFF);
-  return std::string(buf);
 }
 
 void SafeInitMta() noexcept {
@@ -224,7 +240,6 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     }
   }
 
-  /// Runs all WinRT async .get() calls on a dedicated MTA background thread (never on STA UI thread).
   void ConnectAsync(
       const std::string& mac,
       std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
@@ -265,12 +280,17 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
       user_disconnected_ = true;
       is_tracking_ = false;
       laser_on_ = false;
+      is_yeti_ = false;
       StopScan();
       {
         std::lock_guard<std::mutex> lock(gatt_mutex_);
-        dist_char_ = nullptr;
-        ang_char_ = nullptr;
-        cmd_char_ = nullptr;
+        ds_dist_char_ = nullptr;
+        ds_cmd_char_ = nullptr;
+        imu_basic_char_ = nullptr;
+        imu_p2p_char_ = nullptr;
+        distocom_rx_char_ = nullptr;
+        distocom_tx_char_ = nullptr;
+        distocom_ev_char_ = nullptr;
         if (device_) {
           device_.Close();
           device_ = nullptr;
@@ -286,30 +306,26 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     }
   }
 
-  void WriteCmdByteAsync(
+  void WriteDsCommandAsync(
       uint8_t cmd,
       std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     auto self = shared_from_this();
     std::thread([self, cmd, result]() {
       SafeInitMta();
-      bool ok = false;
-      try {
-        GattCharacteristic ch{nullptr};
-        {
-          std::lock_guard<std::mutex> lock(self->gatt_mutex_);
-          ch = self->cmd_char_;
-        }
-        if (ch) {
-          DataWriter writer;
-          writer.WriteByte(cmd);
-          auto status = ch.WriteValueAsync(writer.DetachBuffer()).get();
-          ok = (status == GattCommunicationStatus::Success);
-        }
-      } catch (const winrt::hresult_error& e) {
-        self->EmitError(static_cast<int>(e.code()), "Erreur commande BLE: " + WideToUtf8(e.message()));
-      } catch (...) {
-        self->EmitError(-1, "Erreur écriture commande BLE.");
-      }
+      bool ok = self->WriteDsCommandSync(cmd);
+      self->PostUiTask([result, ok]() {
+        result->Success(flutter::EncodableValue(ok));
+      });
+    }).detach();
+  }
+
+  void WriteDistocomAsync(
+      const std::string& cmd,
+      std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+    auto self = shared_from_this();
+    std::thread([self, cmd, result]() {
+      SafeInitMta();
+      bool ok = self->WriteDistocomSync(cmd);
       self->PostUiTask([result, ok]() {
         result->Success(flutter::EncodableValue(ok));
       });
@@ -319,37 +335,123 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   void SetLaserAsync(bool on, std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     laser_on_ = on;
     EmitTelemetry();
-    WriteCmdByteAsync(static_cast<uint8_t>(on ? 'o' : 'p'), std::move(result));
+    // Official commands.json: ble LaserOn = 'o', LaserOff = 'p' on DS_COMMAND (3AB10109)
+    WriteDsCommandAsync(static_cast<uint8_t>(on ? 'o' : 'p'), std::move(result));
   }
 
   void TriggerMeasureAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     laser_on_ = true;
-    WriteCmdByteAsync(static_cast<uint8_t>('g'), std::move(result));
+    if (is_yeti_) {
+      // Official commands.json: Yeti DistanceDC = raiseEvent 10 via IMU_DISTOCOM_RECEIVE (3AB10120)
+      WriteDistocomAsync("raiseEvent 10\r\n", std::move(result));
+    } else {
+      WriteDsCommandAsync(static_cast<uint8_t>('g'), std::move(result));
+    }
+  }
+
+  void StartP2PAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+    // Official commands.json: StartMeasurePlan = raiseEvent 100
+    WriteDistocomAsync("raiseEvent 100\r\n", std::move(result));
   }
 
   void StartTrackingAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     laser_on_ = true;
     is_tracking_ = true;
     EmitTelemetry();
-    WriteCmdByteAsync(static_cast<uint8_t>('h'), std::move(result));
+    // Official commands.json: StartTracking = 't' on DS_COMMAND (3AB10109)
+    WriteDsCommandAsync(static_cast<uint8_t>('t'), std::move(result));
   }
 
   void StopTrackingAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     is_tracking_ = false;
     EmitTelemetry();
-    WriteCmdByteAsync(static_cast<uint8_t>('p'), std::move(result));
+    // Official commands.json: StopTracking = 's' on DS_COMMAND (3AB10109)
+    WriteDsCommandAsync(static_cast<uint8_t>('s'), std::move(result));
   }
 
   void ClearDeviceAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     is_tracking_ = false;
     laser_on_ = false;
     EmitTelemetry();
-    WriteCmdByteAsync(static_cast<uint8_t>('c'), std::move(result));
+    // Official commands.json: ble Clear = 'p' on DS_COMMAND (3AB10109)
+    WriteDsCommandAsync(static_cast<uint8_t>('p'), std::move(result));
   }
 
  private:
+  bool WriteDsCommandSync(uint8_t cmd) noexcept {
+    try {
+      GattCharacteristic ch{nullptr};
+      {
+        std::lock_guard<std::mutex> lock(gatt_mutex_);
+        ch = ds_cmd_char_;
+      }
+      if (!ch) return false;
+      DataWriter writer;
+      writer.WriteByte(cmd);
+      auto status = ch.WriteValueAsync(writer.DetachBuffer()).get();
+      EmitBleDbg(std::string("DS_COMMAND ('") + static_cast<char>(cmd) + "') -> " + GattStatusToString(status));
+      return status == GattCommunicationStatus::Success;
+    } catch (const winrt::hresult_error& e) {
+      EmitError(static_cast<int>(e.code()), "Erreur DS_COMMAND: " + WideToUtf8(e.message()));
+      return false;
+    } catch (...) {
+      return false;
+    }
+  }
+
+  bool WriteDistocomSync(const std::string& cmd) noexcept {
+    try {
+      GattCharacteristic ch{nullptr};
+      {
+        std::lock_guard<std::mutex> lock(gatt_mutex_);
+        ch = distocom_rx_char_;
+      }
+      if (!ch) return false;
+      DataWriter writer;
+      for (unsigned char c : cmd) {
+        writer.WriteByte(c);
+      }
+      auto status = ch.WriteValueAsync(writer.DetachBuffer()).get();
+      std::string clean = cmd;
+      while (!clean.empty() && (clean.back() == '\r' || clean.back() == '\n')) clean.pop_back();
+      EmitBleDbg("DISTOCOM [" + clean + "] -> " + GattStatusToString(status));
+      return status == GattCommunicationStatus::Success;
+    } catch (const winrt::hresult_error& e) {
+      EmitError(static_cast<int>(e.code()), "Erreur DISTOCOM: " + WideToUtf8(e.message()));
+      return false;
+    } catch (...) {
+      return false;
+    }
+  }
+
+  void HandleDistocomText(const std::string& source, const std::string& text) noexcept {
+    EmitBleDbg(source + ": " + text);
+    if (text.find("245") != std::string::npos) {
+      EmitError(
+          245,
+          "Erreur 245 Leica : Conflit d'état P2P/DST 360 ou commande invalide. "
+          "Vérifiez que le DISTO X4 est posé sur le DST 360, nivelé, puis cliquez sur Clear et relancez le mode P2P.");
+    }
+  }
+
+  bool EnableNotify(const GattCharacteristic& ch, const std::string& label) noexcept {
+    try {
+      auto st = ch.WriteClientCharacteristicConfigurationDescriptorAsync(
+          GattClientCharacteristicConfigurationDescriptorValue::Notify).get();
+      EmitBleDbg("Notify " + label + " -> " + GattStatusToString(st));
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+      return st == GattCommunicationStatus::Success;
+    } catch (const winrt::hresult_error& e) {
+      EmitBleDbg("Notify " + label + " exception: " + WideToUtf8(e.message()));
+      return false;
+    } catch (...) {
+      return false;
+    }
+  }
+
   bool ConnectOnMtaThread(uint64_t addr, const std::string& mac, std::string& out_error) {
     try {
+      EmitBleDbg("SDK Init -> Connexion BLE vers " + mac + "...");
       auto dev = BluetoothLEDevice::FromBluetoothAddressAsync(addr).get();
       if (!dev) {
         out_error = "Impossible d'ouvrir l'appareil BLE: " + mac;
@@ -375,7 +477,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
         }
       });
 
-      EmitBleDbg("Découverte GATT (BluetoothCacheMode::Uncached) sur " + mac + "...");
+      EmitBleDbg("Découverte GATT (BluetoothCacheMode::Uncached)...");
       auto services_res = dev.GetGattServicesAsync(BluetoothCacheMode::Uncached).get();
       if (services_res.Status() != GattCommunicationStatus::Success) {
         out_error = "Découverte GATT échouée (Statut: " + GattStatusToString(services_res.Status()) + ")";
@@ -385,60 +487,113 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
         return false;
       }
 
-      GattDeviceService disto_service{nullptr};
-      GattCharacteristic cmd_ch{nullptr};
-      GattCharacteristic dist_ch{nullptr};
-      GattCharacteristic ang_ch{nullptr};
+      GattCharacteristic ds_cmd{nullptr}, ds_dist{nullptr};
+      GattCharacteristic imu_basic{nullptr}, imu_p2p{nullptr};
+      GattCharacteristic distocom_rx{nullptr}, distocom_tx{nullptr}, distocom_ev{nullptr};
+      GattCharacteristic bat_ch{nullptr};
 
       for (const auto& svc : services_res.Services()) {
         const auto svc_uuid = svc.Uuid();
         EmitBleDbg("Service trouvé : " + GuidToString(svc_uuid));
-
         auto chars_res = svc.GetCharacteristicsAsync(BluetoothCacheMode::Uncached).get();
         if (chars_res.Status() != GattCommunicationStatus::Success) {
           EmitBleDbg("  GetCharacteristicsAsync statut: " + GattStatusToString(chars_res.Status()));
           continue;
         }
         for (const auto& ch : chars_res.Characteristics()) {
-          const auto ch_uuid = ch.Uuid();
-          EmitBleDbg("  Caractéristique : " + GuidToString(ch_uuid));
-          if (ch_uuid == kDistoCmdUuid) cmd_ch = ch;
-          if (ch_uuid == kDistoDistUuid) dist_ch = ch;
-          if (ch_uuid == kDistoAngleUuid) ang_ch = ch;
-        }
-        if (svc_uuid == kDistoServiceUuid ||
-            svc_uuid == kDistoAltServiceUuid1 ||
-            svc_uuid == kDistoAltServiceUuid2) {
-          disto_service = svc;
+          const auto cu = ch.Uuid();
+          EmitBleDbg("  Caractéristique : " + GuidToString(cu));
+          if (cu == kDsCommandUuid) ds_cmd = ch;
+          else if (cu == kDsDistanceUuid) ds_dist = ch;
+          else if (cu == kImuBasicMeasurementsUuid) imu_basic = ch;
+          else if (cu == kImuP2PUuid) imu_p2p = ch;
+          else if (cu == kImuDistocomReceiveUuid) distocom_rx = ch;
+          else if (cu == kImuDistocomTransmitUuid) distocom_tx = ch;
+          else if (cu == kImuDistocomEventUuid) distocom_ev = ch;
+          else if (cu == kBatteryLevelUuid) bat_ch = ch;
         }
       }
 
-      if (!disto_service && !dist_ch && !cmd_ch) {
-        out_error = "Service GATT Leica DISTO introuvable parmi " +
+      if (!imu_basic && !imu_p2p && !ds_dist && !ds_cmd) {
+        out_error = "Aucune caractéristique Leica DISTO trouvée parmi " +
                     std::to_string(services_res.Services().Size()) + " services.";
         EmitError(-4, out_error);
         dev.Close();
         return false;
       }
 
-      if (dist_ch) {
-        dist_ch.ValueChanged([self](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
+      is_yeti_ = (imu_basic != nullptr || imu_p2p != nullptr || distocom_rx != nullptr);
+      dst360_attached_ = (imu_p2p != nullptr);
+
+      // Read Battery Level if available
+      if (bat_ch) {
+        try {
+          auto read_res = bat_ch.ReadValueAsync(BluetoothCacheMode::Uncached).get();
+          if (read_res.Status() == GattCommunicationStatus::Success && read_res.Value().Length() > 0) {
+            auto r = DataReader::FromBuffer(read_res.Value());
+            battery_percent_ = static_cast<int>(r.ReadByte());
+          }
+        } catch (...) {
+        }
+      }
+
+      // Subscribe in official Leica order: DISTOCOM_TRANSMIT -> DISTOCOM_EVENT -> IMU_BASIC -> IMU_P2P
+      if (distocom_tx) {
+        distocom_tx.ValueChanged([self](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
           if (!self->alive_) return;
           try {
-            auto reader = DataReader::FromBuffer(args.CharacteristicValue());
-            uint32_t len = reader.UnconsumedBufferLength();
-            if (len >= 4) {
+            auto r = DataReader::FromBuffer(args.CharacteristicValue());
+            std::vector<uint8_t> buf(r.UnconsumedBufferLength());
+            r.ReadBytes(buf);
+            std::string txt(buf.begin(), buf.end());
+            self->HandleDistocomText("DISTOCOM_TX", txt);
+          } catch (...) {
+          }
+        });
+        EnableNotify(distocom_tx, "IMU_DISTOCOM_TRANSMIT (3AB10121)");
+      }
+
+      if (distocom_ev) {
+        distocom_ev.ValueChanged([self](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
+          if (!self->alive_) return;
+          try {
+            auto r = DataReader::FromBuffer(args.CharacteristicValue());
+            std::vector<uint8_t> buf(r.UnconsumedBufferLength());
+            r.ReadBytes(buf);
+            std::string txt(buf.begin(), buf.end());
+            self->HandleDistocomText("DISTOCOM_EVENT", txt);
+          } catch (...) {
+          }
+        });
+        EnableNotify(distocom_ev, "IMU_DISTOCOM_EVENT (3AB10122)");
+      }
+
+      if (imu_basic) {
+        imu_basic.ValueChanged([self](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
+          if (!self->alive_) return;
+          try {
+            auto r = DataReader::FromBuffer(args.CharacteristicValue());
+            uint32_t len = r.UnconsumedBufferLength();
+            if (len >= 16) {
               std::vector<uint8_t> buf(len);
-              reader.ReadBytes(buf);
-              float dist_m = 0.0f;
-              std::memcpy(&dist_m, buf.data(), sizeof(float));
+              r.ReadBytes(buf);
+              // YetiBasicMeasurements: float distance [0..4], int16 distUnit [4..6],
+              // float inclination [6..10], int16 inclUnit [10..12], float direction [12..16]
+              float dist_m = 0.0f, incl_rad = 0.0f, dir_rad = 0.0f;
+              std::memcpy(&dist_m, buf.data(), 4);
+              std::memcpy(&incl_rad, buf.data() + 6, 4);
+              std::memcpy(&dir_rad, buf.data() + 12, 4);
+
               {
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
-                self->last_dist_m_ = static_cast<double>(dist_m);
+                if (std::isfinite(dist_m) && dist_m > 0.0f) {
+                  self->last_dist_m_ = static_cast<double>(dist_m);
+                }
               }
+              self->EmitBleDbg("IMU_BASIC: Di=" + std::to_string(dist_m) + "m");
               self->EmitTelemetry();
 
-              if (!self->is_tracking_) {
+              if (!self->is_tracking_ && dist_m > 0.0f) {
                 double hz = 0.0, v = 90.0, d = 0.0;
                 {
                   std::lock_guard<std::mutex> lock(self->tel_mutex_);
@@ -458,52 +613,95 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
           } catch (...) {
           }
         });
-        auto cccd_st = dist_ch.WriteClientCharacteristicConfigurationDescriptorAsync(
-            GattClientCharacteristicConfigurationDescriptorValue::Notify).get();
-        EmitBleDbg("Notify Distance CCCD: " + GattStatusToString(cccd_st));
+        EnableNotify(imu_basic, "IMU_BASIC_MEASUREMENTS (3AB1010D)");
       }
 
-      if (ang_ch) {
-        ang_ch.ValueChanged([self](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
+      if (imu_p2p) {
+        imu_p2p.ValueChanged([self](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
           if (!self->alive_) return;
           try {
-            auto reader = DataReader::FromBuffer(args.CharacteristicValue());
-            uint32_t len = reader.UnconsumedBufferLength();
+            auto r = DataReader::FromBuffer(args.CharacteristicValue());
+            uint32_t len = r.UnconsumedBufferLength();
             if (len >= 8) {
               std::vector<uint8_t> buf(len);
-              reader.ReadBytes(buf);
-              float hz_rad = 0.0f, v_rad = 0.0f;
-              std::memcpy(&hz_rad, buf.data(), sizeof(float));
-              std::memcpy(&v_rad, buf.data() + 4, sizeof(float));
+              r.ReadBytes(buf);
+              // YetiP2P: float HzAngle (rad) [0..4], float VeAngle (rad) [4..8], int16 InclinationStatus [8..10]
+              float hz_rad = 0.0f, ve_rad = 0.0f;
+              int16_t incl_status = 0;
+              std::memcpy(&hz_rad, buf.data(), 4);
+              std::memcpy(&ve_rad, buf.data() + 4, 4);
+              if (len >= 10) {
+                std::memcpy(&incl_status, buf.data() + 8, 2);
+              }
               {
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
                 self->last_hz_deg_ = hz_rad * 180.0 / 3.14159265358979323846;
-                self->last_v_deg_ = v_rad * 180.0 / 3.14159265358979323846;
-                if (len >= 16) {
-                  float tx = 0.0f, ty = 0.0f;
-                  std::memcpy(&tx, buf.data() + 8, sizeof(float));
-                  std::memcpy(&ty, buf.data() + 12, sizeof(float));
-                  self->last_tilt_x_ = tx * 180.0 / 3.14159265358979323846;
-                  self->last_tilt_y_ = ty * 180.0 / 3.14159265358979323846;
-                }
+                self->last_v_deg_ = ve_rad * 180.0 / 3.14159265358979323846;
               }
               self->dst360_attached_ = true;
+              self->EmitBleDbg("IMU_P2P: Hz=" + std::to_string(self->last_hz_deg_) +
+                               " V=" + std::to_string(self->last_v_deg_) +
+                               " InclStatus=" + std::to_string(incl_status));
               self->EmitTelemetry();
             }
           } catch (...) {
           }
         });
-        auto cccd_st = ang_ch.WriteClientCharacteristicConfigurationDescriptorAsync(
-            GattClientCharacteristicConfigurationDescriptorValue::Notify).get();
-        EmitBleDbg("Notify Angle CCCD: " + GattStatusToString(cccd_st));
+        EnableNotify(imu_p2p, "IMU_P2P (3AB1010F)");
+      } else if (ds_dist) {
+        // Classic BLE fallback (non-Yeti devices)
+        ds_dist.ValueChanged([self](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
+          if (!self->alive_) return;
+          try {
+            auto r = DataReader::FromBuffer(args.CharacteristicValue());
+            uint32_t len = r.UnconsumedBufferLength();
+            if (len >= 4) {
+              std::vector<uint8_t> buf(len);
+              r.ReadBytes(buf);
+              float dist_m = 0.0f;
+              std::memcpy(&dist_m, buf.data(), 4);
+              {
+                std::lock_guard<std::mutex> lock(self->tel_mutex_);
+                self->last_dist_m_ = static_cast<double>(dist_m);
+              }
+              self->EmitTelemetry();
+              if (!self->is_tracking_) {
+                flutter::EncodableMap ev;
+                ev[flutter::EncodableValue("type")] = flutter::EncodableValue("measurement");
+                ev[flutter::EncodableValue("hzDeg")] = flutter::EncodableValue(self->last_hz_deg_);
+                ev[flutter::EncodableValue("vDeg")] = flutter::EncodableValue(self->last_v_deg_);
+                ev[flutter::EncodableValue("slopeDistM")] = flutter::EncodableValue(self->last_dist_m_);
+                ev[flutter::EncodableValue("fromDeviceButton")] = flutter::EncodableValue(true);
+                self->PostEvent(flutter::EncodableValue(ev));
+              }
+            }
+          } catch (...) {
+          }
+        });
+        EnableNotify(ds_dist, "DS_DISTANCE (3AB10101)");
       }
 
       {
         std::lock_guard<std::mutex> lock(gatt_mutex_);
         device_ = dev;
-        cmd_char_ = cmd_ch;
-        dist_char_ = dist_ch;
-        ang_char_ = ang_ch;
+        ds_cmd_char_ = ds_cmd;
+        ds_dist_char_ = ds_dist;
+        imu_basic_char_ = imu_basic;
+        imu_p2p_char_ = imu_p2p;
+        distocom_rx_char_ = distocom_rx;
+        distocom_tx_char_ = distocom_tx;
+        distocom_ev_char_ = distocom_ev;
+      }
+
+      // Official Leica Quickstart p.22: allow ~1.5s for HID mode transition / notifications ready
+      if (is_yeti_ && distocom_rx) {
+        EmitBleDbg("Attente stabilisation HID (1.5s)...");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        EmitBleDbg("Vérification DST 360 (getSoftwareVersion fta)...");
+        WriteDistocomSync("getSoftwareVersion fta\r\n");
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        EmitBleDbg("Commande Mode P2P (raiseEvent 100) envoyée...");
+        WriteDistocomSync("raiseEvent 100\r\n");
       }
 
       flutter::EncodableMap ev;
@@ -638,12 +836,17 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
 
   BluetoothLEAdvertisementWatcher watcher_{nullptr};
   BluetoothLEDevice device_{nullptr};
-  GattCharacteristic dist_char_{nullptr};
-  GattCharacteristic ang_char_{nullptr};
-  GattCharacteristic cmd_char_{nullptr};
+  GattCharacteristic ds_dist_char_{nullptr};
+  GattCharacteristic ds_cmd_char_{nullptr};
+  GattCharacteristic imu_basic_char_{nullptr};
+  GattCharacteristic imu_p2p_char_{nullptr};
+  GattCharacteristic distocom_rx_char_{nullptr};
+  GattCharacteristic distocom_tx_char_{nullptr};
+  GattCharacteristic distocom_ev_char_{nullptr};
 
   std::string last_mac_;
   std::atomic<bool> user_disconnected_{false};
+  std::atomic<bool> is_yeti_{false};
   double last_dist_m_ = 0.0;
   double last_hz_deg_ = 0.0;
   double last_v_deg_ = 90.0;
@@ -718,6 +921,8 @@ void RegisterLeicaDistoPlugin(flutter::FlutterEngine* engine) {
           } else if (call.method_name() == "triggerSingleMeasurement" ||
                      call.method_name() == "triggerMeasure") {
             g_bridge->TriggerMeasureAsync(result);
+          } else if (call.method_name() == "startP2PMode") {
+            g_bridge->StartP2PAsync(result);
           } else if (call.method_name() == "startContinuousMeasurement") {
             g_bridge->StartTrackingAsync(result);
           } else if (call.method_name() == "stopContinuousMeasurement") {
