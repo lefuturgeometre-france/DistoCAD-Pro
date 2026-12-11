@@ -182,7 +182,7 @@ class _MonDistoBannerState extends State<MonDistoBanner> {
   }
 
   Future<void> _showBleDevicesDialog() async {
-    await widget.hardware.connect();
+    await widget.hardware.startScan();
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -191,10 +191,10 @@ class _MonDistoBannerState extends State<MonDistoBanner> {
         content: SizedBox(
           width: 360,
           height: 240,
-          child: StreamBuilder<List<DistoDevice>>(
-            stream: widget.hardware.scanDevices(),
-            builder: (ctx, snap) {
-              final devices = snap.data ?? const [];
+          child: ListenableBuilder(
+            listenable: widget.hardware,
+            builder: (ctx, _) {
+              final devices = widget.hardware.discoveredDevices;
               if (devices.isEmpty) {
                 return const Center(
                   child: Column(

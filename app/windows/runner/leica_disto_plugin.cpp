@@ -108,7 +108,7 @@ class LeicaDistoBridge {
     PostEvent(flutter::EncodableValue(ev));
   }
 
-  bool StartScan(std::string& out_error) {
+  bool StartScan(bool show_all, std::string& out_error) {
     SafeInitWinRt();
     StopScan();
     {
@@ -118,13 +118,29 @@ class LeicaDistoBridge {
     try {
       watcher_ = BluetoothLEAdvertisementWatcher();
       watcher_.ScanningMode(BluetoothLEScanningMode::Active);
-      watcher_.Received([this](const auto&, const BluetoothLEAdvertisementReceivedEventArgs& args) {
+      watcher_.Received([this, show_all](const auto&, const BluetoothLEAdvertisementReceivedEventArgs& args) {
         try {
           auto name = WideToUtf8(args.Advertisement().LocalName());
-          if (name.empty()) return;
-          if (name.find("DISTO") == std::string::npos && name.find("Leica") == std::string::npos) {
+          bool has_disto_uuid = false;
+          for (const auto& u : args.Advertisement().ServiceUuids()) {
+            if (u == kDistoServiceUuid) {
+              has_disto_uuid = true;
+              break;
+            }
+          }
+          if (!show_all) {
+            if (name.empty() && !has_disto_uuid) return;
+            std::string lower = name;
+            for (auto& c : lower) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+            if (!has_disto_uuid &&
+                lower.find("disto") == std::string::npos &&
+                lower.find("leica") == std::string::npos) {
+              return;
+            }
+          } else if (name.empty() && !has_disto_uuid) {
             return;
           }
+          std::string display_name = name.empty() ? "Leica DISTO (BLE)" : name;
           uint64_t addr = args.BluetoothAddress();
           std::string mac = FormatMacAddress(addr);
           {
@@ -135,7 +151,7 @@ class LeicaDistoBridge {
           flutter::EncodableMap ev;
           ev[flutter::EncodableValue("type")] = flutter::EncodableValue("deviceFound");
           ev[flutter::EncodableValue("id")] = flutter::EncodableValue(mac);
-          ev[flutter::EncodableValue("name")] = flutter::EncodableValue(name);
+          ev[flutter::EncodableValue("name")] = flutter::EncodableValue(display_name);
           ev[flutter::EncodableValue("address")] = flutter::EncodableValue(mac);
           ev[flutter::EncodableValue("rssi")] =
               flutter::EncodableValue(static_cast<int>(args.RawSignalStrengthInDBm()));
@@ -495,8 +511,15 @@ void RegisterLeicaDistoPlugin(flutter::FlutterEngine* engine) {
           if (call.method_name() == "requestPermissions") {
             result->Success(flutter::EncodableValue(true));
           } else if (call.method_name() == "scan") {
+            bool show_all = false;
+            if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+              auto it = args->find(flutter::EncodableValue("showAll"));
+              if (it != args->end() && std::holds_alternative<bool>(it->second)) {
+                show_all = std::get<bool>(it->second);
+              }
+            }
             std::string err;
-            if (g_bridge->StartScan(err)) {
+            if (g_bridge->StartScan(show_all, err)) {
               result->Success(flutter::EncodableValue(true));
             } else {
               result->Error("BLE_SCAN_ERROR", err);

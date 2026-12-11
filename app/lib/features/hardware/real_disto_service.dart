@@ -23,6 +23,7 @@ class RealDistoService extends DistoHardwareService {
 
   DistoLiveTelemetry _telemetry = const DistoLiveTelemetry();
   final List<DistoDevice> _discovered = [];
+  bool _isScanning = false;
   StreamSubscription<dynamic>? _sub;
 
   final _scanCtrl = StreamController<List<DistoDevice>>.broadcast();
@@ -30,7 +31,14 @@ class RealDistoService extends DistoHardwareService {
   final _telemetryCtrl = StreamController<DistoLiveTelemetry>.broadcast();
   final _measurementCtrl = StreamController<RawDistoMeasurement>.broadcast();
 
+  @override
   List<DistoDevice> get discoveredDevices => List.unmodifiable(_discovered);
+
+  @override
+  bool get isScanning => _isScanning;
+
+  @override
+  Stream<List<DistoDevice>> get devicesStream => _scanCtrl.stream;
 
   RealDistoService() {
     _sub = _eventChannel.receiveBroadcastStream().listen(
@@ -181,16 +189,35 @@ class RealDistoService extends DistoHardwareService {
     await _methodChannel.invokeMethod('requestPermissions');
   }
 
-  Future<void> startScan() async {
+  @override
+  Future<void> startScan({bool showAllBle = false}) async {
+    if (_isScanning) return;
+    _isScanning = true;
     _discovered.clear();
     _scanCtrl.add(const []);
     _status = _status.copyWith(connectionState: DistoConnectionState.scanning);
     _connStateCtrl.add(DistoConnectionState.scanning);
+    DiagnosticsService.instance.log(
+      'BLE',
+      'Scan démarré (${showAllBle ? "tous appareils BLE" : "filtre Leica DISTO"})...',
+    );
     notifyListeners();
     try {
       await _ensurePermissions();
-      await _methodChannel.invokeMethod('scan');
+      await _methodChannel.invokeMethod('scan', {'showAll': showAllBle});
+      Future<void>.delayed(const Duration(seconds: 10), () {
+        if (_isScanning) {
+          _isScanning = false;
+          if (!_status.isConnected) {
+            _status =
+                _status.copyWith(connectionState: DistoConnectionState.disconnected);
+            _connStateCtrl.add(DistoConnectionState.disconnected);
+          }
+          notifyListeners();
+        }
+      });
     } on PlatformException catch (e) {
+      _isScanning = false;
       _status = _status.copyWith(
         isConnected: false,
         connectionState: DistoConnectionState.disconnected,
@@ -203,10 +230,7 @@ class RealDistoService extends DistoHardwareService {
   }
 
   @override
-  Stream<List<DistoDevice>> scanDevices() {
-    unawaited(startScan());
-    return _scanCtrl.stream;
-  }
+  Stream<List<DistoDevice>> scanDevices() => _scanCtrl.stream;
 
   Future<void> connectToAddress(String address) => connect(address);
 
@@ -216,10 +240,23 @@ class RealDistoService extends DistoHardwareService {
       await startScan();
       return;
     }
+    _isScanning = false;
     _status = _status.copyWith(connectionState: DistoConnectionState.connecting);
     _connStateCtrl.add(DistoConnectionState.connecting);
+    DiagnosticsService.instance.log('BLE', 'Connexion en cours vers $deviceId...');
     notifyListeners();
-    await _methodChannel.invokeMethod('connect', {'deviceId': deviceId});
+    try {
+      await _methodChannel.invokeMethod('connect', {'deviceId': deviceId});
+    } on PlatformException catch (e) {
+      _status = _status.copyWith(
+        isConnected: false,
+        connectionState: DistoConnectionState.disconnected,
+      );
+      _connStateCtrl.add(DistoConnectionState.disconnected);
+      DiagnosticsService.instance
+          .log('BLE_ERR', 'Connexion échouée (${e.code}): ${e.message}');
+      notifyListeners();
+    }
   }
 
   @override

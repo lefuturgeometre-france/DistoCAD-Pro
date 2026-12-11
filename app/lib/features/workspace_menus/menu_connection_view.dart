@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../diagnostics/diagnostics_service.dart';
 import '../hardware/disto_hardware_service.dart';
 import '../hardware/transfer_pc_panel.dart';
 import '../projects/topo_project_controller.dart';
@@ -25,11 +26,16 @@ class MenuConnectionView extends StatefulWidget {
 
 class _MenuConnectionViewState extends State<MenuConnectionView> {
   final TransferPcState _transferState = TransferPcState();
+  bool _showAllBle = false;
 
   @override
   void dispose() {
     _transferState.dispose();
     super.dispose();
+  }
+
+  Future<void> _runScan() async {
+    await widget.hardware.startScan(showAllBle: _showAllBle);
   }
 
   @override
@@ -39,6 +45,8 @@ class _MenuConnectionViewState extends State<MenuConnectionView> {
       builder: (context, _) {
         final st = widget.hardware.status;
         final tel = widget.hardware.latestTelemetry;
+        final devices = widget.hardware.discoveredDevices;
+        final isScanning = widget.hardware.isScanning;
 
         return SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -84,14 +92,17 @@ class _MenuConnectionViewState extends State<MenuConnectionView> {
                               ),
                             ],
                           ),
-                          const SizedBox(width: 12),
                           if (widget.onToggleHardwareMode != null)
-                            SwitchListTile.adaptive(
-                              title: Text(widget.hardware.isSimulated
-                                  ? 'Mode Simulateur (5 Hz)'
-                                  : 'Mode DISTO Réel (BLE)'),
-                              value: !widget.hardware.isSimulated,
-                              onChanged: (_) => widget.onToggleHardwareMode!(),
+                            SizedBox(
+                              width: 280,
+                              child: SwitchListTile.adaptive(
+                                title: Text(widget.hardware.isSimulated
+                                    ? 'Mode Simulateur (5 Hz)'
+                                    : 'Mode DISTO Réel (BLE)'),
+                                value: !widget.hardware.isSimulated,
+                                onChanged: (_) =>
+                                    widget.onToggleHardwareMode!(),
+                              ),
                             ),
                         ],
                       ),
@@ -100,15 +111,21 @@ class _MenuConnectionViewState extends State<MenuConnectionView> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (!st.isConnected)
-                            FilledButton.icon(
-                              onPressed: () => widget.hardware.connect(),
-                              icon: const Icon(Icons.bluetooth_searching),
-                              label: Text(widget.hardware.isSimulated
-                                  ? 'Connecter Simulateur'
-                                  : 'Scanner & Connecter'),
-                            )
-                          else
+                          FilledButton.icon(
+                            onPressed: isScanning ? null : _runScan,
+                            icon: isScanning
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.bluetooth_searching),
+                            label: Text(isScanning
+                                ? 'Scan en cours...'
+                                : 'Scanner Bluetooth'),
+                          ),
+                          if (st.isConnected)
                             OutlinedButton.icon(
                               onPressed: widget.hardware.disconnect,
                               icon: const Icon(Icons.link_off),
@@ -146,41 +163,106 @@ class _MenuConnectionViewState extends State<MenuConnectionView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Appareils Leica DISTO détectés (BLE)',
-                        style: Theme.of(context).textTheme.titleSmall,
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Appareils Bluetooth détectés (${devices.length})',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Checkbox(
+                                value: _showAllBle,
+                                onChanged: (v) =>
+                                    setState(() => _showAllBle = v ?? false),
+                              ),
+                              const Text(
+                                'Afficher tous les appareils Bluetooth',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       SizedBox(
                         height: 180,
-                        child: StreamBuilder<List<DistoDevice>>(
-                          stream: widget.hardware.scanDevices(),
-                          builder: (ctx, snap) {
-                            final list = snap.data ?? const [];
-                            if (list.isEmpty) {
-                              return const Center(
+                        child: devices.isEmpty
+                            ? Center(
                                 child: Text(
-                                  'Aucun appareil scanné. Cliquez sur "Scanner & Connecter".',
+                                  isScanning
+                                      ? 'Recherche Bluetooth LE en cours...'
+                                      : 'Aucun appareil listé. Cliquez sur "Scanner Bluetooth".',
                                 ),
+                              )
+                            : ListView.separated(
+                                itemCount: devices.length,
+                                separatorBuilder: (_, _) =>
+                                    const Divider(height: 1),
+                                itemBuilder: (_, i) {
+                                  final d = devices[i];
+                                  return ListTile(
+                                    leading: const Icon(Icons.bluetooth),
+                                    title: Text(d.name),
+                                    subtitle: Text('${d.id} (${d.rssi} dBm)'),
+                                    trailing: FilledButton.tonal(
+                                      onPressed: () =>
+                                          widget.hardware.connect(d.id),
+                                      child: const Text('Connecter'),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Journal Connexion BLE',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: 110,
+                        child: ListenableBuilder(
+                          listenable: DiagnosticsService.instance,
+                          builder: (_, _) {
+                            final logs = DiagnosticsService.instance.entries
+                                .where((e) =>
+                                    e.category.startsWith('BLE') ||
+                                    e.category.startsWith('DISTO'))
+                                .toList()
+                                .reversed
+                                .take(20)
+                                .toList();
+                            if (logs.isEmpty) {
+                              return const Text(
+                                'En attente d\'activité Bluetooth...',
+                                style: TextStyle(fontSize: 12),
                               );
                             }
-                            return ListView.separated(
-                              itemCount: list.length,
-                              separatorBuilder: (_, _) =>
-                                  const Divider(height: 1),
-                              itemBuilder: (_, i) {
-                                final d = list[i];
-                                return ListTile(
-                                  leading: const Icon(Icons.bluetooth),
-                                  title: Text(d.name),
-                                  subtitle: Text('${d.id} (${d.rssi} dBm)'),
-                                  trailing: FilledButton.tonal(
-                                    onPressed: () =>
-                                        widget.hardware.connect(d.id),
-                                    child: const Text('Connecter'),
-                                  ),
-                                );
-                              },
+                            return ListView.builder(
+                              itemCount: logs.length,
+                              itemBuilder: (_, i) => Text(
+                                logs[i].formatLine(),
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 11,
+                                ),
+                              ),
                             );
                           },
                         ),

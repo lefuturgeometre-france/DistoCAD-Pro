@@ -28,6 +28,15 @@ class SimulatedDistoService extends DistoHardwareService {
   final _connStateCtrl = StreamController<DistoConnectionState>.broadcast();
   final _telemetryCtrl = StreamController<DistoLiveTelemetry>.broadcast();
   final _measurementCtrl = StreamController<RawDistoMeasurement>.broadcast();
+  final _devicesCtrl = StreamController<List<DistoDevice>>.broadcast();
+  final List<DistoDevice> _discovered = const [
+    DistoDevice(
+      id: 'SIM-X4-90421',
+      name: 'Sim. DISTO X4-90421 (DST 360)',
+      rssi: -42,
+    ),
+  ];
+  bool _isScanning = false;
 
   Timer? _trackingTimer;
   double _sweepPhase = 0.0;
@@ -42,6 +51,15 @@ class SimulatedDistoService extends DistoHardwareService {
   bool get isSimulated => true;
 
   @override
+  List<DistoDevice> get discoveredDevices => _discovered;
+
+  @override
+  bool get isScanning => _isScanning;
+
+  @override
+  Stream<List<DistoDevice>> get devicesStream => _devicesCtrl.stream;
+
+  @override
   Stream<DistoConnectionState> get connectionStateStream =>
       _connStateCtrl.stream;
 
@@ -52,17 +70,19 @@ class SimulatedDistoService extends DistoHardwareService {
   Stream<RawDistoMeasurement> get measurementStream => _measurementCtrl.stream;
 
   @override
-  Stream<List<DistoDevice>> scanDevices() async* {
+  Stream<List<DistoDevice>> scanDevices() => _devicesCtrl.stream;
+
+  @override
+  Future<void> startScan({bool showAllBle = false}) async {
+    if (_isScanning) return;
+    _isScanning = true;
     _connStateCtrl.add(DistoConnectionState.scanning);
+    notifyListeners();
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    yield const [
-      DistoDevice(
-        id: 'SIM-X4-90421',
-        name: 'Sim. DISTO X4-90421 (DST 360)',
-        rssi: -42,
-      ),
-    ];
+    _devicesCtrl.add(_discovered);
+    _isScanning = false;
     _connStateCtrl.add(_status.connectionState);
+    notifyListeners();
   }
 
   @override
@@ -235,6 +255,7 @@ class SimulatedDistoService extends DistoHardwareService {
     _connStateCtrl.close();
     _telemetryCtrl.close();
     _measurementCtrl.close();
+    _devicesCtrl.close();
     super.dispose();
   }
 }

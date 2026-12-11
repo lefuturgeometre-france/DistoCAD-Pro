@@ -140,8 +140,12 @@ abstract class DistoHardwareService extends ChangeNotifier {
   DistoStatus get status;
   DistoLiveTelemetry get latestTelemetry;
   bool get isSimulated;
+  List<DistoDevice> get discoveredDevices;
+  bool get isScanning;
 
+  Stream<List<DistoDevice>> get devicesStream;
   Stream<List<DistoDevice>> scanDevices();
+  Future<void> startScan({bool showAllBle = false});
   Future<void> connect([String? deviceId]);
   Future<void> disconnect();
   void setBubbleLevelOk(bool ok);
