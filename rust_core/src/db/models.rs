@@ -120,3 +120,19 @@ pub struct ManualEntityDto {
     pub angle_deg: f64,
     pub font_size: f64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnderlayDto {
+    pub id: i64,
+    pub survey_id: i64,
+    pub name: String,
+    pub entities: Vec<crate::importers::dxf_importer::DxfEntityDto>,
+}
+
+/// id == 0 is the default (global) table; a negative id means "create a new profile".
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodingProfileDto {
+    pub id: i64,
+    pub name: String,
+    pub rules: Vec<crate::coding::parser::CodingRuleDto>,
+}

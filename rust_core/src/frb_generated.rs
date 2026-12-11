@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -466567881;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1008787919;
 
 // Section: executor
 
@@ -341,6 +341,158 @@ fn wire__crate__api__topo_api__build_survey_cad_scene_impl(
         },
     )
 }
+fn wire__crate__api__topo_api__cogo_divide_segment_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "cogo_divide_segment",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_a = <crate::coding::geometry::CadPoint3D>::sse_decode(&mut deserializer);
+            let api_b = <crate::coding::geometry::CadPoint3D>::sse_decode(&mut deserializer);
+            let api_parts = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::topo_api::cogo_divide_segment(
+                        api_a, api_b, api_parts,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__cogo_line_intersection_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "cogo_line_intersection",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_p1 = <crate::coding::geometry::CadPoint3D>::sse_decode(&mut deserializer);
+            let api_p2 = <crate::coding::geometry::CadPoint3D>::sse_decode(&mut deserializer);
+            let api_p3 = <crate::coding::geometry::CadPoint3D>::sse_decode(&mut deserializer);
+            let api_p4 = <crate::coding::geometry::CadPoint3D>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::cogo_line_intersection(
+                        api_p1, api_p2, api_p3, api_p4,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__cogo_offset_polyline_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "cogo_offset_polyline",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_points =
+                <Vec<crate::coding::geometry::CadPoint3D>>::sse_decode(&mut deserializer);
+            let api_distance = <f64>::sse_decode(&mut deserializer);
+            let api_left = <bool>::sse_decode(&mut deserializer);
+            let api_closed = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::topo_api::cogo_offset_polyline(
+                        api_points,
+                        api_distance,
+                        api_left,
+                        api_closed,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__cogo_project_point_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "cogo_project_point",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_p = <crate::coding::geometry::CadPoint3D>::sse_decode(&mut deserializer);
+            let api_a = <crate::coding::geometry::CadPoint3D>::sse_decode(&mut deserializer);
+            let api_b = <crate::coding::geometry::CadPoint3D>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::cogo_project_point(api_p, api_a, api_b)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__topo_api__compute_helmert_resection_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -374,6 +526,57 @@ fn wire__crate__api__topo_api__compute_helmert_resection_impl(
                         api_references,
                         api_instrument_height,
                         api_use_scale,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__compute_stakeout_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "compute_stakeout",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_station_id = <i64>::sse_decode(&mut deserializer);
+            let api_target_x = <f64>::sse_decode(&mut deserializer);
+            let api_target_y = <f64>::sse_decode(&mut deserializer);
+            let api_target_z = <f64>::sse_decode(&mut deserializer);
+            let api_hz_rad = <f64>::sse_decode(&mut deserializer);
+            let api_v_rad = <f64>::sse_decode(&mut deserializer);
+            let api_slope_dist = <f64>::sse_decode(&mut deserializer);
+            let api_target_height = <f64>::sse_decode(&mut deserializer);
+            let api_tolerance_m = <f64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::compute_stakeout(
+                        api_station_id,
+                        api_target_x,
+                        api_target_y,
+                        api_target_z,
+                        api_hz_rad,
+                        api_v_rad,
+                        api_slope_dist,
+                        api_target_height,
+                        api_tolerance_m,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -495,6 +698,39 @@ fn wire__crate__api__topo_api__create_survey_impl(
                 transform_result_sse::<_, String>((move || {
                     let output_ok =
                         crate::api::topo_api::create_survey(api_project_id, api_name, api_mode)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__delete_coding_profile_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "delete_coding_profile",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_profile_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::delete_coding_profile(api_profile_id)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -699,6 +935,39 @@ fn wire__crate__api__topo_api__delete_survey_impl(
         },
     )
 }
+fn wire__crate__api__topo_api__delete_underlay_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "delete_underlay",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_underlay_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::delete_underlay(api_underlay_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__topo_api__duplicate_project_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -728,6 +997,75 @@ fn wire__crate__api__topo_api__duplicate_project_impl(
                 transform_result_sse::<_, String>((move || {
                     let output_ok =
                         crate::api::topo_api::duplicate_project(api_project_id, api_new_name)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__export_coding_rules_json_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "export_coding_rules_json",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::export_coding_rules_json()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__export_project_bundle_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "export_project_bundle",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_project_id = <i64>::sse_decode(&mut deserializer);
+            let api_out_sqlite_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::export_project_bundle(
+                        api_project_id,
+                        api_out_sqlite_path,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -928,6 +1266,199 @@ fn wire__crate__api__topo_api__get_next_point_number_impl(
         },
     )
 }
+fn wire__crate__api__topo_api__get_project_coding_profile_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "get_project_coding_profile",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_project_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::topo_api::get_project_coding_profile(api_project_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__import_coding_rules_json_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "import_coding_rules_json",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::import_coding_rules_json(api_json)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__import_dxf_underlay_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "import_dxf_underlay",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_survey_id = <i64>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_file_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::import_dxf_underlay(
+                        api_survey_id,
+                        api_name,
+                        api_file_path,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__import_points_from_text_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "import_points_from_text",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_project_id = <i64>::sse_decode(&mut deserializer);
+            let api_survey_id = <i64>::sse_decode(&mut deserializer);
+            let api_station_id = <i64>::sse_decode(&mut deserializer);
+            let api_text = <String>::sse_decode(&mut deserializer);
+            let api_separator = <String>::sse_decode(&mut deserializer);
+            let api_has_header = <bool>::sse_decode(&mut deserializer);
+            let api_column_map =
+                <crate::importers::points_importer::PointColumnMap>::sse_decode(&mut deserializer);
+            let api_mark_reference = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::import_points_from_text(
+                        api_project_id,
+                        api_survey_id,
+                        api_station_id,
+                        api_text,
+                        api_separator,
+                        api_has_header,
+                        api_column_map,
+                        api_mark_reference,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__import_project_bundle_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "import_project_bundle",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_src_sqlite_path = <String>::sse_decode(&mut deserializer);
+            let api_photos_dest_dir = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::import_project_bundle(
+                        api_src_sqlite_path,
+                        api_photos_dest_dir,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__topo_api__init_database_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -955,6 +1486,38 @@ fn wire__crate__api__topo_api__init_database_impl(
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::topo_api::init_database(api_db_path)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__list_coding_profiles_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "list_coding_profiles",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::list_coding_profiles()?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -1223,6 +1786,113 @@ fn wire__crate__api__topo_api__list_surveys_impl(
         },
     )
 }
+fn wire__crate__api__topo_api__list_underlays_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "list_underlays",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_survey_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::list_underlays(api_survey_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__mark_reference_point_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "mark_reference_point",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_observation_id = <i64>::sse_decode(&mut deserializer);
+            let api_is_reference = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::mark_reference_point(
+                        api_observation_id,
+                        api_is_reference,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__parse_points_preview_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "parse_points_preview",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_text = <String>::sse_decode(&mut deserializer);
+            let api_separator = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::topo_api::parse_points_preview(
+                        api_text,
+                        api_separator,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__topo_api__project_survey_to_facade_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1320,6 +1990,43 @@ fn wire__crate__api__topo_api__set_active_station_impl(
                 transform_result_sse::<_, String>((move || {
                     let output_ok =
                         crate::api::topo_api::set_active_station(api_survey_id, api_station_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__set_project_coding_profile_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_project_coding_profile",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_project_id = <i64>::sse_decode(&mut deserializer);
+            let api_profile_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::set_project_coding_profile(
+                        api_project_id,
+                        api_profile_id,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -1490,6 +2197,39 @@ fn wire__crate__api__topo_api__update_station_orientation_impl(
         },
     )
 }
+fn wire__crate__api__topo_api__upsert_coding_profile_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "upsert_coding_profile",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_profile = <crate::db::models::CodingProfileDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::upsert_coding_profile(api_profile)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__topo_api__upsert_coding_rule_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1636,6 +2376,20 @@ impl SseDecode for crate::coding::parser::CadPoint2D {
     }
 }
 
+impl SseDecode for crate::coding::geometry::CadPoint3D {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_x = <f64>::sse_decode(deserializer);
+        let mut var_y = <f64>::sse_decode(deserializer);
+        let mut var_z = <f64>::sse_decode(deserializer);
+        return crate::coding::geometry::CadPoint3D {
+            x: var_x,
+            y: var_y,
+            z: var_z,
+        };
+    }
+}
+
 impl SseDecode for crate::coding::parser::CadPolylineDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1691,6 +2445,20 @@ impl SseDecode for crate::coding::parser::CadSymbolDto {
     }
 }
 
+impl SseDecode for crate::db::models::CodingProfileDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <i64>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_rules = <Vec<crate::coding::parser::CodingRuleDto>>::sse_decode(deserializer);
+        return crate::db::models::CodingProfileDto {
+            id: var_id,
+            name: var_name,
+            rules: var_rules,
+        };
+    }
+}
+
 impl SseDecode for crate::coding::parser::CodingRuleDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1701,6 +2469,7 @@ impl SseDecode for crate::coding::parser::CodingRuleDto {
         let mut var_symbolType = <String>::sse_decode(deserializer);
         let mut var_defaultSize = <f64>::sse_decode(deserializer);
         let mut var_description = <String>::sse_decode(deserializer);
+        let mut var_lineType = <String>::sse_decode(deserializer);
         return crate::coding::parser::CodingRuleDto {
             code: var_code,
             numeric_code: var_numericCode,
@@ -1709,6 +2478,64 @@ impl SseDecode for crate::coding::parser::CodingRuleDto {
             symbol_type: var_symbolType,
             default_size: var_defaultSize,
             description: var_description,
+            line_type: var_lineType,
+        };
+    }
+}
+
+impl SseDecode for crate::importers::dxf_importer::DxfEntityDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_layer = <String>::sse_decode(deserializer);
+        let mut var_points =
+            <Vec<crate::importers::dxf_importer::DxfVertex>>::sse_decode(deserializer);
+        let mut var_closed = <bool>::sse_decode(deserializer);
+        let mut var_radius = <f64>::sse_decode(deserializer);
+        let mut var_startAngleDeg = <f64>::sse_decode(deserializer);
+        let mut var_endAngleDeg = <f64>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        let mut var_height = <f64>::sse_decode(deserializer);
+        return crate::importers::dxf_importer::DxfEntityDto {
+            kind: var_kind,
+            layer: var_layer,
+            points: var_points,
+            closed: var_closed,
+            radius: var_radius,
+            start_angle_deg: var_startAngleDeg,
+            end_angle_deg: var_endAngleDeg,
+            text: var_text,
+            height: var_height,
+        };
+    }
+}
+
+impl SseDecode for crate::importers::dxf_importer::DxfVertex {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_x = <f64>::sse_decode(deserializer);
+        let mut var_y = <f64>::sse_decode(deserializer);
+        let mut var_z = <f64>::sse_decode(deserializer);
+        return crate::importers::dxf_importer::DxfVertex {
+            x: var_x,
+            y: var_y,
+            z: var_z,
+        };
+    }
+}
+
+impl SseDecode for crate::db::archive::ExportedArchiveManifest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_projectName = <String>::sse_decode(deserializer);
+        let mut var_sqlitePath = <String>::sse_decode(deserializer);
+        let mut var_photoPaths = <Vec<String>>::sse_decode(deserializer);
+        let mut var_codingRulesJson = <String>::sse_decode(deserializer);
+        return crate::db::archive::ExportedArchiveManifest {
+            project_name: var_projectName,
+            sqlite_path: var_sqlitePath,
+            photo_paths: var_photoPaths,
+            coding_rules_json: var_codingRulesJson,
         };
     }
 }
@@ -1827,6 +2654,13 @@ impl SseDecode for crate::math::helmert::HelmertResult {
     }
 }
 
+impl SseDecode for i32 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_i32::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for i64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1914,6 +2748,20 @@ impl SseDecode for Vec<crate::coding::parser::CadPoint2D> {
     }
 }
 
+impl SseDecode for Vec<crate::coding::geometry::CadPoint3D> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::coding::geometry::CadPoint3D>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::coding::parser::CadPolylineDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1942,6 +2790,20 @@ impl SseDecode for Vec<crate::coding::parser::CadSymbolDto> {
     }
 }
 
+impl SseDecode for Vec<crate::db::models::CodingProfileDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::db::models::CodingProfileDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::coding::parser::CodingRuleDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1949,6 +2811,34 @@ impl SseDecode for Vec<crate::coding::parser::CodingRuleDto> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::coding::parser::CodingRuleDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::importers::dxf_importer::DxfEntityDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::importers::dxf_importer::DxfEntityDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::importers::dxf_importer::DxfVertex> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::importers::dxf_importer::DxfVertex>::sse_decode(
                 deserializer,
             ));
         }
@@ -1993,6 +2883,18 @@ impl SseDecode for Vec<crate::math::helmert::HelmertResidual> {
             ans_.push(<crate::math::helmert::HelmertResidual>::sse_decode(
                 deserializer,
             ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<Vec<String>>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -2109,6 +3011,18 @@ impl SseDecode for Vec<crate::db::models::SurveyDto> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::db::models::SurveyDto>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::db::models::UnderlayDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::db::models::UnderlayDto>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -2262,6 +3176,24 @@ impl SseDecode for Option<i64> {
     }
 }
 
+impl SseDecode for crate::importers::points_importer::PointColumnMap {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_matricule = <i32>::sse_decode(deserializer);
+        let mut var_x = <i32>::sse_decode(deserializer);
+        let mut var_y = <i32>::sse_decode(deserializer);
+        let mut var_z = <i32>::sse_decode(deserializer);
+        let mut var_code = <i32>::sse_decode(deserializer);
+        return crate::importers::points_importer::PointColumnMap {
+            matricule: var_matricule,
+            x: var_x,
+            y: var_y,
+            z: var_z,
+            code: var_code,
+        };
+    }
+}
+
 impl SseDecode for crate::db::models::ProjectDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2328,6 +3260,54 @@ impl SseDecode for crate::db::models::ProjectPhotoDto {
             file_path: var_filePath,
             caption: var_caption,
             taken_at: var_takenAt,
+        };
+    }
+}
+
+impl SseDecode for crate::math::cogo::ProjectionResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_abscissa = <f64>::sse_decode(deserializer);
+        let mut var_offset = <f64>::sse_decode(deserializer);
+        let mut var_footX = <f64>::sse_decode(deserializer);
+        let mut var_footY = <f64>::sse_decode(deserializer);
+        let mut var_footZ = <f64>::sse_decode(deserializer);
+        let mut var_onSegment = <bool>::sse_decode(deserializer);
+        return crate::math::cogo::ProjectionResultDto {
+            abscissa: var_abscissa,
+            offset: var_offset,
+            foot_x: var_footX,
+            foot_y: var_footY,
+            foot_z: var_footZ,
+            on_segment: var_onSegment,
+        };
+    }
+}
+
+impl SseDecode for crate::math::cogo::StakeoutResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_deltaHzRad = <f64>::sse_decode(deserializer);
+        let mut var_deltaHzDeg = <f64>::sse_decode(deserializer);
+        let mut var_deltaHzGon = <f64>::sse_decode(deserializer);
+        let mut var_deltaDh = <f64>::sse_decode(deserializer);
+        let mut var_deltaZ = <f64>::sse_decode(deserializer);
+        let mut var_deltaXy = <f64>::sse_decode(deserializer);
+        let mut var_measuredX = <f64>::sse_decode(deserializer);
+        let mut var_measuredY = <f64>::sse_decode(deserializer);
+        let mut var_measuredZ = <f64>::sse_decode(deserializer);
+        let mut var_withinTolerance = <bool>::sse_decode(deserializer);
+        return crate::math::cogo::StakeoutResultDto {
+            delta_hz_rad: var_deltaHzRad,
+            delta_hz_deg: var_deltaHzDeg,
+            delta_hz_gon: var_deltaHzGon,
+            delta_dh: var_deltaDh,
+            delta_z: var_deltaZ,
+            delta_xy: var_deltaXy,
+            measured_x: var_measuredX,
+            measured_y: var_measuredY,
+            measured_z: var_measuredZ,
+            within_tolerance: var_withinTolerance,
         };
     }
 }
@@ -2401,16 +3381,26 @@ impl SseDecode for u8 {
     }
 }
 
+impl SseDecode for crate::db::models::UnderlayDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <i64>::sse_decode(deserializer);
+        let mut var_surveyId = <i64>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_entities =
+            <Vec<crate::importers::dxf_importer::DxfEntityDto>>::sse_decode(deserializer);
+        return crate::db::models::UnderlayDto {
+            id: var_id,
+            survey_id: var_surveyId,
+            name: var_name,
+            entities: var_entities,
+        };
+    }
+}
+
 impl SseDecode for () {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {}
-}
-
-impl SseDecode for i32 {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        deserializer.cursor.read_i32::<NativeEndian>().unwrap()
-    }
 }
 
 fn pde_ffi_dispatcher_primary_impl(
@@ -2439,103 +3429,187 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        8 => wire__crate__api__topo_api__compute_helmert_resection_impl(
+        8 => {
+            wire__crate__api__topo_api__cogo_divide_segment_impl(port, ptr, rust_vec_len, data_len)
+        }
+        9 => wire__crate__api__topo_api__cogo_line_intersection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        9 => wire__crate__api__topo_api__create_project_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__topo_api__create_station_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__topo_api__create_survey_impl(port, ptr, rust_vec_len, data_len),
-        12 => {
+        10 => {
+            wire__crate__api__topo_api__cogo_offset_polyline_impl(port, ptr, rust_vec_len, data_len)
+        }
+        11 => {
+            wire__crate__api__topo_api__cogo_project_point_impl(port, ptr, rust_vec_len, data_len)
+        }
+        12 => wire__crate__api__topo_api__compute_helmert_resection_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        13 => wire__crate__api__topo_api__compute_stakeout_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__topo_api__create_project_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__topo_api__create_station_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__topo_api__create_survey_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__topo_api__delete_coding_profile_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        18 => {
             wire__crate__api__topo_api__delete_manual_entity_impl(port, ptr, rust_vec_len, data_len)
         }
-        13 => {
+        19 => {
             wire__crate__api__topo_api__delete_observation_impl(port, ptr, rust_vec_len, data_len)
         }
-        14 => wire__crate__api__topo_api__delete_project_impl(port, ptr, rust_vec_len, data_len),
-        15 => {
+        20 => wire__crate__api__topo_api__delete_project_impl(port, ptr, rust_vec_len, data_len),
+        21 => {
             wire__crate__api__topo_api__delete_project_note_impl(port, ptr, rust_vec_len, data_len)
         }
-        16 => {
+        22 => {
             wire__crate__api__topo_api__delete_project_photo_impl(port, ptr, rust_vec_len, data_len)
         }
-        17 => wire__crate__api__topo_api__delete_survey_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__topo_api__duplicate_project_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__topo_api__export_survey_csv_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__topo_api__export_survey_dxf_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__topo_api__export_survey_landxml_impl(
+        23 => wire__crate__api__topo_api__delete_survey_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__topo_api__delete_underlay_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__topo_api__duplicate_project_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__topo_api__export_coding_rules_json_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__topo_api__fit_facade_plane_from_points_impl(
+        27 => wire__crate__api__topo_api__export_project_bundle_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__topo_api__get_next_point_number_impl(
+        28 => wire__crate__api__topo_api__export_survey_csv_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__topo_api__export_survey_dxf_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__topo_api__export_survey_landxml_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__topo_api__init_database_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__topo_api__list_coding_rules_impl(port, ptr, rust_vec_len, data_len),
-        26 => {
-            wire__crate__api__topo_api__list_manual_entities_impl(port, ptr, rust_vec_len, data_len)
-        }
-        27 => {
-            wire__crate__api__topo_api__list_project_notes_impl(port, ptr, rust_vec_len, data_len)
-        }
-        28 => {
-            wire__crate__api__topo_api__list_project_photos_impl(port, ptr, rust_vec_len, data_len)
-        }
-        29 => wire__crate__api__topo_api__list_projects_impl(port, ptr, rust_vec_len, data_len),
-        30 => {
-            wire__crate__api__topo_api__list_survey_points_impl(port, ptr, rust_vec_len, data_len)
-        }
-        31 => {
-            wire__crate__api__topo_api__list_survey_stations_impl(port, ptr, rust_vec_len, data_len)
-        }
-        32 => wire__crate__api__topo_api__list_surveys_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__topo_api__project_survey_to_facade_impl(
+        31 => wire__crate__api__topo_api__fit_facade_plane_from_points_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        34 => wire__crate__api__topo_api__recompute_station_points_impl(
+        32 => wire__crate__api__topo_api__get_next_point_number_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        33 => wire__crate__api__topo_api__get_project_coding_profile_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        34 => wire__crate__api__topo_api__import_coding_rules_json_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
         35 => {
+            wire__crate__api__topo_api__import_dxf_underlay_impl(port, ptr, rust_vec_len, data_len)
+        }
+        36 => wire__crate__api__topo_api__import_points_from_text_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        37 => wire__crate__api__topo_api__import_project_bundle_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        38 => wire__crate__api__topo_api__init_database_impl(port, ptr, rust_vec_len, data_len),
+        39 => {
+            wire__crate__api__topo_api__list_coding_profiles_impl(port, ptr, rust_vec_len, data_len)
+        }
+        40 => wire__crate__api__topo_api__list_coding_rules_impl(port, ptr, rust_vec_len, data_len),
+        41 => {
+            wire__crate__api__topo_api__list_manual_entities_impl(port, ptr, rust_vec_len, data_len)
+        }
+        42 => {
+            wire__crate__api__topo_api__list_project_notes_impl(port, ptr, rust_vec_len, data_len)
+        }
+        43 => {
+            wire__crate__api__topo_api__list_project_photos_impl(port, ptr, rust_vec_len, data_len)
+        }
+        44 => wire__crate__api__topo_api__list_projects_impl(port, ptr, rust_vec_len, data_len),
+        45 => {
+            wire__crate__api__topo_api__list_survey_points_impl(port, ptr, rust_vec_len, data_len)
+        }
+        46 => {
+            wire__crate__api__topo_api__list_survey_stations_impl(port, ptr, rust_vec_len, data_len)
+        }
+        47 => wire__crate__api__topo_api__list_surveys_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__topo_api__list_underlays_impl(port, ptr, rust_vec_len, data_len),
+        49 => {
+            wire__crate__api__topo_api__mark_reference_point_impl(port, ptr, rust_vec_len, data_len)
+        }
+        50 => {
+            wire__crate__api__topo_api__parse_points_preview_impl(port, ptr, rust_vec_len, data_len)
+        }
+        51 => wire__crate__api__topo_api__project_survey_to_facade_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        52 => wire__crate__api__topo_api__recompute_station_points_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        53 => {
             wire__crate__api__topo_api__set_active_station_impl(port, ptr, rust_vec_len, data_len)
         }
-        36 => wire__crate__api__topo_api__update_observation_coding_impl(
+        54 => wire__crate__api__topo_api__set_project_coding_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        37 => {
+        55 => wire__crate__api__topo_api__update_observation_coding_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        56 => {
             wire__crate__api__topo_api__update_project_info_impl(port, ptr, rust_vec_len, data_len)
         }
-        38 => {
+        57 => {
             wire__crate__api__topo_api__update_project_note_impl(port, ptr, rust_vec_len, data_len)
         }
-        39 => wire__crate__api__topo_api__update_station_orientation_impl(
+        58 => wire__crate__api__topo_api__update_station_orientation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        40 => {
+        59 => wire__crate__api__topo_api__upsert_coding_profile_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        60 => {
             wire__crate__api__topo_api__upsert_coding_rule_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -2694,6 +3768,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::coding::parser::CadPoint2D>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::coding::geometry::CadPoint3D {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.x.into_into_dart().into_dart(),
+            self.y.into_into_dart().into_dart(),
+            self.z.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::coding::geometry::CadPoint3D
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::coding::geometry::CadPoint3D>
+    for crate::coding::geometry::CadPoint3D
+{
+    fn into_into_dart(self) -> crate::coding::geometry::CadPoint3D {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::coding::parser::CadPolylineDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -2766,6 +3862,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::coding::parser::CadSymbolDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::db::models::CodingProfileDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.rules.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::db::models::CodingProfileDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::db::models::CodingProfileDto>
+    for crate::db::models::CodingProfileDto
+{
+    fn into_into_dart(self) -> crate::db::models::CodingProfileDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::coding::parser::CodingRuleDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -2776,6 +3894,7 @@ impl flutter_rust_bridge::IntoDart for crate::coding::parser::CodingRuleDto {
             self.symbol_type.into_into_dart().into_dart(),
             self.default_size.into_into_dart().into_dart(),
             self.description.into_into_dart().into_dart(),
+            self.line_type.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2788,6 +3907,79 @@ impl flutter_rust_bridge::IntoIntoDart<crate::coding::parser::CodingRuleDto>
     for crate::coding::parser::CodingRuleDto
 {
     fn into_into_dart(self) -> crate::coding::parser::CodingRuleDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::importers::dxf_importer::DxfEntityDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.layer.into_into_dart().into_dart(),
+            self.points.into_into_dart().into_dart(),
+            self.closed.into_into_dart().into_dart(),
+            self.radius.into_into_dart().into_dart(),
+            self.start_angle_deg.into_into_dart().into_dart(),
+            self.end_angle_deg.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::importers::dxf_importer::DxfEntityDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::importers::dxf_importer::DxfEntityDto>
+    for crate::importers::dxf_importer::DxfEntityDto
+{
+    fn into_into_dart(self) -> crate::importers::dxf_importer::DxfEntityDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::importers::dxf_importer::DxfVertex {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.x.into_into_dart().into_dart(),
+            self.y.into_into_dart().into_dart(),
+            self.z.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::importers::dxf_importer::DxfVertex
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::importers::dxf_importer::DxfVertex>
+    for crate::importers::dxf_importer::DxfVertex
+{
+    fn into_into_dart(self) -> crate::importers::dxf_importer::DxfVertex {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::db::archive::ExportedArchiveManifest {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.project_name.into_into_dart().into_dart(),
+            self.sqlite_path.into_into_dart().into_dart(),
+            self.photo_paths.into_into_dart().into_dart(),
+            self.coding_rules_json.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::db::archive::ExportedArchiveManifest
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::db::archive::ExportedArchiveManifest>
+    for crate::db::archive::ExportedArchiveManifest
+{
+    fn into_into_dart(self) -> crate::db::archive::ExportedArchiveManifest {
         self
     }
 }
@@ -3042,6 +4234,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::db::models::NewProjectInput>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::importers::points_importer::PointColumnMap {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.matricule.into_into_dart().into_dart(),
+            self.x.into_into_dart().into_dart(),
+            self.y.into_into_dart().into_dart(),
+            self.z.into_into_dart().into_dart(),
+            self.code.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::importers::points_importer::PointColumnMap
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::importers::points_importer::PointColumnMap>
+    for crate::importers::points_importer::PointColumnMap
+{
+    fn into_into_dart(self) -> crate::importers::points_importer::PointColumnMap {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::db::models::ProjectDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3119,6 +4335,60 @@ impl flutter_rust_bridge::IntoIntoDart<crate::db::models::ProjectPhotoDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::math::cogo::ProjectionResultDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.abscissa.into_into_dart().into_dart(),
+            self.offset.into_into_dart().into_dart(),
+            self.foot_x.into_into_dart().into_dart(),
+            self.foot_y.into_into_dart().into_dart(),
+            self.foot_z.into_into_dart().into_dart(),
+            self.on_segment.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::math::cogo::ProjectionResultDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::math::cogo::ProjectionResultDto>
+    for crate::math::cogo::ProjectionResultDto
+{
+    fn into_into_dart(self) -> crate::math::cogo::ProjectionResultDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::math::cogo::StakeoutResultDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.delta_hz_rad.into_into_dart().into_dart(),
+            self.delta_hz_deg.into_into_dart().into_dart(),
+            self.delta_hz_gon.into_into_dart().into_dart(),
+            self.delta_dh.into_into_dart().into_dart(),
+            self.delta_z.into_into_dart().into_dart(),
+            self.delta_xy.into_into_dart().into_dart(),
+            self.measured_x.into_into_dart().into_dart(),
+            self.measured_y.into_into_dart().into_dart(),
+            self.measured_z.into_into_dart().into_dart(),
+            self.within_tolerance.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::math::cogo::StakeoutResultDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::math::cogo::StakeoutResultDto>
+    for crate::math::cogo::StakeoutResultDto
+{
+    fn into_into_dart(self) -> crate::math::cogo::StakeoutResultDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::db::models::StationDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3163,6 +4433,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::db::models::SurveyDto>
     for crate::db::models::SurveyDto
 {
     fn into_into_dart(self) -> crate::db::models::SurveyDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::db::models::UnderlayDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.survey_id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.entities.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::db::models::UnderlayDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::db::models::UnderlayDto>
+    for crate::db::models::UnderlayDto
+{
+    fn into_into_dart(self) -> crate::db::models::UnderlayDto {
         self
     }
 }
@@ -3240,6 +4533,15 @@ impl SseEncode for crate::coding::parser::CadPoint2D {
     }
 }
 
+impl SseEncode for crate::coding::geometry::CadPoint3D {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.x, serializer);
+        <f64>::sse_encode(self.y, serializer);
+        <f64>::sse_encode(self.z, serializer);
+    }
+}
+
 impl SseEncode for crate::coding::parser::CadPolylineDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3273,6 +4575,15 @@ impl SseEncode for crate::coding::parser::CadSymbolDto {
     }
 }
 
+impl SseEncode for crate::db::models::CodingProfileDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <Vec<crate::coding::parser::CodingRuleDto>>::sse_encode(self.rules, serializer);
+    }
+}
+
 impl SseEncode for crate::coding::parser::CodingRuleDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3283,6 +4594,41 @@ impl SseEncode for crate::coding::parser::CodingRuleDto {
         <String>::sse_encode(self.symbol_type, serializer);
         <f64>::sse_encode(self.default_size, serializer);
         <String>::sse_encode(self.description, serializer);
+        <String>::sse_encode(self.line_type, serializer);
+    }
+}
+
+impl SseEncode for crate::importers::dxf_importer::DxfEntityDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.layer, serializer);
+        <Vec<crate::importers::dxf_importer::DxfVertex>>::sse_encode(self.points, serializer);
+        <bool>::sse_encode(self.closed, serializer);
+        <f64>::sse_encode(self.radius, serializer);
+        <f64>::sse_encode(self.start_angle_deg, serializer);
+        <f64>::sse_encode(self.end_angle_deg, serializer);
+        <String>::sse_encode(self.text, serializer);
+        <f64>::sse_encode(self.height, serializer);
+    }
+}
+
+impl SseEncode for crate::importers::dxf_importer::DxfVertex {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.x, serializer);
+        <f64>::sse_encode(self.y, serializer);
+        <f64>::sse_encode(self.z, serializer);
+    }
+}
+
+impl SseEncode for crate::db::archive::ExportedArchiveManifest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.project_name, serializer);
+        <String>::sse_encode(self.sqlite_path, serializer);
+        <Vec<String>>::sse_encode(self.photo_paths, serializer);
+        <String>::sse_encode(self.coding_rules_json, serializer);
     }
 }
 
@@ -3356,6 +4702,13 @@ impl SseEncode for crate::math::helmert::HelmertResult {
     }
 }
 
+impl SseEncode for i32 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_i32::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for i64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3423,6 +4776,16 @@ impl SseEncode for Vec<crate::coding::parser::CadPoint2D> {
     }
 }
 
+impl SseEncode for Vec<crate::coding::geometry::CadPoint3D> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::coding::geometry::CadPoint3D>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::coding::parser::CadPolylineDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3443,12 +4806,42 @@ impl SseEncode for Vec<crate::coding::parser::CadSymbolDto> {
     }
 }
 
+impl SseEncode for Vec<crate::db::models::CodingProfileDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::db::models::CodingProfileDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::coding::parser::CodingRuleDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::coding::parser::CodingRuleDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::importers::dxf_importer::DxfEntityDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::importers::dxf_importer::DxfEntityDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::importers::dxf_importer::DxfVertex> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::importers::dxf_importer::DxfVertex>::sse_encode(item, serializer);
         }
     }
 }
@@ -3479,6 +4872,16 @@ impl SseEncode for Vec<crate::math::helmert::HelmertResidual> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::math::helmert::HelmertResidual>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <Vec<String>>::sse_encode(item, serializer);
         }
     }
 }
@@ -3573,6 +4976,16 @@ impl SseEncode for Vec<crate::db::models::SurveyDto> {
     }
 }
 
+impl SseEncode for Vec<crate::db::models::UnderlayDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::db::models::UnderlayDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::db::models::ManualEntityDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3663,6 +5076,17 @@ impl SseEncode for Option<i64> {
     }
 }
 
+impl SseEncode for crate::importers::points_importer::PointColumnMap {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.matricule, serializer);
+        <i32>::sse_encode(self.x, serializer);
+        <i32>::sse_encode(self.y, serializer);
+        <i32>::sse_encode(self.z, serializer);
+        <i32>::sse_encode(self.code, serializer);
+    }
+}
+
 impl SseEncode for crate::db::models::ProjectDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3701,6 +5125,34 @@ impl SseEncode for crate::db::models::ProjectPhotoDto {
         <String>::sse_encode(self.file_path, serializer);
         <String>::sse_encode(self.caption, serializer);
         <String>::sse_encode(self.taken_at, serializer);
+    }
+}
+
+impl SseEncode for crate::math::cogo::ProjectionResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.abscissa, serializer);
+        <f64>::sse_encode(self.offset, serializer);
+        <f64>::sse_encode(self.foot_x, serializer);
+        <f64>::sse_encode(self.foot_y, serializer);
+        <f64>::sse_encode(self.foot_z, serializer);
+        <bool>::sse_encode(self.on_segment, serializer);
+    }
+}
+
+impl SseEncode for crate::math::cogo::StakeoutResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.delta_hz_rad, serializer);
+        <f64>::sse_encode(self.delta_hz_deg, serializer);
+        <f64>::sse_encode(self.delta_hz_gon, serializer);
+        <f64>::sse_encode(self.delta_dh, serializer);
+        <f64>::sse_encode(self.delta_z, serializer);
+        <f64>::sse_encode(self.delta_xy, serializer);
+        <f64>::sse_encode(self.measured_x, serializer);
+        <f64>::sse_encode(self.measured_y, serializer);
+        <f64>::sse_encode(self.measured_z, serializer);
+        <bool>::sse_encode(self.within_tolerance, serializer);
     }
 }
 
@@ -3753,16 +5205,19 @@ impl SseEncode for u8 {
     }
 }
 
+impl SseEncode for crate::db::models::UnderlayDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.id, serializer);
+        <i64>::sse_encode(self.survey_id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <Vec<crate::importers::dxf_importer::DxfEntityDto>>::sse_encode(self.entities, serializer);
+    }
+}
+
 impl SseEncode for () {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {}
-}
-
-impl SseEncode for i32 {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        serializer.cursor.write_i32::<NativeEndian>(self).unwrap();
-    }
 }
 
 #[cfg(not(target_family = "wasm"))]

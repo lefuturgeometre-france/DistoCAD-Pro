@@ -3,10 +3,15 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import '../coding/geometry.dart';
 import '../coding/parser.dart';
+import '../db/archive.dart';
 import '../db/models.dart';
 import '../frb_generated.dart';
+import '../importers/dxf_importer.dart';
+import '../importers/points_importer.dart';
 import '../math/auto_match.dart';
+import '../math/cogo.dart';
 import '../math/facade.dart';
 import '../math/helmert.dart';
 
@@ -326,4 +331,166 @@ Future<String> exportSurveyLandxml({
   projectName: projectName,
   surveyId: surveyId,
   outputPath: outputPath,
+);
+
+Future<List<List<String>>> parsePointsPreview({
+  required String text,
+  required String separator,
+}) => RustLib.instance.api.crateApiTopoApiParsePointsPreview(
+  text: text,
+  separator: separator,
+);
+
+Future<int> importPointsFromText({
+  required PlatformInt64 projectId,
+  required PlatformInt64 surveyId,
+  required PlatformInt64 stationId,
+  required String text,
+  required String separator,
+  required bool hasHeader,
+  required PointColumnMap columnMap,
+  required bool markReference,
+}) => RustLib.instance.api.crateApiTopoApiImportPointsFromText(
+  projectId: projectId,
+  surveyId: surveyId,
+  stationId: stationId,
+  text: text,
+  separator: separator,
+  hasHeader: hasHeader,
+  columnMap: columnMap,
+  markReference: markReference,
+);
+
+Future<UnderlayDto> importDxfUnderlay({
+  required PlatformInt64 surveyId,
+  required String name,
+  required String filePath,
+}) => RustLib.instance.api.crateApiTopoApiImportDxfUnderlay(
+  surveyId: surveyId,
+  name: name,
+  filePath: filePath,
+);
+
+Future<List<UnderlayDto>> listUnderlays({required PlatformInt64 surveyId}) =>
+    RustLib.instance.api.crateApiTopoApiListUnderlays(surveyId: surveyId);
+
+Future<void> deleteUnderlay({required PlatformInt64 underlayId}) =>
+    RustLib.instance.api.crateApiTopoApiDeleteUnderlay(underlayId: underlayId);
+
+Future<void> markReferencePoint({
+  required PlatformInt64 observationId,
+  required bool isReference,
+}) => RustLib.instance.api.crateApiTopoApiMarkReferencePoint(
+  observationId: observationId,
+  isReference: isReference,
+);
+
+Future<StakeoutResultDto> computeStakeout({
+  required PlatformInt64 stationId,
+  required double targetX,
+  required double targetY,
+  required double targetZ,
+  required double hzRad,
+  required double vRad,
+  required double slopeDist,
+  required double targetHeight,
+  required double toleranceM,
+}) => RustLib.instance.api.crateApiTopoApiComputeStakeout(
+  stationId: stationId,
+  targetX: targetX,
+  targetY: targetY,
+  targetZ: targetZ,
+  hzRad: hzRad,
+  vRad: vRad,
+  slopeDist: slopeDist,
+  targetHeight: targetHeight,
+  toleranceM: toleranceM,
+);
+
+Future<CadPoint3D> cogoLineIntersection({
+  required CadPoint3D p1,
+  required CadPoint3D p2,
+  required CadPoint3D p3,
+  required CadPoint3D p4,
+}) => RustLib.instance.api.crateApiTopoApiCogoLineIntersection(
+  p1: p1,
+  p2: p2,
+  p3: p3,
+  p4: p4,
+);
+
+Future<ProjectionResultDto> cogoProjectPoint({
+  required CadPoint3D p,
+  required CadPoint3D a,
+  required CadPoint3D b,
+}) => RustLib.instance.api.crateApiTopoApiCogoProjectPoint(p: p, a: a, b: b);
+
+Future<List<CadPoint3D>> cogoOffsetPolyline({
+  required List<CadPoint3D> points,
+  required double distance,
+  required bool left,
+  required bool closed,
+}) => RustLib.instance.api.crateApiTopoApiCogoOffsetPolyline(
+  points: points,
+  distance: distance,
+  left: left,
+  closed: closed,
+);
+
+Future<List<CadPoint3D>> cogoDivideSegment({
+  required CadPoint3D a,
+  required CadPoint3D b,
+  required int parts,
+}) => RustLib.instance.api.crateApiTopoApiCogoDivideSegment(
+  a: a,
+  b: b,
+  parts: parts,
+);
+
+Future<List<CodingProfileDto>> listCodingProfiles() =>
+    RustLib.instance.api.crateApiTopoApiListCodingProfiles();
+
+Future<CodingProfileDto> upsertCodingProfile({
+  required CodingProfileDto profile,
+}) => RustLib.instance.api.crateApiTopoApiUpsertCodingProfile(profile: profile);
+
+Future<void> deleteCodingProfile({required PlatformInt64 profileId}) => RustLib
+    .instance
+    .api
+    .crateApiTopoApiDeleteCodingProfile(profileId: profileId);
+
+Future<void> setProjectCodingProfile({
+  required PlatformInt64 projectId,
+  required PlatformInt64 profileId,
+}) => RustLib.instance.api.crateApiTopoApiSetProjectCodingProfile(
+  projectId: projectId,
+  profileId: profileId,
+);
+
+Future<PlatformInt64> getProjectCodingProfile({
+  required PlatformInt64 projectId,
+}) => RustLib.instance.api.crateApiTopoApiGetProjectCodingProfile(
+  projectId: projectId,
+);
+
+Future<String> exportCodingRulesJson() =>
+    RustLib.instance.api.crateApiTopoApiExportCodingRulesJson();
+
+Future<int> importCodingRulesJson({required String json}) =>
+    RustLib.instance.api.crateApiTopoApiImportCodingRulesJson(json: json);
+
+Future<ExportedArchiveManifest> exportProjectBundle({
+  required PlatformInt64 projectId,
+  required String outSqlitePath,
+}) => RustLib.instance.api.crateApiTopoApiExportProjectBundle(
+  projectId: projectId,
+  outSqlitePath: outSqlitePath,
+);
+
+Future<ProjectDto> importProjectBundle({
+  required String srcSqlitePath,
+  required String photosDestDir,
+}) => RustLib.instance.api.crateApiTopoApiImportProjectBundle(
+  srcSqlitePath: srcSqlitePath,
+  photosDestDir: photosDestDir,
 );

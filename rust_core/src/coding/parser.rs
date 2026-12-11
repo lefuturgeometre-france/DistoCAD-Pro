@@ -18,6 +18,7 @@ pub struct CodingRuleDto {
     pub symbol_type: String,
     pub default_size: f64,
     pub description: String,
+    pub line_type: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,6 +120,11 @@ pub fn default_coding_rules() -> Vec<CodingRuleDto> {
                 symbol_type: (*sym).to_string(),
                 default_size: *size,
                 description: (*desc).to_string(),
+                line_type: if layer.contains("AXE") || layer.contains("TALUS") {
+                    "DASHED".to_string()
+                } else {
+                    "CONTINUOUS".to_string()
+                },
             },
         )
         .collect()

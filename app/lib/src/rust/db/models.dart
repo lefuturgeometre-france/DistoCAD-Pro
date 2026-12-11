@@ -3,9 +3,36 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import '../coding/parser.dart';
 import '../frb_generated.dart';
+import '../importers/dxf_importer.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+
+/// id == 0 is the default (global) table; a negative id means "create a new profile".
+class CodingProfileDto {
+  final PlatformInt64 id;
+  final String name;
+  final List<CodingRuleDto> rules;
+
+  const CodingProfileDto({
+    required this.id,
+    required this.name,
+    required this.rules,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode ^ rules.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CodingProfileDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          rules == other.rules;
+}
 
 class ManualEntityDto {
   final PlatformInt64 id;
@@ -480,4 +507,32 @@ class SurveyDto {
           mode == other.mode &&
           createdAt == other.createdAt &&
           pointCount == other.pointCount;
+}
+
+class UnderlayDto {
+  final PlatformInt64 id;
+  final PlatformInt64 surveyId;
+  final String name;
+  final List<DxfEntityDto> entities;
+
+  const UnderlayDto({
+    required this.id,
+    required this.surveyId,
+    required this.name,
+    required this.entities,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ surveyId.hashCode ^ name.hashCode ^ entities.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UnderlayDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          surveyId == other.surveyId &&
+          name == other.name &&
+          entities == other.entities;
 }

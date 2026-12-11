@@ -204,6 +204,7 @@ class CodingRuleDto {
   final String symbolType;
   final double defaultSize;
   final String description;
+  final String lineType;
 
   const CodingRuleDto({
     required this.code,
@@ -213,6 +214,7 @@ class CodingRuleDto {
     required this.symbolType,
     required this.defaultSize,
     required this.description,
+    required this.lineType,
   });
 
   @override
@@ -223,7 +225,8 @@ class CodingRuleDto {
       colorHex.hashCode ^
       symbolType.hashCode ^
       defaultSize.hashCode ^
-      description.hashCode;
+      description.hashCode ^
+      lineType.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -236,5 +239,6 @@ class CodingRuleDto {
           colorHex == other.colorHex &&
           symbolType == other.symbolType &&
           defaultSize == other.defaultSize &&
-          description == other.description;
+          description == other.description &&
+          lineType == other.lineType;
 }

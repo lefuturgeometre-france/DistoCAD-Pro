@@ -7,14 +7,19 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api/topo_api.dart';
+import 'coding/geometry.dart';
 import 'coding/parser.dart';
 
 import 'dart:async';
 import 'dart:convert';
 
+import 'db/archive.dart';
 import 'db/models.dart';
 import 'frb_generated.dart';
+import 'importers/dxf_importer.dart';
+import 'importers/points_importer.dart';
 import 'math/auto_match.dart';
+import 'math/cogo.dart';
 import 'math/facade.dart';
 import 'math/helmert.dart';
 
@@ -44,6 +49,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  CadPoint3D dco_decode_box_autoadd_cad_point_3_d(dynamic raw);
+
+  @protected
+  CodingProfileDto dco_decode_box_autoadd_coding_profile_dto(dynamic raw);
+
+  @protected
   CodingRuleDto dco_decode_box_autoadd_coding_rule_dto(dynamic raw);
 
   @protected
@@ -59,6 +70,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NewProjectInput dco_decode_box_autoadd_new_project_input(dynamic raw);
 
   @protected
+  PointColumnMap dco_decode_box_autoadd_point_column_map(dynamic raw);
+
+  @protected
   CadArcDto dco_decode_cad_arc_dto(dynamic raw);
 
   @protected
@@ -66,6 +80,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CadPoint2D dco_decode_cad_point_2_d(dynamic raw);
+
+  @protected
+  CadPoint3D dco_decode_cad_point_3_d(dynamic raw);
 
   @protected
   CadPolylineDto dco_decode_cad_polyline_dto(dynamic raw);
@@ -77,7 +94,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CadSymbolDto dco_decode_cad_symbol_dto(dynamic raw);
 
   @protected
+  CodingProfileDto dco_decode_coding_profile_dto(dynamic raw);
+
+  @protected
   CodingRuleDto dco_decode_coding_rule_dto(dynamic raw);
+
+  @protected
+  DxfEntityDto dco_decode_dxf_entity_dto(dynamic raw);
+
+  @protected
+  DxfVertex dco_decode_dxf_vertex(dynamic raw);
+
+  @protected
+  ExportedArchiveManifest dco_decode_exported_archive_manifest(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
@@ -96,6 +125,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HelmertResult dco_decode_helmert_result(dynamic raw);
+
+  @protected
+  int dco_decode_i_32(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
@@ -119,13 +151,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CadPoint2D> dco_decode_list_cad_point_2_d(dynamic raw);
 
   @protected
+  List<CadPoint3D> dco_decode_list_cad_point_3_d(dynamic raw);
+
+  @protected
   List<CadPolylineDto> dco_decode_list_cad_polyline_dto(dynamic raw);
 
   @protected
   List<CadSymbolDto> dco_decode_list_cad_symbol_dto(dynamic raw);
 
   @protected
+  List<CodingProfileDto> dco_decode_list_coding_profile_dto(dynamic raw);
+
+  @protected
   List<CodingRuleDto> dco_decode_list_coding_rule_dto(dynamic raw);
+
+  @protected
+  List<DxfEntityDto> dco_decode_list_dxf_entity_dto(dynamic raw);
+
+  @protected
+  List<DxfVertex> dco_decode_list_dxf_vertex(dynamic raw);
 
   @protected
   List<FacadeProjectedPointDto> dco_decode_list_facade_projected_point_dto(
@@ -139,6 +183,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<HelmertResidual> dco_decode_list_helmert_residual(dynamic raw);
+
+  @protected
+  List<List<String>> dco_decode_list_list_String(dynamic raw);
 
   @protected
   List<ManualEntityDto> dco_decode_list_manual_entity_dto(dynamic raw);
@@ -168,6 +215,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SurveyDto> dco_decode_list_survey_dto(dynamic raw);
 
   @protected
+  List<UnderlayDto> dco_decode_list_underlay_dto(dynamic raw);
+
+  @protected
   ManualEntityDto dco_decode_manual_entity_dto(dynamic raw);
 
   @protected
@@ -186,6 +236,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
+  PointColumnMap dco_decode_point_column_map(dynamic raw);
+
+  @protected
   ProjectDto dco_decode_project_dto(dynamic raw);
 
   @protected
@@ -193,6 +246,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProjectPhotoDto dco_decode_project_photo_dto(dynamic raw);
+
+  @protected
+  ProjectionResultDto dco_decode_projection_result_dto(dynamic raw);
+
+  @protected
+  StakeoutResultDto dco_decode_stakeout_result_dto(dynamic raw);
 
   @protected
   StationDto dco_decode_station_dto(dynamic raw);
@@ -208,6 +267,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_u_8(dynamic raw);
+
+  @protected
+  UnderlayDto dco_decode_underlay_dto(dynamic raw);
 
   @protected
   void dco_decode_unit(dynamic raw);
@@ -228,6 +290,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  CadPoint3D sse_decode_box_autoadd_cad_point_3_d(SseDeserializer deserializer);
+
+  @protected
+  CodingProfileDto sse_decode_box_autoadd_coding_profile_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CodingRuleDto sse_decode_box_autoadd_coding_rule_dto(
@@ -253,6 +323,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PointColumnMap sse_decode_box_autoadd_point_column_map(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CadArcDto sse_decode_cad_arc_dto(SseDeserializer deserializer);
 
   @protected
@@ -260,6 +335,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CadPoint2D sse_decode_cad_point_2_d(SseDeserializer deserializer);
+
+  @protected
+  CadPoint3D sse_decode_cad_point_3_d(SseDeserializer deserializer);
 
   @protected
   CadPolylineDto sse_decode_cad_polyline_dto(SseDeserializer deserializer);
@@ -271,7 +349,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CadSymbolDto sse_decode_cad_symbol_dto(SseDeserializer deserializer);
 
   @protected
+  CodingProfileDto sse_decode_coding_profile_dto(SseDeserializer deserializer);
+
+  @protected
   CodingRuleDto sse_decode_coding_rule_dto(SseDeserializer deserializer);
+
+  @protected
+  DxfEntityDto sse_decode_dxf_entity_dto(SseDeserializer deserializer);
+
+  @protected
+  DxfVertex sse_decode_dxf_vertex(SseDeserializer deserializer);
+
+  @protected
+  ExportedArchiveManifest sse_decode_exported_archive_manifest(
+    SseDeserializer deserializer,
+  );
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -294,6 +386,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HelmertResult sse_decode_helmert_result(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
@@ -321,6 +416,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CadPoint2D> sse_decode_list_cad_point_2_d(SseDeserializer deserializer);
 
   @protected
+  List<CadPoint3D> sse_decode_list_cad_point_3_d(SseDeserializer deserializer);
+
+  @protected
   List<CadPolylineDto> sse_decode_list_cad_polyline_dto(
     SseDeserializer deserializer,
   );
@@ -331,9 +429,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<CodingProfileDto> sse_decode_list_coding_profile_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<CodingRuleDto> sse_decode_list_coding_rule_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<DxfEntityDto> sse_decode_list_dxf_entity_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DxfVertex> sse_decode_list_dxf_vertex(SseDeserializer deserializer);
 
   @protected
   List<FacadeProjectedPointDto> sse_decode_list_facade_projected_point_dto(
@@ -349,6 +460,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<HelmertResidual> sse_decode_list_helmert_residual(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<List<String>> sse_decode_list_list_String(SseDeserializer deserializer);
 
   @protected
   List<ManualEntityDto> sse_decode_list_manual_entity_dto(
@@ -386,6 +500,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SurveyDto> sse_decode_list_survey_dto(SseDeserializer deserializer);
 
   @protected
+  List<UnderlayDto> sse_decode_list_underlay_dto(SseDeserializer deserializer);
+
+  @protected
   ManualEntityDto sse_decode_manual_entity_dto(SseDeserializer deserializer);
 
   @protected
@@ -408,6 +525,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  PointColumnMap sse_decode_point_column_map(SseDeserializer deserializer);
+
+  @protected
   ProjectDto sse_decode_project_dto(SseDeserializer deserializer);
 
   @protected
@@ -415,6 +535,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProjectPhotoDto sse_decode_project_photo_dto(SseDeserializer deserializer);
+
+  @protected
+  ProjectionResultDto sse_decode_projection_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StakeoutResultDto sse_decode_stakeout_result_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   StationDto sse_decode_station_dto(SseDeserializer deserializer);
@@ -432,10 +562,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_u_8(SseDeserializer deserializer);
 
   @protected
-  void sse_decode_unit(SseDeserializer deserializer);
+  UnderlayDto sse_decode_underlay_dto(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
+  void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
@@ -457,6 +587,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_cad_point_3_d(
+    CadPoint3D self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_coding_profile_dto(
+    CodingProfileDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_coding_rule_dto(
@@ -489,6 +631,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_point_column_map(
+    PointColumnMap self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_cad_arc_dto(CadArcDto self, SseSerializer serializer);
 
   @protected
@@ -496,6 +644,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_cad_point_2_d(CadPoint2D self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cad_point_3_d(CadPoint3D self, SseSerializer serializer);
 
   @protected
   void sse_encode_cad_polyline_dto(
@@ -510,7 +661,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_cad_symbol_dto(CadSymbolDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_coding_profile_dto(
+    CodingProfileDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_coding_rule_dto(CodingRuleDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dxf_entity_dto(DxfEntityDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dxf_vertex(DxfVertex self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_exported_archive_manifest(
+    ExportedArchiveManifest self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
@@ -541,6 +710,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_helmert_result(HelmertResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
@@ -579,6 +751,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_cad_point_3_d(
+    List<CadPoint3D> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_cad_polyline_dto(
     List<CadPolylineDto> self,
     SseSerializer serializer,
@@ -591,8 +769,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_coding_profile_dto(
+    List<CodingProfileDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_coding_rule_dto(
     List<CodingRuleDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dxf_entity_dto(
+    List<DxfEntityDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dxf_vertex(
+    List<DxfVertex> self,
     SseSerializer serializer,
   );
 
@@ -611,6 +807,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_helmert_residual(
     List<HelmertResidual> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_list_String(
+    List<List<String>> self,
     SseSerializer serializer,
   );
 
@@ -669,6 +871,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_underlay_dto(
+    List<UnderlayDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_manual_entity_dto(
     ManualEntityDto self,
     SseSerializer serializer,
@@ -705,6 +913,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_point_column_map(
+    PointColumnMap self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_project_dto(ProjectDto self, SseSerializer serializer);
 
   @protected
@@ -716,6 +930,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_project_photo_dto(
     ProjectPhotoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_projection_result_dto(
+    ProjectionResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_stakeout_result_dto(
+    StakeoutResultDto self,
     SseSerializer serializer,
   );
 
@@ -735,10 +961,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
-  void sse_encode_unit(void self, SseSerializer serializer);
+  void sse_encode_underlay_dto(UnderlayDto self, SseSerializer serializer);
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
+  void sse_encode_unit(void self, SseSerializer serializer);
 }
 
 // Section: wire_class

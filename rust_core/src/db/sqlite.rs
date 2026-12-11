@@ -7,9 +7,11 @@ use rusqlite::{params, Connection};
 
 use crate::coding::parser::{default_coding_rules, CodingRuleDto};
 use crate::db::models::{
-    ManualEntityDto, MeasuredPointDto, NewObservationInput, NewProjectInput, ProjectDto,
-    ProjectNoteDto, ProjectPhotoDto, StationDto, SurveyDto,
+    CodingProfileDto, ManualEntityDto, MeasuredPointDto, NewObservationInput, NewProjectInput,
+    ProjectDto, ProjectNoteDto, ProjectPhotoDto, StationDto, SurveyDto, UnderlayDto,
 };
+use crate::importers::dxf_importer::DxfEntityDto;
+use crate::importers::points_importer::ImportedPointDto;
 use crate::math::{polar_to_cartesian, PolarObservation, StationCoords};
 
 static DB_CONN: OnceLock<Mutex<Option<Connection>>> = OnceLock::new();
@@ -172,7 +174,23 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
             color_hex TEXT NOT NULL,
             symbol_type TEXT NOT NULL DEFAULT 'none',
             default_size REAL NOT NULL DEFAULT 0.5,
-            description TEXT NOT NULL DEFAULT ''
+            description TEXT NOT NULL DEFAULT '',
+            line_type TEXT NOT NULL DEFAULT 'CONTINUOUS'
+        );
+
+        CREATE TABLE IF NOT EXISTS coding_profiles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            rules_json TEXT NOT NULL DEFAULT '[]'
+        );
+
+        CREATE TABLE IF NOT EXISTS underlays (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            survey_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            entities_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
         );
 
         CREATE TABLE IF NOT EXISTS manual_entities (
@@ -198,67 +216,75 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
     seed_coding_rules(conn)
 }
 
+fn insert_rule(conn: &Connection, r: &CodingRuleDto) -> Result<(), String> {
+    conn.execute(
+        "INSERT OR REPLACE INTO coding_rules (code, numeric_code, layer_name, color_hex, symbol_type, default_size, description, line_type)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            r.code.trim().to_uppercase(),
+            r.numeric_code.trim(),
+            r.layer_name.trim(),
+            r.color_hex.trim(),
+            r.symbol_type.trim(),
+            r.default_size,
+            r.description.trim(),
+            r.line_type.trim()
+        ],
+    )
+    .map_err(|e| format!("Failed to write coding rule {}: {e}", r.code))?;
+    Ok(())
+}
+
 fn seed_coding_rules(conn: &Connection) -> Result<(), String> {
-    for r in default_coding_rules() {
-        conn.execute(
-            "INSERT OR IGNORE INTO coding_rules (code, numeric_code, layer_name, color_hex, symbol_type, default_size, description)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![r.code, r.numeric_code, r.layer_name, r.color_hex, r.symbol_type, r.default_size, r.description],
-        )
-        .map_err(|e| format!("Failed to seed coding rule {}: {e}", r.code))?;
-        conn.execute(
-            "UPDATE coding_rules SET numeric_code = ?1 WHERE code = ?2 AND numeric_code = ''",
-            params![r.numeric_code, r.code],
-        )
-        .map_err(|e| format!("Failed to update numeric_code {}: {e}", r.code))?;
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM coding_rules", [], |row| row.get(0))
+        .map_err(|e| format!("Failed to count coding_rules: {e}"))?;
+    if count == 0 {
+        for r in default_coding_rules() {
+            insert_rule(conn, &r)?;
+        }
+    } else {
+        for r in default_coding_rules() {
+            conn.execute(
+                "UPDATE coding_rules SET numeric_code = ?1 WHERE code = ?2 AND numeric_code = ''",
+                params![r.numeric_code, r.code],
+            )
+            .map_err(|e| format!("Failed to update numeric_code {}: {e}", r.code))?;
+        }
+    }
+
+    let profiles: i64 = conn
+        .query_row("SELECT COUNT(*) FROM coding_profiles", [], |row| row.get(0))
+        .map_err(|e| format!("Failed to count coding_profiles: {e}"))?;
+    if profiles == 0 {
+        let all = default_coding_rules();
+        let presets: [(&str, &[char]); 3] = [
+            ("VRD / Voirie", &['0', '1', '3']),
+            ("Architecture / Bâtiment", &['0', '2']),
+            ("Réseaux", &['0', '4']),
+        ];
+        for (name, firsts) in presets {
+            let rules: Vec<&CodingRuleDto> = all
+                .iter()
+                .filter(|r| r.numeric_code.chars().next().map(|c| firsts.contains(&c)).unwrap_or(false))
+                .collect();
+            let json = serde_json::to_string(&rules).map_err(|e| format!("JSON error: {e}"))?;
+            conn.execute(
+                "INSERT INTO coding_profiles (name, rules_json) VALUES (?1, ?2)",
+                params![name, json],
+            )
+            .map_err(|e| format!("Failed to seed coding profile {name}: {e}"))?;
+        }
     }
     Ok(())
 }
 
 pub fn list_coding_rules() -> Result<Vec<CodingRuleDto>, String> {
-    with_conn(|conn| {
-        let mut stmt = conn
-            .prepare(
-                "SELECT code, numeric_code, layer_name, color_hex, symbol_type, default_size, description
-                 FROM coding_rules ORDER BY numeric_code ASC, code ASC",
-            )
-            .map_err(|e| format!("Failed to prepare list_coding_rules: {e}"))?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok(CodingRuleDto {
-                    code: row.get(0)?,
-                    numeric_code: row.get(1)?,
-                    layer_name: row.get(2)?,
-                    color_hex: row.get(3)?,
-                    symbol_type: row.get(4)?,
-                    default_size: row.get(5)?,
-                    description: row.get(6)?,
-                })
-            })
-            .map_err(|e| format!("Failed to query coding_rules: {e}"))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Failed to read coding_rule row: {e}"))
-    })
+    with_conn(|conn| read_default_rules(conn))
 }
 
 pub fn upsert_coding_rule(rule: CodingRuleDto) -> Result<(), String> {
-    with_conn(|conn| {
-        conn.execute(
-            "INSERT OR REPLACE INTO coding_rules (code, numeric_code, layer_name, color_hex, symbol_type, default_size, description)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                rule.code.trim().to_uppercase(),
-                rule.numeric_code.trim(),
-                rule.layer_name.trim(),
-                rule.color_hex.trim(),
-                rule.symbol_type.trim(),
-                rule.default_size,
-                rule.description.trim()
-            ],
-        )
-        .map_err(|e| format!("Failed to upsert coding rule: {e}"))?;
-        Ok(())
-    })
+    with_conn(|conn| insert_rule(conn, &rule))
 }
 
 fn migrate_existing_schema(conn: &mut Connection) -> Result<(), String> {
@@ -299,6 +325,14 @@ fn migrate_existing_schema(conn: &mut Connection) -> Result<(), String> {
         "ALTER TABLE projects ADD COLUMN reference_code TEXT NOT NULL DEFAULT ''",
     )?;
 
+    ensure_column(
+        conn,
+        "projects",
+        &p_cols,
+        "coding_profile_id",
+        "ALTER TABLE projects ADD COLUMN coding_profile_id INTEGER NOT NULL DEFAULT 0",
+    )?;
+
     let s_cols = table_columns(conn, "stations")?;
     ensure_column(
         conn,
@@ -331,6 +365,13 @@ fn migrate_existing_schema(conn: &mut Connection) -> Result<(), String> {
         &cr_cols,
         "numeric_code",
         "ALTER TABLE coding_rules ADD COLUMN numeric_code TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "coding_rules",
+        &cr_cols,
+        "line_type",
+        "ALTER TABLE coding_rules ADD COLUMN line_type TEXT NOT NULL DEFAULT 'CONTINUOUS'",
     )?;
 
     let me_cols = table_columns(conn, "manual_entities")?;
@@ -426,7 +467,7 @@ fn create_project_on(conn: &mut Connection, input: NewProjectInput) -> Result<Pr
     get_project_on(conn, project_id)
 }
 
-fn get_project_on(conn: &Connection, project_id: i64) -> Result<ProjectDto, String> {
+pub(crate) fn get_project_on(conn: &Connection, project_id: i64) -> Result<ProjectDto, String> {
     conn.query_row(
         "SELECT p.id, p.name, p.project_type, p.client_name, p.address, p.notes, p.reference_code,
                 p.created_at, p.updated_at,
@@ -887,7 +928,7 @@ pub fn create_station(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn create_station_on(
+pub(crate) fn create_station_on(
     conn: &mut Connection,
     project_id: i64,
     survey_id: i64,
@@ -991,7 +1032,7 @@ pub fn add_observation(input: NewObservationInput) -> Result<MeasuredPointDto, S
     with_conn(|conn| add_observation_on(conn, input))
 }
 
-fn add_observation_on(
+pub(crate) fn add_observation_on(
     conn: &mut Connection,
     input: NewObservationInput,
 ) -> Result<MeasuredPointDto, String> {
@@ -1384,6 +1425,319 @@ pub fn delete_manual_entity(entity_id: i64) -> Result<(), String> {
             .map_err(|e| format!("Failed to delete manual_entity {entity_id}: {e}"))?;
         Ok(())
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn manual_point_on(
+    conn: &mut Connection,
+    project_id: i64,
+    survey_id: i64,
+    station_id: i64,
+    point_number: &str,
+    x: f64,
+    y: f64,
+    z: f64,
+    code: &str,
+    label: &str,
+) -> Result<MeasuredPointDto, String> {
+    let station = get_station_coords(conn, station_id)?;
+    let dx = x - station.x;
+    let dy = y - station.y;
+    let dh = (dx * dx + dy * dy).sqrt();
+    let target_height = 1.50;
+    let dz = z - station.z - station.instrument_height + target_height;
+    let slope_dist = (dh * dh + dz * dz).sqrt().max(1e-4);
+    let bearing = dx.atan2(dy);
+    let mut hz_rad = bearing - station.g0_orientation;
+    while hz_rad < 0.0 {
+        hz_rad += std::f64::consts::TAU;
+    }
+    let v_rad = std::f64::consts::FRAC_PI_2 - dz.atan2(dh);
+
+    add_observation_on(
+        conn,
+        NewObservationInput {
+            project_id,
+            survey_id,
+            station_id,
+            point_number: point_number.trim().to_string(),
+            hz_rad,
+            v_rad,
+            slope_dist,
+            target_height,
+            code: code.trim().to_string(),
+            label: label.trim().to_string(),
+            mode: "plan".to_string(),
+        },
+    )
+}
+
+pub fn import_points(
+    project_id: i64,
+    survey_id: i64,
+    station_id: i64,
+    points: &[ImportedPointDto],
+    mark_reference: bool,
+) -> Result<u32, String> {
+    with_conn(|conn| {
+        let mut count = 0_u32;
+        for p in points {
+            let pt = manual_point_on(
+                conn,
+                project_id,
+                survey_id,
+                station_id,
+                &p.point_number,
+                p.x,
+                p.y,
+                p.z,
+                &p.code,
+                "",
+            )?;
+            if mark_reference {
+                conn.execute(
+                    "UPDATE observations SET is_reference_point = 1 WHERE id = ?1",
+                    params![pt.observation_id],
+                )
+                .map_err(|e| format!("Failed to flag reference point: {e}"))?;
+            }
+            count += 1;
+        }
+        Ok(count)
+    })
+}
+
+pub fn mark_reference_point(observation_id: i64, flag: bool) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE observations SET is_reference_point = ?1 WHERE id = ?2",
+            params![if flag { 1 } else { 0 }, observation_id],
+        )
+        .map_err(|e| format!("Failed to update reference flag: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn add_underlay(survey_id: i64, name: &str, entities: &[DxfEntityDto]) -> Result<UnderlayDto, String> {
+    with_conn(|conn| {
+        let json = serde_json::to_string(entities).map_err(|e| format!("JSON error: {e}"))?;
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO underlays (survey_id, name, entities_json, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![survey_id, name, json, now],
+        )
+        .map_err(|e| format!("Failed to insert underlay: {e}"))?;
+        Ok(UnderlayDto {
+            id: conn.last_insert_rowid(),
+            survey_id,
+            name: name.to_string(),
+            entities: entities.to_vec(),
+        })
+    })
+}
+
+pub fn list_underlays(survey_id: i64) -> Result<Vec<UnderlayDto>, String> {
+    with_conn(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT id, survey_id, name, entities_json FROM underlays WHERE survey_id = ?1 ORDER BY id")
+            .map_err(|e| format!("Failed to prepare list_underlays: {e}"))?;
+        let rows = stmt
+            .query_map(params![survey_id], |row| {
+                let json: String = row.get(3)?;
+                Ok(UnderlayDto {
+                    id: row.get(0)?,
+                    survey_id: row.get(1)?,
+                    name: row.get(2)?,
+                    entities: serde_json::from_str(&json).unwrap_or_default(),
+                })
+            })
+            .map_err(|e| format!("Failed to query underlays: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to read underlay row: {e}"))
+    })
+}
+
+pub fn delete_underlay(underlay_id: i64) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute("DELETE FROM underlays WHERE id = ?1", params![underlay_id])
+            .map_err(|e| format!("Failed to delete underlay: {e}"))?;
+        Ok(())
+    })
+}
+
+fn read_default_rules(conn: &Connection) -> Result<Vec<CodingRuleDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT code, numeric_code, layer_name, color_hex, symbol_type, default_size, description, line_type
+             FROM coding_rules ORDER BY numeric_code ASC, code ASC",
+        )
+        .map_err(|e| format!("Failed to prepare rules: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(CodingRuleDto {
+                code: row.get(0)?,
+                numeric_code: row.get(1)?,
+                layer_name: row.get(2)?,
+                color_hex: row.get(3)?,
+                symbol_type: row.get(4)?,
+                default_size: row.get(5)?,
+                description: row.get(6)?,
+                line_type: row.get(7)?,
+            })
+        })
+        .map_err(|e| format!("Failed to query rules: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read rule row: {e}"))
+}
+
+pub(crate) fn profile_rules_on(conn: &Connection, profile_id: i64) -> Result<Vec<CodingRuleDto>, String> {
+    if profile_id <= 0 {
+        return read_default_rules(conn);
+    }
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT rules_json FROM coding_profiles WHERE id = ?1",
+            params![profile_id],
+            |row| row.get(0),
+        )
+        .ok();
+    match json {
+        Some(j) => serde_json::from_str(&j).map_err(|e| format!("Invalid profile JSON: {e}")),
+        None => read_default_rules(conn),
+    }
+}
+
+pub fn list_coding_profiles() -> Result<Vec<CodingProfileDto>, String> {
+    with_conn(|conn| {
+        let mut out = vec![CodingProfileDto {
+            id: 0,
+            name: "Complet (défaut)".to_string(),
+            rules: read_default_rules(conn)?,
+        }];
+        let mut stmt = conn
+            .prepare("SELECT id, name FROM coding_profiles ORDER BY id")
+            .map_err(|e| format!("Failed to prepare profiles: {e}"))?;
+        let heads: Vec<(i64, String)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|e| format!("Failed to query profiles: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to read profile row: {e}"))?;
+        drop(stmt);
+        for (id, name) in heads {
+            out.push(CodingProfileDto {
+                id,
+                name,
+                rules: profile_rules_on(conn, id)?,
+            });
+        }
+        Ok(out)
+    })
+}
+
+pub fn upsert_coding_profile(profile: CodingProfileDto) -> Result<CodingProfileDto, String> {
+    with_conn(|conn| {
+        if profile.id == 0 {
+            conn.execute("DELETE FROM coding_rules", [])
+                .map_err(|e| format!("Failed to reset default rules: {e}"))?;
+            for r in &profile.rules {
+                insert_rule(conn, r)?;
+            }
+            return Ok(CodingProfileDto {
+                id: 0,
+                name: "Complet (défaut)".to_string(),
+                rules: read_default_rules(conn)?,
+            });
+        }
+        let json = serde_json::to_string(&profile.rules).map_err(|e| format!("JSON error: {e}"))?;
+        let name = profile.name.trim();
+        let id = if profile.id < 0 {
+            conn.execute(
+                "INSERT INTO coding_profiles (name, rules_json) VALUES (?1, ?2)",
+                params![name, json],
+            )
+            .map_err(|e| format!("Failed to insert profile: {e}"))?;
+            conn.last_insert_rowid()
+        } else {
+            conn.execute(
+                "UPDATE coding_profiles SET name = ?1, rules_json = ?2 WHERE id = ?3",
+                params![name, json, profile.id],
+            )
+            .map_err(|e| format!("Failed to update profile: {e}"))?;
+            profile.id
+        };
+        Ok(CodingProfileDto {
+            id,
+            name: name.to_string(),
+            rules: profile.rules,
+        })
+    })
+}
+
+pub fn delete_coding_profile(profile_id: i64) -> Result<(), String> {
+    with_conn(|conn| {
+        if profile_id <= 0 {
+            return Err("Le profil par défaut ne peut pas être supprimé.".to_string());
+        }
+        conn.execute(
+            "UPDATE projects SET coding_profile_id = 0 WHERE coding_profile_id = ?1",
+            params![profile_id],
+        )
+        .map_err(|e| format!("Failed to detach projects: {e}"))?;
+        conn.execute("DELETE FROM coding_profiles WHERE id = ?1", params![profile_id])
+            .map_err(|e| format!("Failed to delete profile: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn set_project_coding_profile(project_id: i64, profile_id: i64) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE projects SET coding_profile_id = ?1 WHERE id = ?2",
+            params![profile_id.max(0), project_id],
+        )
+        .map_err(|e| format!("Failed to set project profile: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn get_project_coding_profile(project_id: i64) -> Result<i64, String> {
+    with_conn(|conn| {
+        Ok(conn
+            .query_row(
+                "SELECT coding_profile_id FROM projects WHERE id = ?1",
+                params![project_id],
+                |row| row.get(0),
+            )
+            .unwrap_or(0))
+    })
+}
+
+pub fn rules_for_survey(survey_id: i64) -> Result<Vec<CodingRuleDto>, String> {
+    with_conn(|conn| {
+        let profile_id: i64 = conn
+            .query_row(
+                "SELECT p.coding_profile_id FROM projects p JOIN surveys s ON s.project_id = p.id WHERE s.id = ?1",
+                params![survey_id],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        profile_rules_on(conn, profile_id)
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn create_project_on_for_test(conn: &mut Connection, name: &str) -> Result<ProjectDto, String> {
+    create_project_on(
+        conn,
+        NewProjectInput {
+            name: name.to_string(),
+            project_type: "COMPLET".to_string(),
+            client_name: String::new(),
+            address: String::new(),
+            notes: String::new(),
+            reference_code: String::new(),
+        },
+    )
 }
 
 #[cfg(test)]

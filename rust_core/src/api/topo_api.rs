@@ -1,21 +1,29 @@
 pub use crate::coding::{
-    CadArcDto, CadLayerDto, CadPoint2D, CadPolylineDto, CadSceneDto, CadSymbolDto, CodingRuleDto,
+    CadArcDto, CadLayerDto, CadPoint2D, CadPoint3D, CadPolylineDto, CadSceneDto, CadSymbolDto,
+    CodingRuleDto,
 };
+pub use crate::db::archive::ExportedArchiveManifest;
 pub use crate::db::models::{
-    ManualEntityDto, MeasuredPointDto, NewObservationInput, NewProjectInput, ProjectDto,
-    ProjectNoteDto, ProjectPhotoDto, StationDto, SurveyDto,
+    CodingProfileDto, ManualEntityDto, MeasuredPointDto, NewObservationInput, NewProjectInput,
+    ProjectDto, ProjectNoteDto, ProjectPhotoDto, StationDto, SurveyDto, UnderlayDto,
 };
+pub use crate::importers::dxf_importer::{DxfEntityDto, DxfVertex};
+pub use crate::importers::points_importer::{ImportedPointDto, PointColumnMap};
 pub use crate::math::{
     AutoMatchCandidate, AutoMatchPair, AutoMatchResult, AutoMatchSighting, FacadePlaneDto,
     FacadeProjectedPointDto, HelmertReferenceInput, HelmertResidual, HelmertResult,
+    ProjectionResultDto, StakeoutResultDto,
 };
 use crate::coding::parse_survey_coding;
-use crate::db::sqlite;
+use crate::db::{archive, sqlite};
 use crate::exporters::dxf_exporter::generate_dxf_string;
 use crate::exporters::text_exporters::{generate_csv_string, generate_landxml_string};
+use crate::importers::dxf_importer::parse_dxf;
+use crate::importers::points_importer::{parse_points_text, split_rows};
 use crate::math::{
-    auto_match_references, compute_helmert_resection as helmert_solve, fit_facade_plane,
-    project_point_to_facade,
+    auto_match_references, compute_helmert_resection as helmert_solve,
+    compute_stakeout as stakeout_solve, divide_segment, fit_facade_plane, line_intersection,
+    offset_polyline, project_point_on_segment, project_point_to_facade, PolarObservation,
 };
 
 pub fn init_database(db_path: String) -> Result<(), String> {
@@ -182,7 +190,7 @@ pub fn upsert_coding_rule(rule: CodingRuleDto) -> Result<(), String> {
 
 pub fn build_survey_cad_scene(survey_id: i64) -> Result<CadSceneDto, String> {
     let points = sqlite::list_survey_points(survey_id)?;
-    let rules = sqlite::list_coding_rules()?;
+    let rules = sqlite::rules_for_survey(survey_id)?;
     Ok(parse_survey_coding(&points, &rules))
 }
 
@@ -334,7 +342,7 @@ pub fn export_survey_dxf(
     let stations = sqlite::list_survey_stations(survey_id)?;
     let points = sqlite::list_survey_points(survey_id)?;
     let manual = sqlite::list_manual_entities(survey_id)?;
-    let rules = sqlite::list_coding_rules()?;
+    let rules = sqlite::rules_for_survey(survey_id)?;
     let scene = parse_survey_coding(&points, &rules);
     let content = generate_dxf_string(
         &stations,
@@ -370,10 +378,156 @@ pub fn export_survey_landxml(
     output_path: String,
 ) -> Result<String, String> {
     let points = sqlite::list_survey_points(survey_id)?;
-    let rules = sqlite::list_coding_rules()?;
+    let rules = sqlite::rules_for_survey(survey_id)?;
     let scene = parse_survey_coding(&points, &rules);
     let content = generate_landxml_string(&project_name, &points, &scene);
     std::fs::write(&output_path, &content)
         .map_err(|e| format!("Failed to write LandXML file '{output_path}': {e}"))?;
     Ok(output_path)
+}
+
+// --- Phase 5: Importers ---
+
+pub fn parse_points_preview(text: String, separator: String) -> Vec<Vec<String>> {
+    split_rows(&text, &separator)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn import_points_from_text(
+    project_id: i64,
+    survey_id: i64,
+    station_id: i64,
+    text: String,
+    separator: String,
+    has_header: bool,
+    column_map: PointColumnMap,
+    mark_reference: bool,
+) -> Result<u32, String> {
+    let pts = parse_points_text(&text, &separator, has_header, &column_map)?;
+    sqlite::import_points(project_id, survey_id, station_id, &pts, mark_reference)
+}
+
+pub fn import_dxf_underlay(
+    survey_id: i64,
+    name: String,
+    file_path: String,
+) -> Result<UnderlayDto, String> {
+    let content = std::fs::read_to_string(&file_path)
+        .map_err(|e| format!("Failed to read DXF '{file_path}': {e}"))?;
+    let entities = parse_dxf(&content);
+    sqlite::add_underlay(survey_id, &name, &entities)
+}
+
+pub fn list_underlays(survey_id: i64) -> Result<Vec<UnderlayDto>, String> {
+    sqlite::list_underlays(survey_id)
+}
+
+pub fn delete_underlay(underlay_id: i64) -> Result<(), String> {
+    sqlite::delete_underlay(underlay_id)
+}
+
+pub fn mark_reference_point(observation_id: i64, is_reference: bool) -> Result<(), String> {
+    sqlite::mark_reference_point(observation_id, is_reference)
+}
+
+// --- Phase 5: Stakeout & COGO ---
+
+#[allow(clippy::too_many_arguments)]
+pub fn compute_stakeout(
+    station_id: i64,
+    target_x: f64,
+    target_y: f64,
+    target_z: f64,
+    hz_rad: f64,
+    v_rad: f64,
+    slope_dist: f64,
+    target_height: f64,
+    tolerance_m: f64,
+) -> Result<StakeoutResultDto, String> {
+    let station = sqlite::with_conn(|conn| sqlite::get_station_coords(conn, station_id))?;
+    let obs = PolarObservation {
+        hz_rad,
+        v_rad,
+        slope_dist,
+        target_height,
+    };
+    Ok(stakeout_solve(&station, target_x, target_y, target_z, &obs, tolerance_m))
+}
+
+pub fn cogo_line_intersection(
+    p1: CadPoint3D,
+    p2: CadPoint3D,
+    p3: CadPoint3D,
+    p4: CadPoint3D,
+) -> Result<CadPoint3D, String> {
+    line_intersection(&p1, &p2, &p3, &p4)
+        .ok_or_else(|| "Les deux droites sont parallèles.".to_string())
+}
+
+pub fn cogo_project_point(
+    p: CadPoint3D,
+    a: CadPoint3D,
+    b: CadPoint3D,
+) -> Result<ProjectionResultDto, String> {
+    project_point_on_segment(&p, &a, &b)
+        .ok_or_else(|| "Segment de longueur nulle.".to_string())
+}
+
+pub fn cogo_offset_polyline(
+    points: Vec<CadPoint3D>,
+    distance: f64,
+    left: bool,
+    closed: bool,
+) -> Vec<CadPoint3D> {
+    offset_polyline(&points, distance, left, closed)
+}
+
+pub fn cogo_divide_segment(a: CadPoint3D, b: CadPoint3D, parts: u32) -> Vec<CadPoint3D> {
+    divide_segment(&a, &b, parts as usize)
+}
+
+// --- Phase 5: Coding Profiles & JSON ---
+
+pub fn list_coding_profiles() -> Result<Vec<CodingProfileDto>, String> {
+    sqlite::list_coding_profiles()
+}
+
+pub fn upsert_coding_profile(profile: CodingProfileDto) -> Result<CodingProfileDto, String> {
+    sqlite::upsert_coding_profile(profile)
+}
+
+pub fn delete_coding_profile(profile_id: i64) -> Result<(), String> {
+    sqlite::delete_coding_profile(profile_id)
+}
+
+pub fn set_project_coding_profile(project_id: i64, profile_id: i64) -> Result<(), String> {
+    sqlite::set_project_coding_profile(project_id, profile_id)
+}
+
+pub fn get_project_coding_profile(project_id: i64) -> Result<i64, String> {
+    sqlite::get_project_coding_profile(project_id)
+}
+
+pub fn export_coding_rules_json() -> Result<String, String> {
+    archive::export_coding_rules_json()
+}
+
+pub fn import_coding_rules_json(json: String) -> Result<u32, String> {
+    archive::import_coding_rules_json(&json)
+}
+
+// --- Phase 5: Portable Project Archive ---
+
+pub fn export_project_bundle(
+    project_id: i64,
+    out_sqlite_path: String,
+) -> Result<ExportedArchiveManifest, String> {
+    archive::export_project_bundle(project_id, &out_sqlite_path)
+}
+
+pub fn import_project_bundle(
+    src_sqlite_path: String,
+    photos_dest_dir: String,
+) -> Result<ProjectDto, String> {
+    archive::import_project_bundle(&src_sqlite_path, &photos_dest_dir)
 }
