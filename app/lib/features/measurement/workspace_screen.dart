@@ -5,6 +5,7 @@ import '../../core/constants.dart';
 import '../canvas_2d/topo_canvas_view.dart';
 import '../coding/coding_manager_screen.dart';
 import '../cogo/cogo_dialog.dart';
+import '../diagnostics/help_screen.dart';
 import '../diagnostics/logs_screen.dart';
 import '../exports/export_dialog.dart';
 import '../hardware/disto_hardware_service.dart';
@@ -323,6 +324,13 @@ class WorkspaceScreen extends StatelessWidget {
                   MaterialPageRoute(builder: (_) => const LogsScreen()),
                 ),
                 icon: const Icon(Icons.terminal),
+              ),
+              IconButton(
+                tooltip: 'Aide & Documentation',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const HelpScreen()),
+                ),
+                icon: const Icon(Icons.help_outline),
               ),
               IconButton(
                 tooltip: 'Exporter (DXF, DWG, CSV, LandXML, PDF)',
