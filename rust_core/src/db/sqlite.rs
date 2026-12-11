@@ -235,6 +235,20 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
             residuals_json TEXT NOT NULL DEFAULT '[]',
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS facades (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            survey_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            origin_x REAL NOT NULL,
+            origin_y REAL NOT NULL,
+            origin_z REAL NOT NULL DEFAULT 0.0,
+            axis_u_x REAL NOT NULL,
+            axis_u_y REAL NOT NULL,
+            thickness_tolerance REAL NOT NULL DEFAULT 1.5,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
+        );
         ",
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
@@ -2421,5 +2435,286 @@ mod station_report_tests {
         assert!(csv.contains("LIBRE_HELMERT"));
         assert!(csv.contains("RESIDU"));
         assert!(csv.contains("REP1"));
+    }
+}
+
+// --- Multi-Facade Management ---
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct FacadeRecordDto {
+    pub id: i64,
+    pub survey_id: i64,
+    pub name: String,
+    pub origin_x: f64,
+    pub origin_y: f64,
+    pub origin_z: f64,
+    pub axis_u_x: f64,
+    pub axis_u_y: f64,
+    pub normal_x: f64,
+    pub normal_y: f64,
+    pub thickness_tolerance: f64,
+    pub created_at: String,
+}
+
+impl FacadeRecordDto {
+    pub fn to_plane(&self) -> crate::math::FacadePlaneDto {
+        crate::math::FacadePlaneDto {
+            origin_x: self.origin_x,
+            origin_y: self.origin_y,
+            dir_x: self.axis_u_x,
+            dir_y: self.axis_u_y,
+            normal_x: self.normal_x,
+            normal_y: self.normal_y,
+        }
+    }
+}
+
+pub(crate) fn list_survey_facades_on(
+    conn: &Connection,
+    survey_id: i64,
+) -> Result<Vec<FacadeRecordDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, survey_id, name, origin_x, origin_y, origin_z, axis_u_x, axis_u_y, thickness_tolerance, created_at
+             FROM facades WHERE survey_id = ?1 ORDER BY id ASC",
+        )
+        .map_err(|e| format!("Failed to prepare list_survey_facades: {e}"))?;
+    let rows = stmt
+        .query_map(params![survey_id], |row| {
+            let ux: f64 = row.get(6)?;
+            let uy: f64 = row.get(7)?;
+            Ok(FacadeRecordDto {
+                id: row.get(0)?,
+                survey_id: row.get(1)?,
+                name: row.get(2)?,
+                origin_x: row.get(3)?,
+                origin_y: row.get(4)?,
+                origin_z: row.get(5)?,
+                axis_u_x: ux,
+                axis_u_y: uy,
+                normal_x: -uy,
+                normal_y: ux,
+                thickness_tolerance: row.get(8)?,
+                created_at: row.get(9)?,
+            })
+        })
+        .map_err(|e| format!("Failed to query facades: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to collect facades: {e}"))
+}
+
+pub fn list_survey_facades(survey_id: i64) -> Result<Vec<FacadeRecordDto>, String> {
+    with_conn(|conn| list_survey_facades_on(conn, survey_id))
+}
+
+pub(crate) fn create_facade_from_points_on(
+    conn: &mut Connection,
+    survey_id: i64,
+    name: &str,
+    point_ids: &[i64],
+    thickness_tolerance: f64,
+) -> Result<FacadeRecordDto, String> {
+    let all_pts = list_survey_points_on(conn, survey_id)?;
+    let selected: Vec<&MeasuredPointDto> = point_ids
+        .iter()
+        .filter_map(|id| all_pts.iter().find(|p| p.observation_id == *id))
+        .collect();
+    let xy: Vec<(f64, f64)> = selected.iter().map(|p| (p.x, p.y)).collect();
+    let plane = crate::math::fit_facade_plane(&xy)?;
+    let origin_z = selected.first().map(|p| p.z).unwrap_or(0.0);
+    let now = Utc::now().to_rfc3339();
+
+    conn.execute(
+        "INSERT INTO facades (survey_id, name, origin_x, origin_y, origin_z, axis_u_x, axis_u_y, thickness_tolerance, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            survey_id,
+            name.trim(),
+            plane.origin_x,
+            plane.origin_y,
+            origin_z,
+            plane.dir_x,
+            plane.dir_y,
+            thickness_tolerance.max(0.0),
+            now
+        ],
+    )
+    .map_err(|e| format!("Failed to insert facade: {e}"))?;
+
+    let id = conn.last_insert_rowid();
+    Ok(FacadeRecordDto {
+        id,
+        survey_id,
+        name: name.trim().to_string(),
+        origin_x: plane.origin_x,
+        origin_y: plane.origin_y,
+        origin_z,
+        axis_u_x: plane.dir_x,
+        axis_u_y: plane.dir_y,
+        normal_x: plane.normal_x,
+        normal_y: plane.normal_y,
+        thickness_tolerance: thickness_tolerance.max(0.0),
+        created_at: now,
+    })
+}
+
+pub fn create_facade_from_points(
+    survey_id: i64,
+    name: String,
+    point_ids: Vec<i64>,
+    thickness_tolerance: f64,
+) -> Result<FacadeRecordDto, String> {
+    with_conn(|conn| {
+        create_facade_from_points_on(conn, survey_id, &name, &point_ids, thickness_tolerance)
+    })
+}
+
+pub fn rename_facade(facade_id: i64, name: String) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE facades SET name = ?1 WHERE id = ?2",
+            params![name.trim(), facade_id],
+        )
+        .map_err(|e| format!("Failed to rename facade: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn update_facade_tolerance(facade_id: i64, thickness_tolerance: f64) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE facades SET thickness_tolerance = ?1 WHERE id = ?2",
+            params![thickness_tolerance.max(0.0), facade_id],
+        )
+        .map_err(|e| format!("Failed to update facade tolerance: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn delete_facade(facade_id: i64) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute("DELETE FROM facades WHERE id = ?1", params![facade_id])
+            .map_err(|e| format!("Failed to delete facade: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn project_survey_to_facade_by_id_on(
+    conn: &Connection,
+    survey_id: i64,
+    facade_id: i64,
+    apply_depth_filter: bool,
+) -> Result<Vec<crate::math::FacadeProjectedPointDto>, String> {
+    let facades = list_survey_facades_on(conn, survey_id)?;
+    let fac = facades
+        .into_iter()
+        .find(|f| f.id == facade_id)
+        .ok_or_else(|| format!("Façade #{facade_id} introuvable."))?;
+    let plane = fac.to_plane();
+    let pts = list_survey_points_on(conn, survey_id)?;
+    let mut out = Vec::new();
+    for p in pts {
+        let (u, v, w) = crate::math::project_point_to_facade(&plane, p.x, p.y, p.z);
+        if apply_depth_filter && fac.thickness_tolerance > 0.0 && w.abs() > fac.thickness_tolerance
+        {
+            continue;
+        }
+        out.push(crate::math::FacadeProjectedPointDto {
+            observation_id: p.observation_id,
+            point_number: p.point_number,
+            code: p.code,
+            u,
+            v,
+            w,
+        });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod multi_facade_tests {
+    use super::*;
+    use std::f64::consts::FRAC_PI_2;
+
+    #[test]
+    fn test_multi_facade_and_depth_filter() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        setup_schema(&mut conn).unwrap();
+        let proj = create_project_on(
+            &mut conn,
+            NewProjectInput {
+                name: "Multi Facade".to_string(),
+                project_type: "FACADE".to_string(),
+                client_name: "".to_string(),
+                address: "".to_string(),
+                notes: "".to_string(),
+                reference_code: "".to_string(),
+            },
+        )
+        .unwrap();
+        let survey = list_surveys_on(&conn, proj.id).unwrap().remove(0);
+        let st1 = list_survey_stations_on(&conn, survey.id).unwrap().remove(0);
+
+        // North facade at Y=1010 (P1: X=1000, P2: X=1006), South facade at Y=1002 (P3: X=1000, P4: X=1006)
+        let pts_data = [
+            ("N1", 0.0, 10.0),
+            ("N2", 0.5404195, 11.66190379),
+            ("S1", 0.0, 2.0),
+            ("S2", 1.24904577, 6.32455532),
+        ];
+        let mut ids = Vec::new();
+        for (name, hz, dist) in pts_data {
+            let p = add_observation_on(
+                &mut conn,
+                NewObservationInput {
+                    project_id: proj.id,
+                    survey_id: survey.id,
+                    station_id: st1.id,
+                    point_number: name.to_string(),
+                    hz_rad: hz,
+                    v_rad: FRAC_PI_2,
+                    slope_dist: dist,
+                    target_height: 1.5,
+                    code: "2202".to_string(),
+                    label: "".to_string(),
+                    mode: "facade".to_string(),
+                },
+            )
+            .unwrap();
+            ids.push(p.observation_id);
+        }
+
+        let fnord = create_facade_from_points_on(
+            &mut conn,
+            survey.id,
+            "Façade Nord",
+            &[ids[0], ids[1]],
+            1.5,
+        )
+        .unwrap();
+        let fsud = create_facade_from_points_on(
+            &mut conn,
+            survey.id,
+            "Façade Sud",
+            &[ids[2], ids[3]],
+            1.5,
+        )
+        .unwrap();
+
+        let list = list_survey_facades_on(&conn, survey.id).unwrap();
+        assert_eq!(list.len(), 2);
+
+        // With 1.5m depth filter, Façade Nord only contains N1 & N2 (not S1/S2 which are 8m away)
+        let proj_nord = project_survey_to_facade_by_id_on(&conn, survey.id, fnord.id, true).unwrap();
+        assert_eq!(proj_nord.len(), 2);
+        assert!(proj_nord.iter().all(|p| p.point_number.starts_with('N')));
+
+        // Without depth filter, all 4 points are projected
+        let proj_nord_all = project_survey_to_facade_by_id_on(&conn, survey.id, fnord.id, false).unwrap();
+        assert_eq!(proj_nord_all.len(), 4);
+
+        let proj_sud = project_survey_to_facade_by_id_on(&conn, survey.id, fsud.id, true).unwrap();
+        assert_eq!(proj_sud.len(), 2);
+        assert!(proj_sud.iter().all(|p| p.point_number.starts_with('S')));
     }
 }

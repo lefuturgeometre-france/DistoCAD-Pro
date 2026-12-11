@@ -13,6 +13,7 @@ import '../../src/rust/api/topo_api.dart' as rust_api;
 import '../../src/rust/coding/geometry.dart';
 import '../../src/rust/coding/parser.dart';
 import '../../src/rust/db/models.dart';
+import '../../src/rust/db/sqlite.dart';
 import '../../src/rust/importers/dxf_importer.dart';
 import '../../src/rust/importers/points_importer.dart';
 import '../../src/rust/math/auto_match.dart';
@@ -105,9 +106,13 @@ class TopoProjectController extends ChangeNotifier {
   final List<int> _manualConnectIds = [];
   String _manualColor = '#FFB300';
 
+  ({double area, double perimeter, double cx, double cy})? _areaBadge;
   FacadePlaneDto? _facadePlane;
   List<FacadeProjectedPointDto> _facadePoints = [];
-  ({double area, double perimeter, double cx, double cy})? _areaBadge;
+  List<FacadeRecordDto> _facades = [];
+  FacadeRecordDto? _activeFacade;
+  bool _facadeDepthFilter = true;
+  bool _pinMiniBanner = false;
 
   final List<_UndoAction> _undoStack = [];
   final List<_UndoAction> _redoStack = [];
@@ -152,8 +157,105 @@ class TopoProjectController extends ChangeNotifier {
   String get manualColor => _manualColor;
   FacadePlaneDto? get facadePlane => _facadePlane;
   List<FacadeProjectedPointDto> get facadePoints => _facadePoints;
+  List<FacadeRecordDto> get facades => List.unmodifiable(_facades);
+  FacadeRecordDto? get activeFacade => _activeFacade;
+  bool get facadeDepthFilter => _facadeDepthFilter;
+  bool get pinMiniBanner => _pinMiniBanner;
   ({double area, double perimeter, double cx, double cy})? get areaBadge =>
       _areaBadge;
+
+  void setPinMiniBanner(bool v) {
+    _pinMiniBanner = v;
+    notifyListeners();
+  }
+
+  Future<void> refreshFacades() async {
+    final s = _activeSurvey;
+    if (s == null) return;
+    _facades = await rust_api.listSurveyFacades(surveyId: s.id);
+    if (_activeFacade != null) {
+      _activeFacade =
+          _facades.where((f) => f.id == _activeFacade!.id).firstOrNull;
+    }
+    if (_activeFacade == null && _facades.isNotEmpty) {
+      await selectFacade(_facades.first);
+    } else if (_activeFacade != null) {
+      await selectFacade(_activeFacade);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  Future<void> selectFacade(FacadeRecordDto? fac) async {
+    _activeFacade = fac;
+    final s = _activeSurvey;
+    if (fac == null || s == null) {
+      _facadePlane = null;
+      _facadePoints = [];
+      notifyListeners();
+      return;
+    }
+    _facadePlane = FacadePlaneDto(
+      originX: fac.originX,
+      originY: fac.originY,
+      dirX: fac.axisUX,
+      dirY: fac.axisUY,
+      normalX: fac.normalX,
+      normalY: fac.normalY,
+    );
+    _facadePoints = await rust_api.projectSurveyToFacadeById(
+      surveyId: s.id,
+      facadeId: fac.id,
+      applyDepthFilter: _facadeDepthFilter,
+    );
+    notifyListeners();
+  }
+
+  Future<void> setFacadeDepthFilter(bool v) async {
+    _facadeDepthFilter = v;
+    await selectFacade(_activeFacade);
+  }
+
+  Future<FacadeRecordDto> createFacade({
+    required String name,
+    required List<int> pointIds,
+    double toleranceM = 1.5,
+  }) async {
+    final s = _activeSurvey;
+    if (s == null) throw StateError('Aucun relevé actif.');
+    final created = await rust_api.createSurveyFacade(
+      surveyId: s.id,
+      name: name,
+      pointIds: frb.Int64List.fromList(pointIds),
+      thicknessTolerance: toleranceM,
+    );
+    _facades = await rust_api.listSurveyFacades(surveyId: s.id);
+    await selectFacade(created);
+    return created;
+  }
+
+  Future<void> renameFacade(int facadeId, String name) async {
+    await rust_api.renameSurveyFacade(facadeId: facadeId, name: name);
+    await refreshFacades();
+  }
+
+  Future<void> updateFacadeTolerance(int facadeId, double toleranceM) async {
+    await rust_api.updateSurveyFacadeTolerance(
+      facadeId: facadeId,
+      thicknessTolerance: toleranceM,
+    );
+    await refreshFacades();
+  }
+
+  Future<void> deleteFacade(int facadeId) async {
+    await rust_api.deleteSurveyFacade(facadeId: facadeId);
+    if (_activeFacade?.id.toInt() == facadeId) {
+      _activeFacade = null;
+      _facadePlane = null;
+      _facadePoints = [];
+    }
+    await refreshFacades();
+  }
   String get nextPointNumber => _nextPointNumber;
   String get mode => _mode;
 
@@ -497,8 +599,29 @@ class TopoProjectController extends ChangeNotifier {
     _underlays = await rust_api.listUnderlays(surveyId: survey.id);
     _cadScene = await rust_api.buildSurveyCadScene(surveyId: survey.id);
     _nextPointNumber = await rust_api.getNextPointNumber(surveyId: survey.id);
-
-    if (_facadePlane != null) {
+    _facades = await rust_api.listSurveyFacades(surveyId: survey.id);
+    if (_activeFacade != null) {
+      _activeFacade =
+          _facades.where((f) => f.id == _activeFacade!.id).firstOrNull;
+    }
+    if (_activeFacade == null && _facades.isNotEmpty) {
+      _activeFacade = _facades.first;
+    }
+    if (_activeFacade != null) {
+      _facadePlane = FacadePlaneDto(
+        originX: _activeFacade!.originX,
+        originY: _activeFacade!.originY,
+        dirX: _activeFacade!.axisUX,
+        dirY: _activeFacade!.axisUY,
+        normalX: _activeFacade!.normalX,
+        normalY: _activeFacade!.normalY,
+      );
+      _facadePoints = await rust_api.projectSurveyToFacadeById(
+        surveyId: survey.id,
+        facadeId: _activeFacade!.id,
+        applyDepthFilter: _facadeDepthFilter,
+      );
+    } else if (_facadePlane != null) {
       _facadePoints = await rust_api.projectSurveyToFacade(
         surveyId: survey.id,
         plane: _facadePlane!,

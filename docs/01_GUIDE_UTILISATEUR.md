@@ -85,11 +85,22 @@ Sur le Canvas 2D, la barre supérieure gauche permet de compléter le plan sans 
 
 ---
 
-## 5. Modes Plan 2D, Façade & Vue 3D
+## 5. Organisation par 9 Menus & Gestion Multi-Façades
 
-En haut du Canvas, sélectionnez la vue souhaitée :
+L'espace de travail s'organise autour d'une barre de navigation latérale (`NavigationRail` sur PC/tablette, `Drawer` sur mobile) à **9 menus dédiés** afin de garder l'écran **Levé & Codes** 100 % dégagé :
+1. **Levé & Codes** : croquis interactif, bouton **MESURER** et menu tachéomètre hiérarchique.
+2. **Connexion** : scan Bluetooth, appairage DISTO X4, bascule Réel/Simulateur, niveau P2P, Transfer PC.
+3. **Temps Réel** : LCD virtuel ($D_i, D_h, Hz, V, X, Y, Z$), pilotage Laser/Tracking, épinglage mini-bandeau.
+4. **Stations** : liste des stations, création, retour sur station, recalage Helmert, gestion des repères.
+5. **Points** : tableau complet filtrable/recherchable, édition et centrage sur le croquis.
+6. **Façades** : gestion **Multi-Façades** (`Façade Nord`, `Façade Sud`, etc.) avec création à 2 ou $N$ points, renommage, suppression et réglage de la **tolérance de profondeur $\pm W$** (ex: $\pm 1.5\text{ m}$).
+7. **Contrôle** : Rapport des écarts de stations, mesure 2 pts, surface, COGO, calques et fonds DXF/CSV.
+8. **Implantation** : sélection de cible et guidage visuel temps réel ($\Delta Hz, \Delta D_h, \Delta Z$).
+9. **Export** : DXF (Plan / Façade spécifique / **toutes les façades en lot** / 3D), DWG 1-clic, CSV, LandXML, PDF et `.distocad`.
+
+En haut du Canvas :
 - **Plan 2D (Dessus)** : vue en plan classique $(X, Y)$ avec grille métrique, zoom molette/pincement et pan.
-- **Façade (Élévation)** : cliquez sur **Définir plan de façade** et choisissez 2 points (axe $U$) ou $N$ points (ajustement aux moindres carrés). Le Canvas bascule sur le repère vertical $(U, V=Z)$ avec affichage optionnel de la profondeur $W$.
+- **Façade (Élévation)** : basculez instantanément entre toutes vos façades enregistrées via le menu déroulant de la barre supérieure.
 - **Vue 3D** : orbite 360° (clic gauche / 1 doigt), pan (clic droit / 2 doigts), zoom (molette / pincement) et préréglages **Dessus / Face / Droite / Isométrique**.
 - **Split 2D/3D** : disponible sur grand écran (PC) pour travailler simultanément en plan et en 3D.
 - **Mode Plein Soleil** : icône Soleil dans la barre supérieure pour basculer sur un thème blanc pur à contraste maximal en extérieur.

@@ -4,19 +4,35 @@ import '../../core/app_theme.dart';
 import '../../core/constants.dart';
 import '../canvas_2d/topo_canvas_view.dart';
 import '../coding/coding_manager_screen.dart';
-import '../cogo/cogo_dialog.dart';
+import '../diagnostics/diagnostics_service.dart';
 import '../diagnostics/help_screen.dart';
 import '../diagnostics/logs_screen.dart';
-import '../exports/export_dialog.dart';
 import '../hardware/disto_hardware_service.dart';
-import '../hardware/mon_disto_banner.dart';
-import '../importers/import_dialog.dart';
 import '../projects/topo_project_controller.dart';
-import '../stations/station_selector.dart';
 import '../viewer_3d/topo_3d_view.dart';
-import 'measurement_panel.dart';
+import '../workspace_menus/menu_connection_view.dart';
+import '../workspace_menus/menu_control_view.dart';
+import '../workspace_menus/menu_exports_view.dart';
+import '../workspace_menus/menu_facades_view.dart';
+import '../workspace_menus/menu_live_telemetry_view.dart';
+import '../workspace_menus/menu_points_view.dart';
+import '../workspace_menus/menu_stakeout_view.dart';
+import '../workspace_menus/menu_stations_view.dart';
+import 'tachymeter_keypad.dart';
 
-class WorkspaceScreen extends StatelessWidget {
+enum WorkspaceMenu {
+  leve,
+  connexion,
+  tempsReel,
+  stations,
+  points,
+  facades,
+  controle,
+  implantation,
+  export,
+}
+
+class WorkspaceScreen extends StatefulWidget {
   final TopoProjectController controller;
   final DistoHardwareService hardware;
   final VoidCallback? onToggleHardwareMode;
@@ -32,366 +48,652 @@ class WorkspaceScreen extends StatelessWidget {
     required this.onToggleTheme,
   });
 
-  Color _parseHex(String hex) {
-    final clean = hex.replaceAll('#', '');
-    if (clean.length == 6) {
-      return Color(int.parse('FF$clean', radix: 16));
-    }
-    return Colors.lightBlueAccent;
+  @override
+  State<WorkspaceScreen> createState() => _WorkspaceScreenState();
+}
+
+class _WorkspaceScreenState extends State<WorkspaceScreen> {
+  WorkspaceMenu _activeMenu = WorkspaceMenu.leve;
+  final _pointCtrl = TextEditingController();
+  final _labelCtrl = TextEditingController();
+  final _htCtrl = TextEditingController(
+    text: AppConstants.defaultTargetHeight.toStringAsFixed(2),
+  );
+  int? _lastSyncedPointId;
+
+  static const _menuDefs = <(WorkspaceMenu menu, IconData icon, String label)>[
+    (WorkspaceMenu.leve, Icons.edit_location_alt_outlined, 'Levé & Codes'),
+    (WorkspaceMenu.connexion, Icons.bluetooth, 'Connexion'),
+    (WorkspaceMenu.tempsReel, Icons.speed, 'Temps Réel'),
+    (WorkspaceMenu.stations, Icons.change_history, 'Stations'),
+    (WorkspaceMenu.points, Icons.table_rows_outlined, 'Points'),
+    (WorkspaceMenu.facades, Icons.view_quilt_outlined, 'Façades'),
+    (WorkspaceMenu.controle, Icons.fact_check_outlined, 'Contrôle'),
+    (WorkspaceMenu.implantation, Icons.navigation_outlined, 'Implantation'),
+    (WorkspaceMenu.export, Icons.ios_share, 'Export'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _pointCtrl.text = widget.controller.nextPointNumber;
+    widget.controller.addListener(_syncSelection);
   }
 
-  Widget _buildLayersDrawer(BuildContext context) {
-    final sysLayers = <(String, String, Color)>[
-      (AppConstants.sysLayerPoints, 'Points (Croix)', Colors.lightBlueAccent),
-      (AppConstants.sysLayerNumbers, 'Numéros de points', Colors.white70),
-      (AppConstants.sysLayerAltitudes, 'Altitudes Z', Colors.amber),
-      (AppConstants.sysLayerReferences, 'Points de repère', Colors.amberAccent),
-      (AppConstants.sysLayerStations, 'Stations', Colors.red),
-      (AppConstants.sysLayerSightlines, 'Lignes de visée', Colors.blueGrey),
-      (AppConstants.sysLayerManual, 'Édition manuelle', Colors.orange),
-    ];
+  void _syncSelection() {
+    if (_pointCtrl.text.isEmpty) {
+      _pointCtrl.text = widget.controller.nextPointNumber;
+    }
+    final sel = widget.controller.selectedPoint;
+    if (sel != null && sel.observationId.toInt() != _lastSyncedPointId) {
+      _lastSyncedPointId = sel.observationId.toInt();
+      _labelCtrl.text = sel.label;
+      _htCtrl.text = sel.targetHeight.toStringAsFixed(2);
+    }
+  }
 
-    return Drawer(
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(12),
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncSelection);
+    _pointCtrl.dispose();
+    _labelCtrl.dispose();
+    _htCtrl.dispose();
+    super.dispose();
+  }
+
+  double get _targetHeight =>
+      double.tryParse(_htCtrl.text.replaceAll(',', '.')) ??
+      AppConstants.defaultTargetHeight;
+
+  Future<void> _quickMeasure() async {
+    try {
+      final t = widget.hardware.latestTelemetry;
+      final RawDistoMeasurement m;
+      if (widget.hardware.isSimulated) {
+        m = await widget.hardware.measureManual(
+          hzDeg: t.hzDeg,
+          vDeg: t.vDeg,
+          slopeDistM: t.distanceM > 0.05 ? t.distanceM : 5.0,
+        );
+      } else {
+        await widget.hardware.triggerSingleMeasurement();
+        return;
+      }
+      DiagnosticsService.instance.log(
+        'DISTO',
+        'Mesure Levé: Hz=${m.hzDeg.toStringAsFixed(2)}° V=${m.vDeg.toStringAsFixed(2)}° Di=${m.slopeDistM.toStringAsFixed(4)}m',
+      );
+      await widget.controller.recordMeasurement(
+        measurement: m,
+        pointNumber: _pointCtrl.text.trim().isEmpty
+            ? widget.controller.suggestNextPointNumber()
+            : _pointCtrl.text.trim(),
+        code: '',
+        label: '',
+        targetHeight: _targetHeight,
+      );
+      _pointCtrl.text = widget.controller.nextPointNumber;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  Future<void> _applyCodeToSelected(String code) async {
+    final sel = widget.controller.selectedPoint;
+    if (sel == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mesurez ou sélectionnez un point avant de le codifier.'),
+        ),
+      );
+      return;
+    }
+    await widget.controller.updateObservationCoding(
+      observationId: sel.observationId.toInt(),
+      code: code,
+      label: _labelCtrl.text.trim(),
+      isReferencePoint: sel.isReferencePoint,
+    );
+  }
+
+  void _showSettingsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'Gestionnaire de Calques',
-              style: Theme.of(context).textTheme.titleMedium,
+            const ListTile(
+              title: Text('Paramètres & Outils',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
             ),
-            const Divider(),
-            Text(
-              'Calques système',
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-            ...sysLayers.map((entry) {
-              final (id, label, color) = entry;
-              return SwitchListTile(
-                dense: true,
-                secondary: Icon(Icons.circle, size: 14, color: color),
-                title: Text(label),
-                value: controller.isLayerVisible(id),
-                onChanged: (_) => controller.toggleLayerVisibility(id),
-              );
-            }),
-            const Divider(),
-            Text(
-              'Calques métier (Covadis)',
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-            if (controller.cadScene.layers.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  'Aucun calque codé dans ce relevé.',
-                  style: TextStyle(fontSize: 12),
-                ),
-              )
-            else
-              ...controller.cadScene.layers.map((layer) {
-                return SwitchListTile(
-                  dense: true,
-                  secondary: Icon(
-                    Icons.circle,
-                    size: 14,
-                    color: _parseHex(layer.colorHex),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.tune),
+              title: const Text('Éditeur de Table de Codes & Profils'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        CodingManagerScreen(controller: widget.controller),
                   ),
-                  title: Text(layer.name),
-                  subtitle: Text('${layer.entityCount} entités'),
-                  value: controller.isLayerVisible(layer.name),
-                  onChanged: (_) =>
-                      controller.toggleLayerVisibility(layer.name),
                 );
-              }),
-            const Divider(),
-            Text(
-              'Fonds de plan DXF & Accrochage',
-              style: Theme.of(context).textTheme.labelMedium,
+              },
             ),
-            SwitchListTile(
-              dense: true,
-              secondary: const Icon(Icons.gps_fixed, size: 16),
-              title: const Text('Accrochage OSNAP sommets DXF'),
-              value: controller.osnapEnabled,
-              onChanged: controller.setOsnapEnabled,
-            ),
-            if (controller.underlays.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  'Aucun fond de plan DXF importé.',
-                  style: TextStyle(fontSize: 12),
-                ),
-              )
-            else
-              ...controller.underlays.map((u) {
-                final layerKey = 'UNDERLAY_${u.id}';
-                return SwitchListTile(
-                  dense: true,
-                  secondary: IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 16),
-                    onPressed: () => controller.deleteUnderlay(u.id.toInt()),
-                  ),
-                  title: Text(u.name, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${u.entities.length} entités DXF'),
-                  value: controller.isLayerVisible(layerKey),
-                  onChanged: (_) => controller.toggleLayerVisibility(layerKey),
+            ListTile(
+              leading: const Icon(Icons.terminal),
+              title: const Text('Logs & Diagnostic'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const LogsScreen()),
                 );
-              }),
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.help_outline),
+              title: const Text('Aide & Documentation (Hors-ligne)'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const HelpScreen()),
+                );
+              },
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSidePanel() {
+  Widget _buildPinnedMiniBanner() {
+    if (!widget.controller.pinMiniBanner) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: widget.hardware,
+      builder: (_, _) {
+        final t = widget.hardware.latestTelemetry;
+        final livePt = widget.controller.computeLivePoint(t);
+        return Container(
+          margin: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF101923),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Wrap(
+            spacing: 16,
+            children: [
+              Text('Di: ${t.distanceM.toStringAsFixed(3)} m',
+                  style: const TextStyle(
+                      color: Colors.cyanAccent,
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.bold)),
+              Text('Hz: ${t.hzDeg.toStringAsFixed(2)}°',
+                  style: const TextStyle(
+                      color: Colors.white, fontFamily: 'monospace')),
+              Text(
+                livePt == null
+                    ? 'Z: --'
+                    : 'X:${livePt.x.toStringAsFixed(2)} Y:${livePt.y.toStringAsFixed(2)} Z:${livePt.z.toStringAsFixed(2)}',
+                style: const TextStyle(
+                    color: Colors.amberAccent, fontFamily: 'monospace'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCanvasArea(bool isWide) {
+    final mode = widget.controller.viewMode;
+    return switch (mode) {
+      WorkspaceViewMode.plan2d => TopoCanvasView(
+          controller: widget.controller,
+          isFacadeMode: false,
+        ),
+      WorkspaceViewMode.facade => TopoCanvasView(
+          controller: widget.controller,
+          isFacadeMode: true,
+        ),
+      WorkspaceViewMode.view3d => Topo3DView(controller: widget.controller),
+      WorkspaceViewMode.split2d3d => isWide
+          ? Row(
+              children: [
+                Expanded(
+                  child: TopoCanvasView(
+                    controller: widget.controller,
+                    isFacadeMode: false,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Topo3DView(controller: widget.controller)),
+              ],
+            )
+          : TopoCanvasView(
+              controller: widget.controller,
+              isFacadeMode: false,
+            ),
+    };
+  }
+
+  Widget _buildLeveKeypadPanel() {
+    final sel = widget.controller.selectedPoint;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          StationSelector(controller: controller, hardware: hardware),
-          const SizedBox(height: 10),
-          MeasurementPanel(
-            controller: controller,
-            hardware: hardware,
-            onToggleHardwareMode: onToggleHardwareMode,
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            onPressed: _quickMeasure,
+            icon: const Icon(Icons.radar),
+            label: Text(
+              widget.hardware.isSimulated
+                  ? 'MESURER (Simulé)'
+                  : 'MESURER (DISTO)',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        sel != null ? Icons.edit_location_alt : Icons.dialpad,
+                        size: 18,
+                        color: sel != null ? Colors.amber : null,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          sel != null
+                              ? 'Point : ${sel.pointNumber} ${sel.code.isNotEmpty ? "[${sel.code}]" : ""}'
+                              : 'Codification Tachéomètre',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      if (sel != null)
+                        FilterChip(
+                          label: const Text('Repère',
+                              style: TextStyle(fontSize: 11)),
+                          selected: sel.isReferencePoint,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (v) {
+                            widget.controller.updateObservationCoding(
+                              observationId: sel.observationId.toInt(),
+                              code: sel.code,
+                              label: _labelCtrl.text,
+                              isReferencePoint: v,
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: _pointCtrl,
+                          decoration: const InputDecoration(
+                              labelText: 'N°', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: _htCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                              labelText: 'ht (m)', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: _labelCtrl,
+                          decoration: const InputDecoration(
+                              labelText: 'Libellé', isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TachymeterKeypad(
+                    currentCode: sel?.code ?? '',
+                    onApplyCode: _applyCodeToSelected,
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildViewportArea(bool isWide) {
-    final mode = controller.viewMode;
-    return Column(
+  Widget _buildLeveMenu(bool isWide) {
+    final canvas = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MonDistoBanner(
-          controller: controller,
-          hardware: hardware,
-          onToggleHardwareMode: onToggleHardwareMode,
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SegmentedButton<WorkspaceViewMode>(
-                segments: [
-                  const ButtonSegment(
-                    value: WorkspaceViewMode.plan2d,
-                    icon: Icon(Icons.map_outlined, size: 16),
-                    label: Text('Plan 2D'),
-                  ),
-                  const ButtonSegment(
-                    value: WorkspaceViewMode.facade,
-                    icon: Icon(Icons.view_agenda_outlined, size: 16),
-                    label: Text('Façade'),
-                  ),
-                  const ButtonSegment(
-                    value: WorkspaceViewMode.view3d,
-                    icon: Icon(Icons.view_in_ar, size: 16),
-                    label: Text('Vue 3D'),
-                  ),
-                  if (isWide)
-                    const ButtonSegment(
-                      value: WorkspaceViewMode.split2d3d,
-                      icon: Icon(Icons.vertical_split, size: 16),
-                      label: Text('Split 2D / 3D'),
-                    ),
-                ],
-                selected: {
-                  (!isWide && mode == WorkspaceViewMode.split2d3d)
-                      ? WorkspaceViewMode.plan2d
-                      : mode
-                },
-                onSelectionChanged: (sel) =>
-                    controller.setViewMode(sel.first),
-              ),
-            ],
-          ),
-        ),
+        _buildPinnedMiniBanner(),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.all(8),
-            child: switch (mode) {
-              WorkspaceViewMode.plan2d => TopoCanvasView(
-                  controller: controller,
-                  isFacadeMode: false,
-                ),
-              WorkspaceViewMode.facade => TopoCanvasView(
-                  controller: controller,
-                  isFacadeMode: true,
-                ),
-              WorkspaceViewMode.view3d => Topo3DView(controller: controller),
-              WorkspaceViewMode.split2d3d => isWide
-                  ? Row(
-                      children: [
-                        Expanded(
-                          child: TopoCanvasView(
-                            controller: controller,
-                            isFacadeMode: false,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(child: Topo3DView(controller: controller)),
-                      ],
-                    )
-                  : TopoCanvasView(
-                      controller: controller,
-                      isFacadeMode: false,
-                    ),
-            },
+            child: _buildCanvasArea(isWide),
           ),
         ),
       ],
     );
+
+    if (isWide) {
+      return Row(
+        children: [
+          Expanded(flex: 7, child: canvas),
+          const VerticalDivider(width: 1),
+          SizedBox(width: 340, child: _buildLeveKeypadPanel()),
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(flex: 6, child: canvas),
+        const Divider(height: 1),
+        Expanded(flex: 5, child: _buildLeveKeypadPanel()),
+      ],
+    );
+  }
+
+  Widget _buildActiveMenuBody(bool isWide) {
+    return switch (_activeMenu) {
+      WorkspaceMenu.leve => _buildLeveMenu(isWide),
+      WorkspaceMenu.connexion => MenuConnectionView(
+          controller: widget.controller,
+          hardware: widget.hardware,
+          onToggleHardwareMode: widget.onToggleHardwareMode,
+        ),
+      WorkspaceMenu.tempsReel => MenuLiveTelemetryView(
+          controller: widget.controller,
+          hardware: widget.hardware,
+        ),
+      WorkspaceMenu.stations => MenuStationsView(
+          controller: widget.controller,
+          hardware: widget.hardware,
+        ),
+      WorkspaceMenu.points => MenuPointsView(
+          controller: widget.controller,
+          onCenterPoint: (pt) {
+            widget.controller.selectPoint(pt.observationId.toInt());
+            setState(() => _activeMenu = WorkspaceMenu.leve);
+          },
+        ),
+      WorkspaceMenu.facades => MenuFacadesView(
+          controller: widget.controller,
+          onOpenFacadeOnCanvas: () {
+            widget.controller.setViewMode(WorkspaceViewMode.facade);
+            setState(() => _activeMenu = WorkspaceMenu.leve);
+          },
+        ),
+      WorkspaceMenu.controle => MenuControlView(
+          controller: widget.controller,
+          onReturnToCanvas: () =>
+              setState(() => _activeMenu = WorkspaceMenu.leve),
+        ),
+      WorkspaceMenu.implantation => MenuStakeoutView(
+          controller: widget.controller,
+          hardware: widget.hardware,
+        ),
+      WorkspaceMenu.export => MenuExportsView(controller: widget.controller),
+    };
   }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: controller,
+      listenable: Listenable.merge([widget.controller, widget.hardware]),
       builder: (context, _) {
-        final surveyName = controller.activeSurvey?.name ?? 'Relevé';
-        final projectName = controller.activeProject?.name ?? 'DistoCAD Pro';
-        return Scaffold(
-          endDrawer: _buildLayersDrawer(context),
-          appBar: AppBar(
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(surveyName, style: const TextStyle(fontSize: 16)),
-                Text(
-                  projectName,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-            actions: [
-              if (controller.activeStation != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Center(
-                    child: Chip(
-                      avatar: const Icon(Icons.change_history,
-                          size: 16, color: Colors.red),
-                      label: Text(
-                        '${controller.activeStation!.name} • ${controller.points.length} pts',
-                        style: const TextStyle(fontSize: 12),
+        final surveyName = widget.controller.activeSurvey?.name ?? 'Relevé';
+        final projectName =
+            widget.controller.activeProject?.name ?? 'DistoCAD Pro';
+        final disto = widget.hardware.status;
+        final mode = widget.controller.viewMode;
+        final facades = widget.controller.facades;
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 900;
+
+            return Scaffold(
+              drawer: isWide
+                  ? null
+                  : Drawer(
+                      child: SafeArea(
+                        child: ListView(
+                          children: [
+                            DrawerHeader(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Text(projectName,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16)),
+                                  Text(surveyName),
+                                ],
+                              ),
+                            ),
+                            for (final (menu, icon, label) in _menuDefs)
+                              ListTile(
+                                leading: Icon(icon),
+                                title: Text(label),
+                                selected: _activeMenu == menu,
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  setState(() => _activeMenu = menu);
+                                },
+                              ),
+                            const Divider(),
+                            ListTile(
+                              leading: const Icon(Icons.settings_outlined),
+                              title: const Text('Paramètres & Outils'),
+                              onTap: () {
+                                Navigator.pop(context);
+                                _showSettingsSheet();
+                              },
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              IconButton(
-                tooltip: 'Annuler (Undo)',
-                onPressed: controller.canUndo ? controller.undo : null,
-                icon: const Icon(Icons.undo),
-              ),
-              IconButton(
-                tooltip: 'Rétablir (Redo)',
-                onPressed: controller.canRedo ? controller.redo : null,
-                icon: const Icon(Icons.redo),
-              ),
-              IconButton(
-                tooltip: 'Importer (CSV/TXT, Fond de plan DXF)',
-                onPressed: () => showDialog(
-                  context: context,
-                  builder: (_) => ImportDialog(controller: controller),
-                ),
-                icon: const Icon(Icons.file_upload_outlined),
-              ),
-              IconButton(
-                tooltip: 'Calculs COGO',
-                onPressed: () => showDialog(
-                  context: context,
-                  builder: (_) => CogoDialog(controller: controller),
-                ),
-                icon: const Icon(Icons.calculate_outlined),
-              ),
-              IconButton(
-                tooltip: 'Gestionnaire de Codes',
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        CodingManagerScreen(controller: controller),
-                  ),
-                ),
-                icon: const Icon(Icons.tune),
-              ),
-              IconButton(
-                tooltip: 'Logs & Diagnostic',
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const LogsScreen()),
-                ),
-                icon: const Icon(Icons.terminal),
-              ),
-              IconButton(
-                tooltip: 'Aide & Documentation',
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const HelpScreen()),
-                ),
-                icon: const Icon(Icons.help_outline),
-              ),
-              IconButton(
-                tooltip: 'Exporter (DXF, DWG, CSV, LandXML, PDF)',
-                onPressed: () => showDialog(
-                  context: context,
-                  builder: (_) => ExportDialog(controller: controller),
-                ),
-                icon: const Icon(Icons.ios_share),
-              ),
-              Builder(
-                builder: (ctx) => IconButton(
-                  tooltip: 'Calques',
-                  onPressed: () => Scaffold.of(ctx).openEndDrawer(),
-                  icon: const Icon(Icons.layers_outlined),
-                ),
-              ),
-              IconButton(
-                tooltip: switch (themeStyle) {
-                  AppThemeStyle.dark => 'Mode clair',
-                  AppThemeStyle.light => 'Mode Plein Soleil (chantier)',
-                  AppThemeStyle.sunlight => 'Mode sombre',
-                },
-                onPressed: onToggleTheme,
-                icon: Icon(switch (themeStyle) {
-                  AppThemeStyle.dark => Icons.light_mode,
-                  AppThemeStyle.light => Icons.wb_sunny,
-                  AppThemeStyle.sunlight => Icons.dark_mode,
-                }),
-              ),
-            ],
-          ),
-          body: LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 900;
-              final viewport = _buildViewportArea(isWide);
-
-              if (isWide) {
-                return Row(
+              appBar: AppBar(
+                titleSpacing: 8,
+                title: Row(
                   children: [
-                    Expanded(flex: 7, child: viewport),
-                    const VerticalDivider(width: 1),
-                    Expanded(flex: 3, child: _buildSidePanel()),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(surveyName,
+                              style: const TextStyle(fontSize: 15),
+                              overflow: TextOverflow.ellipsis),
+                          Text(projectName,
+                              style: Theme.of(context).textTheme.bodySmall,
+                              overflow: TextOverflow.ellipsis),
+                        ],
+                      ),
+                    ),
                   ],
-                );
-              }
-
-              return Column(
-                children: [
-                  Expanded(flex: 5, child: viewport),
-                  const Divider(height: 1),
-                  Expanded(flex: 5, child: _buildSidePanel()),
+                ),
+                actions: [
+                  if (_activeMenu == WorkspaceMenu.leve) ...[
+                    SegmentedButton<WorkspaceViewMode>(
+                      segments: [
+                        const ButtonSegment(
+                          value: WorkspaceViewMode.plan2d,
+                          label: Text('Plan 2D', style: TextStyle(fontSize: 11)),
+                        ),
+                        const ButtonSegment(
+                          value: WorkspaceViewMode.facade,
+                          label: Text('Façade', style: TextStyle(fontSize: 11)),
+                        ),
+                        const ButtonSegment(
+                          value: WorkspaceViewMode.view3d,
+                          label: Text('3D', style: TextStyle(fontSize: 11)),
+                        ),
+                        if (isWide)
+                          const ButtonSegment(
+                            value: WorkspaceViewMode.split2d3d,
+                            label: Text('2D/3D', style: TextStyle(fontSize: 11)),
+                          ),
+                      ],
+                      selected: {
+                        (!isWide && mode == WorkspaceViewMode.split2d3d)
+                            ? WorkspaceViewMode.plan2d
+                            : mode
+                      },
+                      onSelectionChanged: (s) =>
+                          widget.controller.setViewMode(s.first),
+                    ),
+                    if (mode == WorkspaceViewMode.facade && facades.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: DropdownButton<int>(
+                          value: widget.controller.activeFacade?.id.toInt(),
+                          items: facades
+                              .map(
+                                (f) => DropdownMenuItem<int>(
+                                  value: f.id.toInt(),
+                                  child: Text(f.name,
+                                      style: const TextStyle(fontSize: 12)),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (id) {
+                            final f = facades
+                                .where((e) => e.id.toInt() == id)
+                                .firstOrNull;
+                            if (f != null) widget.controller.selectFacade(f);
+                          },
+                        ),
+                      ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: 'Annuler (Undo)',
+                      onPressed: widget.controller.canUndo
+                          ? widget.controller.undo
+                          : null,
+                      icon: const Icon(Icons.undo, size: 19),
+                    ),
+                    IconButton(
+                      tooltip: 'Rétablir (Redo)',
+                      onPressed: widget.controller.canRedo
+                          ? widget.controller.redo
+                          : null,
+                      icon: const Icon(Icons.redo, size: 19),
+                    ),
+                  ],
+                  if (widget.controller.activeStation != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ActionChip(
+                        avatar: const Icon(Icons.change_history,
+                            size: 14, color: Colors.red),
+                        label: Text(
+                          widget.controller.activeStation!.name,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        onPressed: () =>
+                            setState(() => _activeMenu = WorkspaceMenu.stations),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ActionChip(
+                      avatar: Icon(
+                        disto.isConnected
+                            ? Icons.bluetooth_connected
+                            : Icons.bluetooth_disabled,
+                        size: 14,
+                        color: disto.isConnected ? Colors.green : Colors.red,
+                      ),
+                      label: Text(
+                        '${disto.batteryPercent}%',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      onPressed: () =>
+                          setState(() => _activeMenu = WorkspaceMenu.connexion),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: switch (widget.themeStyle) {
+                      AppThemeStyle.dark => 'Mode clair',
+                      AppThemeStyle.light => 'Mode Plein Soleil',
+                      AppThemeStyle.sunlight => 'Mode sombre',
+                    },
+                    onPressed: widget.onToggleTheme,
+                    icon: Icon(switch (widget.themeStyle) {
+                      AppThemeStyle.dark => Icons.light_mode,
+                      AppThemeStyle.light => Icons.wb_sunny,
+                      AppThemeStyle.sunlight => Icons.dark_mode,
+                    }),
+                  ),
                 ],
-              );
-            },
-          ),
+              ),
+              body: Row(
+                children: [
+                  if (isWide)
+                    NavigationRail(
+                      selectedIndex: _activeMenu.index,
+                      labelType: NavigationRailLabelType.all,
+                      onDestinationSelected: (idx) =>
+                          setState(() => _activeMenu = WorkspaceMenu.values[idx]),
+                      trailing: Expanded(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: IconButton(
+                              tooltip: 'Paramètres & Outils',
+                              icon: const Icon(Icons.settings_outlined),
+                              onPressed: _showSettingsSheet,
+                            ),
+                          ),
+                        ),
+                      ),
+                      destinations: [
+                        for (final (_, icon, label) in _menuDefs)
+                          NavigationRailDestination(
+                            icon: Icon(icon),
+                            label: Text(label,
+                                style: const TextStyle(fontSize: 10)),
+                          ),
+                      ],
+                    ),
+                  if (isWide) const VerticalDivider(width: 1),
+                  Expanded(child: _buildActiveMenuBody(isWide)),
+                ],
+              ),
+            );
+          },
         );
       },
     );

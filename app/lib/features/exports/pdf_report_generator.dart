@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -9,6 +10,21 @@ import '../../src/rust/db/models.dart';
 import '../../src/rust/db/sqlite.dart';
 
 class PdfReportGenerator {
+  static pw.ThemeData? _cachedTheme;
+
+  static Future<pw.ThemeData> _loadUnicodeTheme() async {
+    if (_cachedTheme != null) return _cachedTheme!;
+    final regData = await rootBundle.load('assets/fonts/Roboto-Regular.ttf');
+    final boldData = await rootBundle.load('assets/fonts/Roboto-Bold.ttf');
+    final fontRegular = pw.Font.ttf(regData);
+    final fontBold = pw.Font.ttf(boldData);
+    _cachedTheme = pw.ThemeData.withFont(
+      base: fontRegular,
+      bold: fontBold,
+    );
+    return _cachedTheme!;
+  }
+
   static double _polygonArea(List<CadPoint2D> pts) {
     if (pts.length < 3) return 0.0;
     double sum = 0.0;
@@ -47,7 +63,8 @@ class PdfReportGenerator {
     required String outputPath,
     StationDeviationReportDto? stationReport,
   }) async {
-    final doc = pw.Document();
+    final theme = await _loadUnicodeTheme();
+    final doc = pw.Document(theme: theme);
 
     final closedPolys = cadScene.polylines.where((p) => p.closed).toList();
     final photoImages = <(ProjectPhotoDto, pw.MemoryImage)>[];
@@ -346,7 +363,8 @@ class PdfReportGenerator {
     required StationDeviationReportDto report,
     required String outputPath,
   }) async {
-    final doc = pw.Document();
+    final theme = await _loadUnicodeTheme();
+    final doc = pw.Document(theme: theme);
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,

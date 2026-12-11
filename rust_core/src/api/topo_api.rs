@@ -4,7 +4,7 @@ pub use crate::coding::{
 };
 pub use crate::db::archive::ExportedArchiveManifest;
 pub use crate::db::sqlite::{
-    StationDeviationReportDto, StationReportItemDto, StationResidualReportDto,
+    FacadeRecordDto, StationDeviationReportDto, StationReportItemDto, StationResidualReportDto,
 };
 pub use crate::db::models::{
     CodingProfileDto, ManualEntityDto, MeasuredPointDto, NewObservationInput, NewProjectInput,
@@ -664,4 +664,44 @@ pub fn export_station_report_csv(
     std::fs::write(&output_path, csv)
         .map_err(|e| format!("Failed to write station report CSV '{output_path}': {e}"))?;
     Ok(output_path)
+}
+
+// --- Multi-Facade API ---
+
+pub fn list_survey_facades(survey_id: i64) -> Result<Vec<FacadeRecordDto>, String> {
+    sqlite::list_survey_facades(survey_id)
+}
+
+pub fn create_survey_facade(
+    survey_id: i64,
+    name: String,
+    point_ids: Vec<i64>,
+    thickness_tolerance: f64,
+) -> Result<FacadeRecordDto, String> {
+    sqlite::create_facade_from_points(survey_id, name, point_ids, thickness_tolerance)
+}
+
+pub fn rename_survey_facade(facade_id: i64, name: String) -> Result<(), String> {
+    sqlite::rename_facade(facade_id, name)
+}
+
+pub fn update_survey_facade_tolerance(
+    facade_id: i64,
+    thickness_tolerance: f64,
+) -> Result<(), String> {
+    sqlite::update_facade_tolerance(facade_id, thickness_tolerance)
+}
+
+pub fn delete_survey_facade(facade_id: i64) -> Result<(), String> {
+    sqlite::delete_facade(facade_id)
+}
+
+pub fn project_survey_to_facade_by_id(
+    survey_id: i64,
+    facade_id: i64,
+    apply_depth_filter: bool,
+) -> Result<Vec<FacadeProjectedPointDto>, String> {
+    sqlite::with_conn(|conn| {
+        sqlite::project_survey_to_facade_by_id_on(conn, survey_id, facade_id, apply_depth_filter)
+    })
 }

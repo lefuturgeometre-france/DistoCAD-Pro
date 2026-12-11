@@ -7,6 +7,69 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+class FacadeRecordDto {
+  final PlatformInt64 id;
+  final PlatformInt64 surveyId;
+  final String name;
+  final double originX;
+  final double originY;
+  final double originZ;
+  final double axisUX;
+  final double axisUY;
+  final double normalX;
+  final double normalY;
+  final double thicknessTolerance;
+  final String createdAt;
+
+  const FacadeRecordDto({
+    required this.id,
+    required this.surveyId,
+    required this.name,
+    required this.originX,
+    required this.originY,
+    required this.originZ,
+    required this.axisUX,
+    required this.axisUY,
+    required this.normalX,
+    required this.normalY,
+    required this.thicknessTolerance,
+    required this.createdAt,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      surveyId.hashCode ^
+      name.hashCode ^
+      originX.hashCode ^
+      originY.hashCode ^
+      originZ.hashCode ^
+      axisUX.hashCode ^
+      axisUY.hashCode ^
+      normalX.hashCode ^
+      normalY.hashCode ^
+      thicknessTolerance.hashCode ^
+      createdAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FacadeRecordDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          surveyId == other.surveyId &&
+          name == other.name &&
+          originX == other.originX &&
+          originY == other.originY &&
+          originZ == other.originZ &&
+          axisUX == other.axisUX &&
+          axisUY == other.axisUY &&
+          normalX == other.normalX &&
+          normalY == other.normalY &&
+          thicknessTolerance == other.thicknessTolerance &&
+          createdAt == other.createdAt;
+}
+
 class StationDeviationReportDto {
   final PlatformInt64 surveyId;
   final double warnThresholdMm;

@@ -120,6 +120,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FacadeProjectedPointDto dco_decode_facade_projected_point_dto(dynamic raw);
 
   @protected
+  FacadeRecordDto dco_decode_facade_record_dto(dynamic raw);
+
+  @protected
   HelmertReferenceInput dco_decode_helmert_reference_input(dynamic raw);
 
   @protected
@@ -177,6 +180,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<FacadeProjectedPointDto> dco_decode_list_facade_projected_point_dto(
     dynamic raw,
   );
+
+  @protected
+  List<FacadeRecordDto> dco_decode_list_facade_record_dto(dynamic raw);
 
   @protected
   List<HelmertReferenceInput> dco_decode_list_helmert_reference_input(
@@ -408,6 +414,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FacadeRecordDto sse_decode_facade_record_dto(SseDeserializer deserializer);
+
+  @protected
   HelmertReferenceInput sse_decode_helmert_reference_input(
     SseDeserializer deserializer,
   );
@@ -479,6 +488,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FacadeProjectedPointDto> sse_decode_list_facade_projected_point_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FacadeRecordDto> sse_decode_list_facade_record_dto(
     SseDeserializer deserializer,
   );
 
@@ -762,6 +776,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_facade_record_dto(
+    FacadeRecordDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_helmert_reference_input(
     HelmertReferenceInput self,
     SseSerializer serializer,
@@ -860,6 +880,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_facade_projected_point_dto(
     List<FacadeProjectedPointDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_facade_record_dto(
+    List<FacadeRecordDto> self,
     SseSerializer serializer,
   );
 

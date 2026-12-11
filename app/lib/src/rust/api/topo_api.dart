@@ -572,6 +572,51 @@ Future<String> exportStationReportCsv({
   failThresholdMm: failThresholdMm,
 );
 
+Future<List<FacadeRecordDto>> listSurveyFacades({
+  required PlatformInt64 surveyId,
+}) => RustLib.instance.api.crateApiTopoApiListSurveyFacades(surveyId: surveyId);
+
+Future<FacadeRecordDto> createSurveyFacade({
+  required PlatformInt64 surveyId,
+  required String name,
+  required Int64List pointIds,
+  required double thicknessTolerance,
+}) => RustLib.instance.api.crateApiTopoApiCreateSurveyFacade(
+  surveyId: surveyId,
+  name: name,
+  pointIds: pointIds,
+  thicknessTolerance: thicknessTolerance,
+);
+
+Future<void> renameSurveyFacade({
+  required PlatformInt64 facadeId,
+  required String name,
+}) => RustLib.instance.api.crateApiTopoApiRenameSurveyFacade(
+  facadeId: facadeId,
+  name: name,
+);
+
+Future<void> updateSurveyFacadeTolerance({
+  required PlatformInt64 facadeId,
+  required double thicknessTolerance,
+}) => RustLib.instance.api.crateApiTopoApiUpdateSurveyFacadeTolerance(
+  facadeId: facadeId,
+  thicknessTolerance: thicknessTolerance,
+);
+
+Future<void> deleteSurveyFacade({required PlatformInt64 facadeId}) =>
+    RustLib.instance.api.crateApiTopoApiDeleteSurveyFacade(facadeId: facadeId);
+
+Future<List<FacadeProjectedPointDto>> projectSurveyToFacadeById({
+  required PlatformInt64 surveyId,
+  required PlatformInt64 facadeId,
+  required bool applyDepthFilter,
+}) => RustLib.instance.api.crateApiTopoApiProjectSurveyToFacadeById(
+  surveyId: surveyId,
+  facadeId: facadeId,
+  applyDepthFilter: applyDepthFilter,
+);
+
 class DwgExportResultDto {
   final String outputPath;
   final String engineUsed;

@@ -33,7 +33,8 @@
 - `features/projects/` : `ProjectDashboardScreen`, `ProjectHubScreen`, `TopoProjectController` (état central, Undo/Redo, exports `.distocad`).
 - `features/hardware/` : interface abstraite `DistoHardwareService`, `SimulatedDistoService`, `RealDistoService`, `TransferPcService` (Win32 `SendInput`).
 - `features/stations/` : sélecteur de station, `HelmertResectionDialog` (station existante & station libre auto-match), `P2PLevelingDialog`.
-- `features/measurement/` : `WorkspaceScreen`, `MeasurementPanel`, `TachymeterKeypad` (menu hiérarchique 4 niveaux).
+- `features/measurement/` : `WorkspaceScreen` (navigation par 9 menus via `NavigationRail` / `Drawer`, vue `Levé & Codes` épurée), `TachymeterKeypad` (menu hiérarchique 4 niveaux).
+- `features/workspace_menus/` : vues dédiées `MenuConnectionView`, `MenuLiveTelemetryView`, `MenuStationsView`, `MenuPointsView`, `MenuFacadesView`, `MenuControlView`, `MenuStakeoutView`, `MenuExportsView`.
 - `features/canvas_2d/` : `TopoCanvasView` (zoom/pan, outils manuels, OSNAP) et `TopoCanvasPainter` (spatial culling).
 - `features/viewer_3d/` : `Topo3DView` et `Topo3DPainter` (projection perspective `vector_math`).
 - `features/cogo/`, `stakeout/`, `importers/`, `coding/`, `exports/`, `diagnostics/`.
@@ -67,6 +68,8 @@ Les mesures brutes du laser (`hz_rad`, `v_rad`, `slope_dist`, `target_height`) s
 | `computed_points` | `observation_id` (PK, FK), `x`, `y`, `z` | Coordonnées 3D calculées |
 | `manual_entities` | `id`, `survey_id` (FK), `entity_type` (`POLYLINE`/`ARC3`/`TEXT_FREE`/`SITE_NOTE`), `point_ids_json`, `layer_name`, `text_content`, `color`, `x`, `y`, `z`, `angle_deg`, `font_size` | Compléments manuels sur le croquis |
 | `underlays` | `id`, `survey_id` (FK), `name`, `entities_json`, `created_at` | Fonds de plan DXF importés |
+| `facades` | `id`, `survey_id` (FK), `name`, `origin_x`, `origin_y`, `origin_z`, `axis_u_x`, `axis_u_y`, `thickness_tolerance`, `created_at` | Plans de façade multiples avec filtre de profondeur $\pm W$ |
+| `station_reports` | `id`, `survey_id`, `station_id`, `station_type`, `rms_xy_mm`, `rms_z_mm`, `max_dxy_mm`, `scale_factor`, `delta_g0_deg`, `control_dist_diff_mm`, `residuals_json`, `created_at` | Rapports d'écarts et résidus de recalage |
 | `project_photos` | `id`, `project_id` (FK), `survey_id`, `file_path`, `caption`, `taken_at` | Photos de chantier |
 | `project_notes` | `id`, `project_id` (FK), `title`, `content`, `created_at` | Notes de chantier |
 | `coding_rules` | `code` (PK), `numeric_code`, `layer_name`, `color_hex`, `symbol_type`, `default_size`, `description`, `line_type` | Règles de codification actives |
