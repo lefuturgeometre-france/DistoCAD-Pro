@@ -149,6 +149,9 @@ class RealDistoService extends DistoHardwareService {
         'Mesure validée: Di=${dist.toStringAsFixed(4)}m Hz=${hz.toStringAsFixed(3)}° V=${v.toStringAsFixed(3)}°',
       );
       notifyListeners();
+    } else if (type == 'bleDbg') {
+      final msg = event['message'] as String? ?? '';
+      DiagnosticsService.instance.log('BLE_DBG', msg);
     } else if (type == 'error') {
       final code = (event['code'] as num?)?.toInt() ?? -1;
       final msg = event['message'] as String? ?? 'Erreur inconnue';

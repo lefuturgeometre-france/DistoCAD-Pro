@@ -206,10 +206,41 @@ class _MenuConnectionViewState extends State<MenuConnectionView> {
                                     const Divider(height: 1),
                                 itemBuilder: (_, i) {
                                   final d = devices[i];
+                                  final isLeica =
+                                      d.name.toUpperCase().contains('DISTO') ||
+                                          d.name.toUpperCase().contains('LEICA');
                                   return ListTile(
-                                    leading: const Icon(Icons.bluetooth),
-                                    title: Text(d.name),
-                                    subtitle: Text('${d.id} (${d.rssi} dBm)'),
+                                    leading: Icon(
+                                      Icons.bluetooth,
+                                      color: isLeica ? Colors.amber : null,
+                                    ),
+                                    title: Row(
+                                      children: [
+                                        Text(
+                                          d.name,
+                                          style: TextStyle(
+                                            fontWeight: isLeica
+                                                ? FontWeight.bold
+                                                : FontWeight.normal,
+                                          ),
+                                        ),
+                                        if (isLeica) ...[
+                                          const SizedBox(width: 8),
+                                          const Chip(
+                                            label: Text('Leica DISTO',
+                                                style: TextStyle(fontSize: 10)),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    subtitle: Text(
+                                      'MAC : ${d.id}  •  Signal : ${d.rssi} dBm',
+                                      style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 11.5),
+                                    ),
                                     trailing: FilledButton.tonal(
                                       onPressed: () =>
                                           widget.hardware.connect(d.id),

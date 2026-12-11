@@ -38,12 +38,41 @@ constexpr UINT WM_DISTO_EVENT = WM_APP + 201;
 
 const winrt::guid kDistoServiceUuid{
     0x3ab10100, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+const winrt::guid kDistoAltServiceUuid1{
+    0x2f57d720, 0xdc0a, 0x4861, {0xac, 0xc7, 0xc3, 0x12, 0x18, 0x19, 0x25, 0xf5}};
+const winrt::guid kDistoAltServiceUuid2{
+    0xbb7bb05e, 0x5972, 0x42b5, {0x94, 0xfc, 0x76, 0xea, 0xa7, 0x08, 0x4d, 0x49}};
 const winrt::guid kDistoDistUuid{
     0x3ab10101, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kDistoAngleUuid{
     0x3ab10102, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kDistoCmdUuid{
     0x3ab10109, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+
+std::string GuidToString(const winrt::guid& g) {
+  char buf[40];
+  snprintf(buf, sizeof(buf),
+           "%08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+           static_cast<unsigned long>(g.Data1), g.Data2, g.Data3,
+           g.Data4[0], g.Data4[1], g.Data4[2], g.Data4[3],
+           g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
+  return std::string(buf);
+}
+
+std::string GattStatusToString(GattCommunicationStatus s) {
+  switch (s) {
+    case GattCommunicationStatus::Success:
+      return "Success";
+    case GattCommunicationStatus::Unreachable:
+      return "Unreachable";
+    case GattCommunicationStatus::ProtocolError:
+      return "ProtocolError";
+    case GattCommunicationStatus::AccessDenied:
+      return "AccessDenied";
+    default:
+      return "Unknown";
+  }
+}
 
 std::string WideToUtf8(const winrt::hstring& ws) {
   if (ws.empty()) return "";
@@ -98,6 +127,13 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   void ClearSink() {
     std::lock_guard<std::mutex> lock(mutex_);
     sink_.reset();
+  }
+
+  void EmitBleDbg(const std::string& msg) noexcept {
+    flutter::EncodableMap ev;
+    ev[flutter::EncodableValue("type")] = flutter::EncodableValue("bleDbg");
+    ev[flutter::EncodableValue("message")] = flutter::EncodableValue(msg);
+    PostEvent(flutter::EncodableValue(ev));
   }
 
   void EmitError(int code, const std::string& msg) noexcept {
@@ -339,28 +375,53 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
         }
       });
 
-      auto services_res = dev.GetGattServicesForUuidAsync(kDistoServiceUuid).get();
-      if (services_res.Status() != GattCommunicationStatus::Success ||
-          services_res.Services().Size() == 0) {
-        out_error = "Service GATT Leica DISTO introuvable sur l'appareil.";
+      EmitBleDbg("Découverte GATT (BluetoothCacheMode::Uncached) sur " + mac + "...");
+      auto services_res = dev.GetGattServicesAsync(BluetoothCacheMode::Uncached).get();
+      if (services_res.Status() != GattCommunicationStatus::Success) {
+        out_error = "Découverte GATT échouée (Statut: " + GattStatusToString(services_res.Status()) + ")";
+        EmitBleDbg(out_error);
         EmitError(-4, out_error);
         dev.Close();
         return false;
       }
-      auto service = services_res.Services().GetAt(0);
 
+      GattDeviceService disto_service{nullptr};
       GattCharacteristic cmd_ch{nullptr};
-      auto cmd_res = service.GetCharacteristicsForUuidAsync(kDistoCmdUuid).get();
-      if (cmd_res.Status() == GattCommunicationStatus::Success &&
-          cmd_res.Characteristics().Size() > 0) {
-        cmd_ch = cmd_res.Characteristics().GetAt(0);
+      GattCharacteristic dist_ch{nullptr};
+      GattCharacteristic ang_ch{nullptr};
+
+      for (const auto& svc : services_res.Services()) {
+        const auto svc_uuid = svc.Uuid();
+        EmitBleDbg("Service trouvé : " + GuidToString(svc_uuid));
+
+        auto chars_res = svc.GetCharacteristicsAsync(BluetoothCacheMode::Uncached).get();
+        if (chars_res.Status() != GattCommunicationStatus::Success) {
+          EmitBleDbg("  GetCharacteristicsAsync statut: " + GattStatusToString(chars_res.Status()));
+          continue;
+        }
+        for (const auto& ch : chars_res.Characteristics()) {
+          const auto ch_uuid = ch.Uuid();
+          EmitBleDbg("  Caractéristique : " + GuidToString(ch_uuid));
+          if (ch_uuid == kDistoCmdUuid) cmd_ch = ch;
+          if (ch_uuid == kDistoDistUuid) dist_ch = ch;
+          if (ch_uuid == kDistoAngleUuid) ang_ch = ch;
+        }
+        if (svc_uuid == kDistoServiceUuid ||
+            svc_uuid == kDistoAltServiceUuid1 ||
+            svc_uuid == kDistoAltServiceUuid2) {
+          disto_service = svc;
+        }
       }
 
-      GattCharacteristic dist_ch{nullptr};
-      auto dist_res = service.GetCharacteristicsForUuidAsync(kDistoDistUuid).get();
-      if (dist_res.Status() == GattCommunicationStatus::Success &&
-          dist_res.Characteristics().Size() > 0) {
-        dist_ch = dist_res.Characteristics().GetAt(0);
+      if (!disto_service && !dist_ch && !cmd_ch) {
+        out_error = "Service GATT Leica DISTO introuvable parmi " +
+                    std::to_string(services_res.Services().Size()) + " services.";
+        EmitError(-4, out_error);
+        dev.Close();
+        return false;
+      }
+
+      if (dist_ch) {
         dist_ch.ValueChanged([self](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
           if (!self->alive_) return;
           try {
@@ -397,15 +458,12 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
           } catch (...) {
           }
         });
-        dist_ch.WriteClientCharacteristicConfigurationDescriptorAsync(
+        auto cccd_st = dist_ch.WriteClientCharacteristicConfigurationDescriptorAsync(
             GattClientCharacteristicConfigurationDescriptorValue::Notify).get();
+        EmitBleDbg("Notify Distance CCCD: " + GattStatusToString(cccd_st));
       }
 
-      GattCharacteristic ang_ch{nullptr};
-      auto ang_res = service.GetCharacteristicsForUuidAsync(kDistoAngleUuid).get();
-      if (ang_res.Status() == GattCommunicationStatus::Success &&
-          ang_res.Characteristics().Size() > 0) {
-        ang_ch = ang_res.Characteristics().GetAt(0);
+      if (ang_ch) {
         ang_ch.ValueChanged([self](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
           if (!self->alive_) return;
           try {
@@ -435,8 +493,9 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
           } catch (...) {
           }
         });
-        ang_ch.WriteClientCharacteristicConfigurationDescriptorAsync(
+        auto cccd_st = ang_ch.WriteClientCharacteristicConfigurationDescriptorAsync(
             GattClientCharacteristicConfigurationDescriptorValue::Notify).get();
+        EmitBleDbg("Notify Angle CCCD: " + GattStatusToString(cccd_st));
       }
 
       {
