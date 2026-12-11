@@ -7,6 +7,7 @@ import '../coding/geometry.dart';
 import '../coding/parser.dart';
 import '../db/archive.dart';
 import '../db/models.dart';
+import '../db/sqlite.dart';
 import '../frb_generated.dart';
 import '../importers/dxf_importer.dart';
 import '../importers/points_importer.dart';
@@ -524,6 +525,52 @@ Future<DwgExportResultDto> exportSurveyDwg({
 
 Future<String> backupDatabaseNow({required String dbPath}) =>
     RustLib.instance.api.crateApiTopoApiBackupDatabaseNow(dbPath: dbPath);
+
+Future<void> saveStationResectionReport({
+  required PlatformInt64 surveyId,
+  required PlatformInt64 stationId,
+  required String stationType,
+  required double rmsXyMm,
+  required double rmsZMm,
+  required double maxDxyMm,
+  required double scaleFactor,
+  required double deltaG0Deg,
+  required double controlDistDiffMm,
+  required List<StationResidualReportDto> residuals,
+}) => RustLib.instance.api.crateApiTopoApiSaveStationResectionReport(
+  surveyId: surveyId,
+  stationId: stationId,
+  stationType: stationType,
+  rmsXyMm: rmsXyMm,
+  rmsZMm: rmsZMm,
+  maxDxyMm: maxDxyMm,
+  scaleFactor: scaleFactor,
+  deltaG0Deg: deltaG0Deg,
+  controlDistDiffMm: controlDistDiffMm,
+  residuals: residuals,
+);
+
+Future<StationDeviationReportDto> getStationDeviationReport({
+  required PlatformInt64 surveyId,
+  required double warnThresholdMm,
+  required double failThresholdMm,
+}) => RustLib.instance.api.crateApiTopoApiGetStationDeviationReport(
+  surveyId: surveyId,
+  warnThresholdMm: warnThresholdMm,
+  failThresholdMm: failThresholdMm,
+);
+
+Future<String> exportStationReportCsv({
+  required PlatformInt64 surveyId,
+  required String outputPath,
+  required double warnThresholdMm,
+  required double failThresholdMm,
+}) => RustLib.instance.api.crateApiTopoApiExportStationReportCsv(
+  surveyId: surveyId,
+  outputPath: outputPath,
+  warnThresholdMm: warnThresholdMm,
+  failThresholdMm: failThresholdMm,
+);
 
 class DwgExportResultDto {
   final String outputPath;

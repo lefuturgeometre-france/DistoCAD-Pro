@@ -3,6 +3,9 @@ pub use crate::coding::{
     CodingRuleDto,
 };
 pub use crate::db::archive::ExportedArchiveManifest;
+pub use crate::db::sqlite::{
+    StationDeviationReportDto, StationReportItemDto, StationResidualReportDto,
+};
 pub use crate::db::models::{
     CodingProfileDto, ManualEntityDto, MeasuredPointDto, NewObservationInput, NewProjectInput,
     ProjectDto, ProjectNoteDto, ProjectPhotoDto, StationDto, SurveyDto, UnderlayDto,
@@ -613,4 +616,52 @@ pub fn export_survey_dwg(
 
 pub fn backup_database_now(db_path: String) -> Result<String, String> {
     sqlite::create_rolling_backup(&db_path, 5)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn save_station_resection_report(
+    survey_id: i64,
+    station_id: i64,
+    station_type: String,
+    rms_xy_mm: f64,
+    rms_z_mm: f64,
+    max_dxy_mm: f64,
+    scale_factor: f64,
+    delta_g0_deg: f64,
+    control_dist_diff_mm: f64,
+    residuals: Vec<StationResidualReportDto>,
+) -> Result<(), String> {
+    sqlite::save_station_report(
+        survey_id,
+        station_id,
+        &station_type,
+        rms_xy_mm,
+        rms_z_mm,
+        max_dxy_mm,
+        scale_factor,
+        delta_g0_deg,
+        control_dist_diff_mm,
+        &residuals,
+    )
+}
+
+pub fn get_station_deviation_report(
+    survey_id: i64,
+    warn_threshold_mm: f64,
+    fail_threshold_mm: f64,
+) -> Result<StationDeviationReportDto, String> {
+    sqlite::get_station_deviation_report(survey_id, warn_threshold_mm, fail_threshold_mm)
+}
+
+pub fn export_station_report_csv(
+    survey_id: i64,
+    output_path: String,
+    warn_threshold_mm: f64,
+    fail_threshold_mm: f64,
+) -> Result<String, String> {
+    let report = sqlite::get_station_deviation_report(survey_id, warn_threshold_mm, fail_threshold_mm)?;
+    let csv = sqlite::format_station_report_csv(&report);
+    std::fs::write(&output_path, csv)
+        .map_err(|e| format!("Failed to write station report CSV '{output_path}': {e}"))?;
+    Ok(output_path)
 }

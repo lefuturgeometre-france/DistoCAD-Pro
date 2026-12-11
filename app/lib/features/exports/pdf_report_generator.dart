@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../src/rust/coding/parser.dart';
 import '../../src/rust/db/models.dart';
+import '../../src/rust/db/sqlite.dart';
 
 class PdfReportGenerator {
   static double _polygonArea(List<CadPoint2D> pts) {
@@ -44,6 +45,7 @@ class PdfReportGenerator {
     required CadSceneDto cadScene,
     required List<ProjectPhotoDto> photos,
     required String outputPath,
+    StationDeviationReportDto? stationReport,
   }) async {
     final doc = pw.Document();
 
@@ -302,10 +304,104 @@ class PdfReportGenerator {
               }).toList(),
             ),
           ],
+          if (stationReport != null && stationReport.stations.isNotEmpty) ...[
+            pw.SizedBox(height: 16),
+            pw.Text(
+              'Contrôle des Stations & Écarts (${stationReport.globalStatus})',
+              style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 4),
+            pw.Text(
+              'RMS Global XY: ${stationReport.globalRmsXyMm.toStringAsFixed(2)} mm | RMS Z: ${stationReport.globalRmsZMm.toStringAsFixed(2)} mm | Max dXY: ${stationReport.globalMaxDxyMm.toStringAsFixed(2)} mm',
+              style: const pw.TextStyle(fontSize: 9),
+            ),
+            pw.SizedBox(height: 4),
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+              cellStyle: const pw.TextStyle(fontSize: 8),
+              headers: ['Station', 'Type', 'Points', 'RMS XY (mm)', 'RMS Z (mm)', 'Max (mm)', 'Statut'],
+              data: stationReport.stations.map((s) => [
+                s.stationName,
+                s.stationType,
+                '${s.pointCount}',
+                s.rmsXyMm.toStringAsFixed(2),
+                s.rmsZMm.toStringAsFixed(2),
+                s.maxDxyMm.toStringAsFixed(2),
+                s.status,
+              ]).toList(),
+            ),
+          ],
         ],
       ),
     );
 
+    final bytes = await doc.save();
+    await File(outputPath).writeAsBytes(bytes);
+    return outputPath;
+  }
+
+  static Future<String> generateStationReportPdf({
+    required String projectName,
+    required String surveyName,
+    required StationDeviationReportDto report,
+    required String outputPath,
+  }) async {
+    final doc = pw.Document();
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        build: (context) => [
+          pw.Text(
+            'DistoCAD Pro — Rapport de Stations & Écarts',
+            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Text('Projet : $projectName  |  Relevé : $surveyName',
+              style: const pw.TextStyle(fontSize: 10)),
+          pw.Text(
+            'Statut global : ${report.globalStatus}  |  RMS XY : ${report.globalRmsXyMm.toStringAsFixed(2)} mm  |  RMS Z : ${report.globalRmsZMm.toStringAsFixed(2)} mm  |  Max dXY : ${report.globalMaxDxyMm.toStringAsFixed(2)} mm',
+            style: const pw.TextStyle(fontSize: 10),
+          ),
+          pw.SizedBox(height: 12),
+          pw.TableHelper.fromTextArray(
+            headerStyle: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+            cellStyle: const pw.TextStyle(fontSize: 8),
+            headers: ['Station', 'Type', 'Xs, Ys, Zs (m)', 'G0 (°)', 'Pts', 'RMS XY', 'Max dXY', 'Statut'],
+            data: report.stations.map((s) => [
+              s.stationName,
+              s.stationType,
+              '${s.x.toStringAsFixed(3)}, ${s.y.toStringAsFixed(3)}, ${s.z.toStringAsFixed(3)}',
+              s.g0Deg.toStringAsFixed(4),
+              '${s.pointCount}',
+              '${s.rmsXyMm.toStringAsFixed(2)} mm',
+              '${s.maxDxyMm.toStringAsFixed(2)} mm',
+              s.status,
+            ]).toList(),
+          ),
+          for (final s in report.stations)
+            if (s.residuals.isNotEmpty) ...[
+              pw.SizedBox(height: 10),
+              pw.Text(
+                'Résidus de recalage — ${s.stationName}',
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+              ),
+              pw.TableHelper.fromTextArray(
+                headerStyle: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+                cellStyle: const pw.TextStyle(fontSize: 8),
+                headers: ['Repère', 'ΔX (mm)', 'ΔY (mm)', 'ΔXY (mm)', 'ΔZ (mm)'],
+                data: s.residuals.map((r) => [
+                  r.label,
+                  r.dxMm.toStringAsFixed(2),
+                  r.dyMm.toStringAsFixed(2),
+                  r.dxyMm.toStringAsFixed(2),
+                  r.dzMm.toStringAsFixed(2),
+                ]).toList(),
+              ),
+            ],
+        ],
+      ),
+    );
     final bytes = await doc.save();
     await File(outputPath).writeAsBytes(bytes);
     return outputPath;

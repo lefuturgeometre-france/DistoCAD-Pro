@@ -45,7 +45,11 @@ $$X_s = \bar{X} - k(\bar{x}\cos G_0 + \bar{y}\sin G_0), \qquad Y_s = \bar{Y} - k
 
 $$Z_s = \frac{\sum w_i \cdot (Z_i - (h_i + D_i \cos V_i - h_t))}{\sum w_i}$$
 
-6. Résidus par point $(\Delta x_i, \Delta y_i, \Delta xy_i, \Delta z_i)$ et écarts-types globaux $\text{RMS}_{XY}$ et $\text{RMS}_Z$.
+6. Résidus par point $(\Delta x_i, \Delta y_i, \Delta xy_i, \Delta z_i)$ et écarts-types globaux $\text{RMS}_{XY}$ et $\text{RMS}_Z$ :
+
+$$\Delta xy_i = \sqrt{\Delta x_i^2 + \Delta y_i^2}, \qquad \text{RMS}_{XY} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} \Delta xy_i^2}, \qquad \text{RMS}_Z = \sqrt{\frac{1}{N}\sum_{i=1}^{N} \Delta z_i^2}$$
+
+Ces indicateurs (exprimés en millimètres dans le **Rapport de Stations & Écarts**) sont comparés aux seuils `warn_threshold_mm` et `fail_threshold_mm` pour attribuer le statut `CONFORME`, `ALERTE` ou `HORS_TOLERANCE`.
 
 ---
 

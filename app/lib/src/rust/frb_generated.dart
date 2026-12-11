@@ -12,6 +12,7 @@ import 'dart:convert';
 
 import 'db/archive.dart';
 import 'db/models.dart';
+import 'db/sqlite.dart';
 import 'frb_generated.dart';
 import 'frb_generated.io.dart'
     if (dart.library.js_interop) 'frb_generated.web.dart';
@@ -77,7 +78,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 633846715;
+  int get rustContentHash => 1716843137;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -251,6 +252,13 @@ abstract class RustLibApi extends BaseApi {
     required String outSqlitePath,
   });
 
+  Future<String> crateApiTopoApiExportStationReportCsv({
+    required PlatformInt64 surveyId,
+    required String outputPath,
+    required double warnThresholdMm,
+    required double failThresholdMm,
+  });
+
   Future<String> crateApiTopoApiExportSurveyCsv({
     required PlatformInt64 surveyId,
     required String outputPath,
@@ -295,6 +303,12 @@ abstract class RustLibApi extends BaseApi {
 
   Future<PlatformInt64> crateApiTopoApiGetProjectCodingProfile({
     required PlatformInt64 projectId,
+  });
+
+  Future<StationDeviationReportDto> crateApiTopoApiGetStationDeviationReport({
+    required PlatformInt64 surveyId,
+    required double warnThresholdMm,
+    required double failThresholdMm,
   });
 
   Future<String> crateApiTopoApiGetTachymeterMenuJson();
@@ -376,6 +390,19 @@ abstract class RustLibApi extends BaseApi {
 
   Future<BigInt> crateApiTopoApiRecomputeStationPoints({
     required PlatformInt64 stationId,
+  });
+
+  Future<void> crateApiTopoApiSaveStationResectionReport({
+    required PlatformInt64 surveyId,
+    required PlatformInt64 stationId,
+    required String stationType,
+    required double rmsXyMm,
+    required double rmsZMm,
+    required double maxDxyMm,
+    required double scaleFactor,
+    required double deltaG0Deg,
+    required double controlDistDiffMm,
+    required List<StationResidualReportDto> residuals,
   });
 
   Future<void> crateApiTopoApiSaveTachymeterMenuJson({required String json});
@@ -1536,6 +1563,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiTopoApiExportStationReportCsv({
+    required PlatformInt64 surveyId,
+    required String outputPath,
+    required double warnThresholdMm,
+    required double failThresholdMm,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(surveyId, serializer);
+          sse_encode_String(outputPath, serializer);
+          sse_encode_f_64(warnThresholdMm, serializer);
+          sse_encode_f_64(failThresholdMm, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiExportStationReportCsvConstMeta,
+        argValues: [surveyId, outputPath, warnThresholdMm, failThresholdMm],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiExportStationReportCsvConstMeta =>
+      const TaskConstMeta(
+        debugName: "export_station_report_csv",
+        argNames: [
+          "surveyId",
+          "outputPath",
+          "warnThresholdMm",
+          "failThresholdMm",
+        ],
+      );
+
+  @override
   Future<String> crateApiTopoApiExportSurveyCsv({
     required PlatformInt64 surveyId,
     required String outputPath,
@@ -1553,7 +1624,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1598,7 +1669,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1655,7 +1726,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1692,7 +1763,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1727,7 +1798,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1757,7 +1828,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1787,7 +1858,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1820,7 +1891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1842,6 +1913,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<StationDeviationReportDto> crateApiTopoApiGetStationDeviationReport({
+    required PlatformInt64 surveyId,
+    required double warnThresholdMm,
+    required double failThresholdMm,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(surveyId, serializer);
+          sse_encode_f_64(warnThresholdMm, serializer);
+          sse_encode_f_64(failThresholdMm, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 38,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_station_deviation_report_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiGetStationDeviationReportConstMeta,
+        argValues: [surveyId, warnThresholdMm, failThresholdMm],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiGetStationDeviationReportConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_station_deviation_report",
+        argNames: ["surveyId", "warnThresholdMm", "failThresholdMm"],
+      );
+
+  @override
   Future<String> crateApiTopoApiGetTachymeterMenuJson() {
     return handler.executeNormal(
       NormalTask(
@@ -1850,7 +1958,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1878,7 +1986,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1915,7 +2023,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1962,7 +2070,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 42,
             port: port_,
           );
         },
@@ -2015,7 +2123,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 43,
             port: port_,
           );
         },
@@ -2046,7 +2154,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 44,
             port: port_,
           );
         },
@@ -2073,7 +2181,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 45,
             port: port_,
           );
         },
@@ -2100,7 +2208,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 46,
             port: port_,
           );
         },
@@ -2130,7 +2238,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 47,
             port: port_,
           );
         },
@@ -2163,7 +2271,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 48,
             port: port_,
           );
         },
@@ -2196,7 +2304,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 49,
             port: port_,
           );
         },
@@ -2226,7 +2334,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 50,
             port: port_,
           );
         },
@@ -2256,7 +2364,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 51,
             port: port_,
           );
         },
@@ -2289,7 +2397,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 52,
             port: port_,
           );
         },
@@ -2322,7 +2430,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 53,
             port: port_,
           );
         },
@@ -2352,7 +2460,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 52,
+            funcId: 54,
             port: port_,
           );
         },
@@ -2384,7 +2492,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 53,
+            funcId: 55,
             port: port_,
           );
         },
@@ -2419,7 +2527,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 54,
+            funcId: 56,
             port: port_,
           );
         },
@@ -2454,7 +2562,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 55,
+            funcId: 57,
             port: port_,
           );
         },
@@ -2487,7 +2595,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 56,
+            funcId: 58,
             port: port_,
           );
         },
@@ -2509,6 +2617,79 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiTopoApiSaveStationResectionReport({
+    required PlatformInt64 surveyId,
+    required PlatformInt64 stationId,
+    required String stationType,
+    required double rmsXyMm,
+    required double rmsZMm,
+    required double maxDxyMm,
+    required double scaleFactor,
+    required double deltaG0Deg,
+    required double controlDistDiffMm,
+    required List<StationResidualReportDto> residuals,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(surveyId, serializer);
+          sse_encode_i_64(stationId, serializer);
+          sse_encode_String(stationType, serializer);
+          sse_encode_f_64(rmsXyMm, serializer);
+          sse_encode_f_64(rmsZMm, serializer);
+          sse_encode_f_64(maxDxyMm, serializer);
+          sse_encode_f_64(scaleFactor, serializer);
+          sse_encode_f_64(deltaG0Deg, serializer);
+          sse_encode_f_64(controlDistDiffMm, serializer);
+          sse_encode_list_station_residual_report_dto(residuals, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 59,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiSaveStationResectionReportConstMeta,
+        argValues: [
+          surveyId,
+          stationId,
+          stationType,
+          rmsXyMm,
+          rmsZMm,
+          maxDxyMm,
+          scaleFactor,
+          deltaG0Deg,
+          controlDistDiffMm,
+          residuals,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiSaveStationResectionReportConstMeta =>
+      const TaskConstMeta(
+        debugName: "save_station_resection_report",
+        argNames: [
+          "surveyId",
+          "stationId",
+          "stationType",
+          "rmsXyMm",
+          "rmsZMm",
+          "maxDxyMm",
+          "scaleFactor",
+          "deltaG0Deg",
+          "controlDistDiffMm",
+          "residuals",
+        ],
+      );
+
+  @override
   Future<void> crateApiTopoApiSaveTachymeterMenuJson({required String json}) {
     return handler.executeNormal(
       NormalTask(
@@ -2518,7 +2699,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 57,
+            funcId: 60,
             port: port_,
           );
         },
@@ -2553,7 +2734,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 58,
+            funcId: 61,
             port: port_,
           );
         },
@@ -2588,7 +2769,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 59,
+            funcId: 62,
             port: port_,
           );
         },
@@ -2627,7 +2808,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 60,
+            funcId: 63,
             port: port_,
           );
         },
@@ -2672,7 +2853,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 61,
+            funcId: 64,
             port: port_,
           );
         },
@@ -2725,7 +2906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 62,
+            funcId: 65,
             port: port_,
           );
         },
@@ -2760,7 +2941,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 63,
+            funcId: 66,
             port: port_,
           );
         },
@@ -2793,7 +2974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 64,
+            funcId: 67,
             port: port_,
           );
         },
@@ -2824,7 +3005,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 65,
+            funcId: 68,
             port: port_,
           );
         },
@@ -3396,6 +3577,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<StationReportItemDto> dco_decode_list_station_report_item_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_station_report_item_dto)
+        .toList();
+  }
+
+  @protected
+  List<StationResidualReportDto> dco_decode_list_station_residual_report_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_station_residual_report_dto)
+        .toList();
+  }
+
+  @protected
   List<SurveyDto> dco_decode_list_survey_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_survey_dto).toList();
@@ -3616,6 +3817,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  StationDeviationReportDto dco_decode_station_deviation_report_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return StationDeviationReportDto(
+      surveyId: dco_decode_i_64(arr[0]),
+      warnThresholdMm: dco_decode_f_64(arr[1]),
+      failThresholdMm: dco_decode_f_64(arr[2]),
+      globalRmsXyMm: dco_decode_f_64(arr[3]),
+      globalRmsZMm: dco_decode_f_64(arr[4]),
+      globalMaxDxyMm: dco_decode_f_64(arr[5]),
+      globalStatus: dco_decode_String(arr[6]),
+      stations: dco_decode_list_station_report_item_dto(arr[7]),
+    );
+  }
+
+  @protected
   StationDto dco_decode_station_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -3632,6 +3853,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       g0Orientation: dco_decode_f_64(arr[7]),
       instrumentHeight: dco_decode_f_64(arr[8]),
       isActive: dco_decode_bool(arr[9]),
+    );
+  }
+
+  @protected
+  StationReportItemDto dco_decode_station_report_item_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 17)
+      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
+    return StationReportItemDto(
+      stationId: dco_decode_i_64(arr[0]),
+      stationName: dco_decode_String(arr[1]),
+      stationType: dco_decode_String(arr[2]),
+      x: dco_decode_f_64(arr[3]),
+      y: dco_decode_f_64(arr[4]),
+      z: dco_decode_f_64(arr[5]),
+      g0Deg: dco_decode_f_64(arr[6]),
+      instrumentHeight: dco_decode_f_64(arr[7]),
+      pointCount: dco_decode_i_64(arr[8]),
+      rmsXyMm: dco_decode_f_64(arr[9]),
+      rmsZMm: dco_decode_f_64(arr[10]),
+      maxDxyMm: dco_decode_f_64(arr[11]),
+      scaleFactor: dco_decode_f_64(arr[12]),
+      deltaG0Deg: dco_decode_f_64(arr[13]),
+      controlDistDiffMm: dco_decode_f_64(arr[14]),
+      status: dco_decode_String(arr[15]),
+      residuals: dco_decode_list_station_residual_report_dto(arr[16]),
+    );
+  }
+
+  @protected
+  StationResidualReportDto dco_decode_station_residual_report_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return StationResidualReportDto(
+      label: dco_decode_String(arr[0]),
+      knownX: dco_decode_f_64(arr[1]),
+      knownY: dco_decode_f_64(arr[2]),
+      knownZ: dco_decode_f_64(arr[3]),
+      measuredX: dco_decode_f_64(arr[4]),
+      measuredY: dco_decode_f_64(arr[5]),
+      measuredZ: dco_decode_f_64(arr[6]),
+      dxMm: dco_decode_f_64(arr[7]),
+      dyMm: dco_decode_f_64(arr[8]),
+      dxyMm: dco_decode_f_64(arr[9]),
+      dzMm: dco_decode_f_64(arr[10]),
     );
   }
 
@@ -4451,6 +4720,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<StationReportItemDto> sse_decode_list_station_report_item_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <StationReportItemDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_station_report_item_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<StationResidualReportDto> sse_decode_list_station_residual_report_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <StationResidualReportDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_station_residual_report_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<SurveyDto> sse_decode_list_survey_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4766,6 +5063,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  StationDeviationReportDto sse_decode_station_deviation_report_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_surveyId = sse_decode_i_64(deserializer);
+    var var_warnThresholdMm = sse_decode_f_64(deserializer);
+    var var_failThresholdMm = sse_decode_f_64(deserializer);
+    var var_globalRmsXyMm = sse_decode_f_64(deserializer);
+    var var_globalRmsZMm = sse_decode_f_64(deserializer);
+    var var_globalMaxDxyMm = sse_decode_f_64(deserializer);
+    var var_globalStatus = sse_decode_String(deserializer);
+    var var_stations = sse_decode_list_station_report_item_dto(deserializer);
+    return StationDeviationReportDto(
+      surveyId: var_surveyId,
+      warnThresholdMm: var_warnThresholdMm,
+      failThresholdMm: var_failThresholdMm,
+      globalRmsXyMm: var_globalRmsXyMm,
+      globalRmsZMm: var_globalRmsZMm,
+      globalMaxDxyMm: var_globalMaxDxyMm,
+      globalStatus: var_globalStatus,
+      stations: var_stations,
+    );
+  }
+
+  @protected
   StationDto sse_decode_station_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_i_64(deserializer);
@@ -4789,6 +5111,82 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       g0Orientation: var_g0Orientation,
       instrumentHeight: var_instrumentHeight,
       isActive: var_isActive,
+    );
+  }
+
+  @protected
+  StationReportItemDto sse_decode_station_report_item_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_stationId = sse_decode_i_64(deserializer);
+    var var_stationName = sse_decode_String(deserializer);
+    var var_stationType = sse_decode_String(deserializer);
+    var var_x = sse_decode_f_64(deserializer);
+    var var_y = sse_decode_f_64(deserializer);
+    var var_z = sse_decode_f_64(deserializer);
+    var var_g0Deg = sse_decode_f_64(deserializer);
+    var var_instrumentHeight = sse_decode_f_64(deserializer);
+    var var_pointCount = sse_decode_i_64(deserializer);
+    var var_rmsXyMm = sse_decode_f_64(deserializer);
+    var var_rmsZMm = sse_decode_f_64(deserializer);
+    var var_maxDxyMm = sse_decode_f_64(deserializer);
+    var var_scaleFactor = sse_decode_f_64(deserializer);
+    var var_deltaG0Deg = sse_decode_f_64(deserializer);
+    var var_controlDistDiffMm = sse_decode_f_64(deserializer);
+    var var_status = sse_decode_String(deserializer);
+    var var_residuals = sse_decode_list_station_residual_report_dto(
+      deserializer,
+    );
+    return StationReportItemDto(
+      stationId: var_stationId,
+      stationName: var_stationName,
+      stationType: var_stationType,
+      x: var_x,
+      y: var_y,
+      z: var_z,
+      g0Deg: var_g0Deg,
+      instrumentHeight: var_instrumentHeight,
+      pointCount: var_pointCount,
+      rmsXyMm: var_rmsXyMm,
+      rmsZMm: var_rmsZMm,
+      maxDxyMm: var_maxDxyMm,
+      scaleFactor: var_scaleFactor,
+      deltaG0Deg: var_deltaG0Deg,
+      controlDistDiffMm: var_controlDistDiffMm,
+      status: var_status,
+      residuals: var_residuals,
+    );
+  }
+
+  @protected
+  StationResidualReportDto sse_decode_station_residual_report_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_label = sse_decode_String(deserializer);
+    var var_knownX = sse_decode_f_64(deserializer);
+    var var_knownY = sse_decode_f_64(deserializer);
+    var var_knownZ = sse_decode_f_64(deserializer);
+    var var_measuredX = sse_decode_f_64(deserializer);
+    var var_measuredY = sse_decode_f_64(deserializer);
+    var var_measuredZ = sse_decode_f_64(deserializer);
+    var var_dxMm = sse_decode_f_64(deserializer);
+    var var_dyMm = sse_decode_f_64(deserializer);
+    var var_dxyMm = sse_decode_f_64(deserializer);
+    var var_dzMm = sse_decode_f_64(deserializer);
+    return StationResidualReportDto(
+      label: var_label,
+      knownX: var_knownX,
+      knownY: var_knownY,
+      knownZ: var_knownZ,
+      measuredX: var_measuredX,
+      measuredY: var_measuredY,
+      measuredZ: var_measuredZ,
+      dxMm: var_dxMm,
+      dyMm: var_dyMm,
+      dxyMm: var_dxyMm,
+      dzMm: var_dzMm,
     );
   }
 
@@ -5491,6 +5889,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_station_report_item_dto(
+    List<StationReportItemDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_station_report_item_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_station_residual_report_dto(
+    List<StationResidualReportDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_station_residual_report_dto(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_survey_dto(
     List<SurveyDto> self,
     SseSerializer serializer,
@@ -5718,6 +6140,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_station_deviation_report_dto(
+    StationDeviationReportDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.surveyId, serializer);
+    sse_encode_f_64(self.warnThresholdMm, serializer);
+    sse_encode_f_64(self.failThresholdMm, serializer);
+    sse_encode_f_64(self.globalRmsXyMm, serializer);
+    sse_encode_f_64(self.globalRmsZMm, serializer);
+    sse_encode_f_64(self.globalMaxDxyMm, serializer);
+    sse_encode_String(self.globalStatus, serializer);
+    sse_encode_list_station_report_item_dto(self.stations, serializer);
+  }
+
+  @protected
   void sse_encode_station_dto(StationDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self.id, serializer);
@@ -5730,6 +6168,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_64(self.g0Orientation, serializer);
     sse_encode_f_64(self.instrumentHeight, serializer);
     sse_encode_bool(self.isActive, serializer);
+  }
+
+  @protected
+  void sse_encode_station_report_item_dto(
+    StationReportItemDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.stationId, serializer);
+    sse_encode_String(self.stationName, serializer);
+    sse_encode_String(self.stationType, serializer);
+    sse_encode_f_64(self.x, serializer);
+    sse_encode_f_64(self.y, serializer);
+    sse_encode_f_64(self.z, serializer);
+    sse_encode_f_64(self.g0Deg, serializer);
+    sse_encode_f_64(self.instrumentHeight, serializer);
+    sse_encode_i_64(self.pointCount, serializer);
+    sse_encode_f_64(self.rmsXyMm, serializer);
+    sse_encode_f_64(self.rmsZMm, serializer);
+    sse_encode_f_64(self.maxDxyMm, serializer);
+    sse_encode_f_64(self.scaleFactor, serializer);
+    sse_encode_f_64(self.deltaG0Deg, serializer);
+    sse_encode_f_64(self.controlDistDiffMm, serializer);
+    sse_encode_String(self.status, serializer);
+    sse_encode_list_station_residual_report_dto(self.residuals, serializer);
+  }
+
+  @protected
+  void sse_encode_station_residual_report_dto(
+    StationResidualReportDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.label, serializer);
+    sse_encode_f_64(self.knownX, serializer);
+    sse_encode_f_64(self.knownY, serializer);
+    sse_encode_f_64(self.knownZ, serializer);
+    sse_encode_f_64(self.measuredX, serializer);
+    sse_encode_f_64(self.measuredY, serializer);
+    sse_encode_f_64(self.measuredZ, serializer);
+    sse_encode_f_64(self.dxMm, serializer);
+    sse_encode_f_64(self.dyMm, serializer);
+    sse_encode_f_64(self.dxyMm, serializer);
+    sse_encode_f_64(self.dzMm, serializer);
   }
 
   @protected

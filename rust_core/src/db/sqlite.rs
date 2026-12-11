@@ -220,6 +220,21 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS station_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            survey_id INTEGER NOT NULL,
+            station_id INTEGER NOT NULL,
+            station_type TEXT NOT NULL DEFAULT 'INITIALE',
+            rms_xy_mm REAL NOT NULL DEFAULT 0.0,
+            rms_z_mm REAL NOT NULL DEFAULT 0.0,
+            max_dxy_mm REAL NOT NULL DEFAULT 0.0,
+            scale_factor REAL NOT NULL DEFAULT 1.0,
+            delta_g0_deg REAL NOT NULL DEFAULT 0.0,
+            control_dist_diff_mm REAL NOT NULL DEFAULT 0.0,
+            residuals_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL
+        );
         ",
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
@@ -2055,4 +2070,356 @@ pub(crate) fn create_rolling_backup_on(
 
 pub fn create_rolling_backup(db_path: &str, max_backups: usize) -> Result<String, String> {
     with_conn(|conn| create_rolling_backup_on(conn, db_path, max_backups))
+}
+
+// --- Station Deviation Report ---
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StationResidualReportDto {
+    pub label: String,
+    pub known_x: f64,
+    pub known_y: f64,
+    pub known_z: f64,
+    pub measured_x: f64,
+    pub measured_y: f64,
+    pub measured_z: f64,
+    pub dx_mm: f64,
+    pub dy_mm: f64,
+    pub dxy_mm: f64,
+    pub dz_mm: f64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StationReportItemDto {
+    pub station_id: i64,
+    pub station_name: String,
+    pub station_type: String,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub g0_deg: f64,
+    pub instrument_height: f64,
+    pub point_count: i64,
+    pub rms_xy_mm: f64,
+    pub rms_z_mm: f64,
+    pub max_dxy_mm: f64,
+    pub scale_factor: f64,
+    pub delta_g0_deg: f64,
+    pub control_dist_diff_mm: f64,
+    pub status: String,
+    pub residuals: Vec<StationResidualReportDto>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StationDeviationReportDto {
+    pub survey_id: i64,
+    pub warn_threshold_mm: f64,
+    pub fail_threshold_mm: f64,
+    pub global_rms_xy_mm: f64,
+    pub global_rms_z_mm: f64,
+    pub global_max_dxy_mm: f64,
+    pub global_status: String,
+    pub stations: Vec<StationReportItemDto>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn save_station_report_on(
+    conn: &mut Connection,
+    survey_id: i64,
+    station_id: i64,
+    station_type: &str,
+    rms_xy_mm: f64,
+    rms_z_mm: f64,
+    max_dxy_mm: f64,
+    scale_factor: f64,
+    delta_g0_deg: f64,
+    control_dist_diff_mm: f64,
+    residuals: &[StationResidualReportDto],
+) -> Result<(), String> {
+    let json = serde_json::to_string(residuals)
+        .map_err(|e| format!("Failed to serialize residuals: {e}"))?;
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "DELETE FROM station_reports WHERE survey_id = ?1 AND station_id = ?2",
+        params![survey_id, station_id],
+    )
+    .map_err(|e| format!("Failed to clear old station report: {e}"))?;
+    conn.execute(
+        "INSERT INTO station_reports (survey_id, station_id, station_type, rms_xy_mm, rms_z_mm, max_dxy_mm, scale_factor, delta_g0_deg, control_dist_diff_mm, residuals_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            survey_id,
+            station_id,
+            station_type,
+            rms_xy_mm,
+            rms_z_mm,
+            max_dxy_mm,
+            scale_factor,
+            delta_g0_deg,
+            control_dist_diff_mm,
+            json,
+            now
+        ],
+    )
+    .map_err(|e| format!("Failed to insert station report: {e}"))?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn save_station_report(
+    survey_id: i64,
+    station_id: i64,
+    station_type: &str,
+    rms_xy_mm: f64,
+    rms_z_mm: f64,
+    max_dxy_mm: f64,
+    scale_factor: f64,
+    delta_g0_deg: f64,
+    control_dist_diff_mm: f64,
+    residuals: &[StationResidualReportDto],
+) -> Result<(), String> {
+    with_conn(|conn| {
+        save_station_report_on(
+            conn,
+            survey_id,
+            station_id,
+            station_type,
+            rms_xy_mm,
+            rms_z_mm,
+            max_dxy_mm,
+            scale_factor,
+            delta_g0_deg,
+            control_dist_diff_mm,
+            residuals,
+        )
+    })
+}
+
+fn classify_deviation(val_mm: f64, warn_mm: f64, fail_mm: f64) -> &'static str {
+    if val_mm > fail_mm {
+        "HORS_TOLERANCE"
+    } else if val_mm > warn_mm {
+        "ALERTE"
+    } else {
+        "CONFORME"
+    }
+}
+
+pub(crate) fn get_station_deviation_report_on(
+    conn: &Connection,
+    survey_id: i64,
+    warn_threshold_mm: f64,
+    fail_threshold_mm: f64,
+) -> Result<StationDeviationReportDto, String> {
+    let stations = list_survey_stations_on(conn, survey_id)?;
+    let mut items = Vec::with_capacity(stations.len());
+
+    let mut sum_sq_xy = 0.0;
+    let mut sum_sq_z = 0.0;
+    let mut resected_count = 0usize;
+    let mut global_max = 0.0_f64;
+
+    for st in stations {
+        let pt_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM observations WHERE station_id = ?1",
+                params![st.id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT station_type, rms_xy_mm, rms_z_mm, max_dxy_mm, scale_factor, delta_g0_deg, control_dist_diff_mm, residuals_json
+                 FROM station_reports WHERE survey_id = ?1 AND station_id = ?2 ORDER BY id DESC LIMIT 1",
+            )
+            .map_err(|e| format!("Failed to prepare station_reports query: {e}"))?;
+
+        let rep = stmt.query_row(params![survey_id, st.id], |row| {
+            let st_type: String = row.get(0)?;
+            let rms_xy: f64 = row.get(1)?;
+            let rms_z: f64 = row.get(2)?;
+            let max_dxy: f64 = row.get(3)?;
+            let scale: f64 = row.get(4)?;
+            let dg0: f64 = row.get(5)?;
+            let ddist: f64 = row.get(6)?;
+            let res_json: String = row.get(7)?;
+            Ok((st_type, rms_xy, rms_z, max_dxy, scale, dg0, ddist, res_json))
+        });
+
+        let (station_type, rms_xy_mm, rms_z_mm, max_dxy_mm, scale_factor, delta_g0_deg, control_dist_diff_mm, residuals) =
+            match rep {
+                Ok((t, rxy, rz, mxy, sc, dg0, ddist, json)) => {
+                    let parsed: Vec<StationResidualReportDto> =
+                        serde_json::from_str(&json).unwrap_or_default();
+                    (t, rxy, rz, mxy, sc, dg0, ddist, parsed)
+                }
+                Err(_) => ("INITIALE".to_string(), 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, Vec::new()),
+            };
+
+        let check_val = max_dxy_mm.max(control_dist_diff_mm.abs());
+        if station_type != "INITIALE" {
+            sum_sq_xy += rms_xy_mm * rms_xy_mm;
+            sum_sq_z += rms_z_mm * rms_z_mm;
+            resected_count += 1;
+            global_max = global_max.max(check_val);
+        }
+
+        items.push(StationReportItemDto {
+            station_id: st.id,
+            station_name: st.name,
+            station_type,
+            x: st.x,
+            y: st.y,
+            z: st.z,
+            g0_deg: st.g0_orientation.to_degrees(),
+            instrument_height: st.instrument_height,
+            point_count: pt_count,
+            rms_xy_mm,
+            rms_z_mm,
+            max_dxy_mm,
+            scale_factor,
+            delta_g0_deg,
+            control_dist_diff_mm,
+            status: classify_deviation(check_val, warn_threshold_mm, fail_threshold_mm).to_string(),
+            residuals,
+        });
+    }
+
+    let global_rms_xy_mm = if resected_count > 0 {
+        (sum_sq_xy / resected_count as f64).sqrt()
+    } else {
+        0.0
+    };
+    let global_rms_z_mm = if resected_count > 0 {
+        (sum_sq_z / resected_count as f64).sqrt()
+    } else {
+        0.0
+    };
+    let global_status = classify_deviation(global_max, warn_threshold_mm, fail_threshold_mm).to_string();
+
+    Ok(StationDeviationReportDto {
+        survey_id,
+        warn_threshold_mm,
+        fail_threshold_mm,
+        global_rms_xy_mm,
+        global_rms_z_mm,
+        global_max_dxy_mm: global_max,
+        global_status,
+        stations: items,
+    })
+}
+
+pub fn get_station_deviation_report(
+    survey_id: i64,
+    warn_threshold_mm: f64,
+    fail_threshold_mm: f64,
+) -> Result<StationDeviationReportDto, String> {
+    with_conn(|conn| {
+        get_station_deviation_report_on(conn, survey_id, warn_threshold_mm, fail_threshold_mm)
+    })
+}
+
+pub fn format_station_report_csv(report: &StationDeviationReportDto) -> String {
+    let mut out = String::from("Station;Type;X(m);Y(m);Z(m);G0(deg);hi(m);Points;RMS_XY(mm);RMS_Z(mm);Max_dXY(mm);Echelle;DeltaG0(deg);CtrlDist(mm);Statut\n");
+    for s in &report.stations {
+        out.push_str(&format!(
+            "{};{};{:.3};{:.3};{:.3};{:.4};{:.3};{};{:.2};{:.2};{:.2};{:.6};{:.4};{:.2};{}\n",
+            s.station_name,
+            s.station_type,
+            s.x,
+            s.y,
+            s.z,
+            s.g0_deg,
+            s.instrument_height,
+            s.point_count,
+            s.rms_xy_mm,
+            s.rms_z_mm,
+            s.max_dxy_mm,
+            s.scale_factor,
+            s.delta_g0_deg,
+            s.control_dist_diff_mm,
+            s.status
+        ));
+        for r in &s.residuals {
+            out.push_str(&format!(
+                "  RESIDU {};{};{:.3};{:.3};{:.3};{:.3};{:.3};{:.3};dX={:.2};dY={:.2};dXY={:.2};dZ={:.2}\n",
+                s.station_name,
+                r.label,
+                r.known_x,
+                r.known_y,
+                r.known_z,
+                r.measured_x,
+                r.measured_y,
+                r.measured_z,
+                r.dx_mm,
+                r.dy_mm,
+                r.dxy_mm,
+                r.dz_mm
+            ));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod station_report_tests {
+    use super::*;
+
+    #[test]
+    fn test_station_deviation_report_and_csv() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        setup_schema(&mut conn).unwrap();
+        let proj = create_project_on(
+            &mut conn,
+            NewProjectInput {
+                name: "Test Report".to_string(),
+                project_type: "COMPLET".to_string(),
+                client_name: "".to_string(),
+                address: "".to_string(),
+                notes: "".to_string(),
+                reference_code: "".to_string(),
+            },
+        )
+        .unwrap();
+        let survey = list_surveys_on(&conn, proj.id).unwrap().remove(0);
+        let st1 = list_survey_stations_on(&conn, survey.id).unwrap().remove(0);
+
+        save_station_report_on(
+            &mut conn,
+            survey.id,
+            st1.id,
+            "LIBRE_HELMERT",
+            2.1,
+            1.4,
+            3.2,
+            1.0,
+            0.0,
+            0.0,
+            &[StationResidualReportDto {
+                label: "REP1".to_string(),
+                known_x: 1005.0,
+                known_y: 1000.0,
+                known_z: 100.0,
+                measured_x: 1005.002,
+                measured_y: 1000.002,
+                measured_z: 100.001,
+                dx_mm: 2.0,
+                dy_mm: 2.0,
+                dxy_mm: 2.83,
+                dz_mm: 1.0,
+            }],
+        )
+        .unwrap();
+
+        let rep = get_station_deviation_report_on(&conn, survey.id, 5.0, 10.0).unwrap();
+        assert_eq!(rep.stations.len(), 1);
+        assert_eq!(rep.global_status, "CONFORME");
+        assert!((rep.global_max_dxy_mm - 3.2).abs() < 1e-6);
+
+        let csv = format_station_report_csv(&rep);
+        assert!(csv.contains("LIBRE_HELMERT"));
+        assert!(csv.contains("RESIDU"));
+        assert!(csv.contains("REP1"));
+    }
 }

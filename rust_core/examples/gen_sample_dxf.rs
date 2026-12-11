@@ -1,0 +1,138 @@
+use rust_core::coding::parse_survey_coding;
+use rust_core::coding::parser::default_coding_rules;
+use rust_core::db::models::{ManualEntityDto, MeasuredPointDto, StationDto};
+use rust_core::exporters::dxf_exporter::{generate_dxf_string, validate_dxf_string};
+
+fn main() {
+    let station = StationDto {
+        id: 1,
+        project_id: 1,
+        survey_id: 1,
+        name: "ST1".to_string(),
+        x: 1000.0,
+        y: 1000.0,
+        z: 100.0,
+        g0_orientation: 0.0,
+        instrument_height: 1.5,
+        is_active: true,
+    };
+    let pts = vec![
+        MeasuredPointDto {
+            observation_id: 1,
+            project_id: 1,
+            survey_id: 1,
+            station_id: 1,
+            point_number: "P1".to_string(),
+            hz_rad: 0.0,
+            v_rad: 1.57,
+            slope_dist: 5.0,
+            target_height: 1.5,
+            code: "2102".to_string(),
+            label: "Coin NO".to_string(),
+            mode: "plan".to_string(),
+            timestamp: "2026-12-11".to_string(),
+            x: 1000.0,
+            y: 1006.0,
+            z: 100.0,
+            is_reference_point: true,
+        },
+        MeasuredPointDto {
+            observation_id: 2,
+            project_id: 1,
+            survey_id: 1,
+            station_id: 1,
+            point_number: "P2".to_string(),
+            hz_rad: 0.5,
+            v_rad: 1.57,
+            slope_dist: 6.0,
+            target_height: 1.5,
+            code: "2112".to_string(),
+            label: "Coin NE".to_string(),
+            mode: "plan".to_string(),
+            timestamp: "2026-12-11".to_string(),
+            x: 1008.0,
+            y: 1006.0,
+            z: 100.0,
+            is_reference_point: false,
+        },
+        MeasuredPointDto {
+            observation_id: 3,
+            project_id: 1,
+            survey_id: 1,
+            station_id: 1,
+            point_number: "P3".to_string(),
+            hz_rad: 1.0,
+            v_rad: 1.57,
+            slope_dist: 6.0,
+            target_height: 1.5,
+            code: "2112".to_string(),
+            label: "Coin SE".to_string(),
+            mode: "plan".to_string(),
+            timestamp: "2026-12-11".to_string(),
+            x: 1008.0,
+            y: 1000.0,
+            z: 100.0,
+            is_reference_point: false,
+        },
+        MeasuredPointDto {
+            observation_id: 4,
+            project_id: 1,
+            survey_id: 1,
+            station_id: 1,
+            point_number: "P4".to_string(),
+            hz_rad: 1.5,
+            v_rad: 1.57,
+            slope_dist: 5.0,
+            target_height: 1.5,
+            code: "2132".to_string(),
+            label: "Coin SO".to_string(),
+            mode: "plan".to_string(),
+            timestamp: "2026-12-11".to_string(),
+            x: 1000.0,
+            y: 1000.0,
+            z: 100.0,
+            is_reference_point: false,
+        },
+        MeasuredPointDto {
+            observation_id: 5,
+            project_id: 1,
+            survey_id: 1,
+            station_id: 1,
+            point_number: "P5".to_string(),
+            hz_rad: 0.7,
+            v_rad: 1.57,
+            slope_dist: 4.0,
+            target_height: 1.5,
+            code: "3444 1.2".to_string(),
+            label: "Arbre".to_string(),
+            mode: "plan".to_string(),
+            timestamp: "2026-12-11".to_string(),
+            x: 1004.0,
+            y: 1003.0,
+            z: 100.15,
+            is_reference_point: false,
+        },
+    ];
+    let rules = default_coding_rules();
+    let scene = parse_survey_coding(&pts, &rules);
+    let manual = vec![ManualEntityDto {
+        id: 1,
+        survey_id: 1,
+        entity_type: "TEXT_FREE".to_string(),
+        point_ids_json: "[]".to_string(),
+        layer_name: "MANUEL".to_string(),
+        text_content: "DistoCAD Pro - Test AutoCAD R12".to_string(),
+        color: "#FFB300".to_string(),
+        x: 1001.5,
+        y: 1004.5,
+        z: 100.0,
+        angle_deg: 0.0,
+        font_size: 14.0,
+    }];
+
+    let dxf = generate_dxf_string(&[station], &pts, &manual, &scene, "PLAN", 3, None);
+    let ent_count = validate_dxf_string(&dxf).expect("Sample DXF validation failed");
+    let out_path = "../test_autocad_sample.dxf";
+    std::fs::write(out_path, dxf).expect("Failed to write test_autocad_sample.dxf");
+    println!("Generated {out_path} ({ent_count} entities, AC1009/R12 validated)");
+}

@@ -187,8 +187,19 @@ class RealDistoService extends DistoHardwareService {
     _status = _status.copyWith(connectionState: DistoConnectionState.scanning);
     _connStateCtrl.add(DistoConnectionState.scanning);
     notifyListeners();
-    await _ensurePermissions();
-    await _methodChannel.invokeMethod('scan');
+    try {
+      await _ensurePermissions();
+      await _methodChannel.invokeMethod('scan');
+    } on PlatformException catch (e) {
+      _status = _status.copyWith(
+        isConnected: false,
+        connectionState: DistoConnectionState.disconnected,
+      );
+      _connStateCtrl.add(DistoConnectionState.disconnected);
+      DiagnosticsService.instance
+          .log('BLE_ERR', 'Scan impossible (${e.code}): ${e.message}');
+      notifyListeners();
+    }
   }
 
   @override

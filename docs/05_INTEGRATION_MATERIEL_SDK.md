@@ -52,3 +52,6 @@ Deux implémentations interchangeables existent :
 - **Le DISTO n'apparaît pas au scan** : vérifiez que le Bluetooth du DISTO X4 est actif, que l'appareil n'est pas déjà appairé avec *Leica DISTO Plan* en arrière-plan, et que les permissions Bluetooth + Localisation sont accordées sur Android.
 - **Inclinaison DST 360 hors tolérance** : ouvrez l'assistant **Mise en station P2P** et ajustez le trépied jusqu'à ce que le niveau à bulle virtuel passe au vert.
 - **Vérifier les trames reçues** : ouvrez **Logs & Diagnostic** (icône terminal) pour consulter chaque trame brute `Hz`, `V`, `Di` et exporter le journal en `.txt`.
+- **Crash Bluetooth Windows (`abort() has been called`) & `Nuget.exe`** :
+  - Le plugin C++ (`app/windows/runner/leica_disto_plugin.cpp`) initialise WinRT via `SafeInitWinRt()` et encapsule tous les appels et callbacks BLE/GATT dans des blocs `try/catch (const winrt::hresult_error&)`. Si le Bluetooth Windows est éteint ou absent, l'application remonte une erreur propre dans le journal de diagnostic sans jamais planter.
+  - La dépendance `permission_handler_windows` requiert `nuget.exe` dans le `PATH` lors du build Windows (`winget install Microsoft.NuGet`).

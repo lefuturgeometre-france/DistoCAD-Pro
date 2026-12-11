@@ -54,6 +54,13 @@ Cliquez sur **Changer de station / Recalage** dans le sélecteur de station. Deu
      - **Rouge** : $> 10\text{ mm}$ (à revérifier)
    - Validez pour activer la nouvelle station.
 
+### Rapport des écarts de stations & Contrôle topographique
+Cliquez sur **Rapport Écarts Stations** (dans le sélecteur de stations ou sur un relevé de la Fiche Projet) pour consulter :
+- La liste de toutes les stations (`INITIALE`, `RETOUR`, `LIBRE_HELMERT`), leurs coordonnées $(X_s, Y_s, Z_s)$, $G_0$, $h_i$ et le nombre de points levés.
+- Les résidus détaillés ($\Delta X, \Delta Y, \Delta XY, \Delta Z$ en mm) pour chaque repère visé ainsi que les contrôles de fermeture ($\Delta G_0$, écart de distance).
+- Le statut automatique selon les seuils configurables (par défaut $5\text{ mm}$ Alerte, $10\text{ mm}$ Tolérance) : **`CONFORME`**, **`ALERTE`** ou **`HORS_TOLERANCE`**.
+- L'export dédié en **PDF** ou **CSV** (également inclus automatiquement dans le Rapport PDF complet du projet).
+
 ---
 
 ## 4. Mesure & Codification Tachéomètre

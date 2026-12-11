@@ -211,6 +211,11 @@ class _ExportDialogState extends State<ExportDialog> {
       _statusMsg = null;
     });
     try {
+      final stationReport = await rust_api.getStationDeviationReport(
+        surveyId: survey.id,
+        warnThresholdMm: 5.0,
+        failThresholdMm: 10.0,
+      );
       await PdfReportGenerator.generatePdf(
         project: project,
         survey: survey,
@@ -219,6 +224,7 @@ class _ExportDialogState extends State<ExportDialog> {
         cadScene: widget.controller.cadScene,
         photos: widget.controller.photos,
         outputPath: path,
+        stationReport: stationReport,
       );
       setState(() => _statusMsg = 'Rapport PDF généré : $path');
     } catch (e) {

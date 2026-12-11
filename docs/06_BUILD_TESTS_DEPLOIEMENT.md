@@ -75,6 +75,7 @@ Le pipeline CI/CD exécute automatiquement à chaque `push` / `pull_request` sur
 
 ## 4. Fonctionnement & Mise à jour du convertisseur DWG intégré
 
-- **Moteur par défaut** : **LibreDWG 0.15** (`dxf2dwg.exe` et ses 4 DLLs `libredwg-0.dll`, `libiconv-2.dll`, `libpcre2-8-0.dll`, `libpcre2-16-0.dll`) placé dans `packaging/windows/bin/libredwg/` (téléchargé automatiquement en CI, ignoré par Git).
+- **Format DXF garanti compatible AutoCAD (`rust_core/src/exporters/dxf_exporter.rs`)** : généré via la crate Rust `dxf` (version **R12 / AC1009** par défaut, fins de ligne CRLF, séparateur décimal `.`, noms de calques assainis `A-Z0-9_-`, filtrage `NaN`/`Infinity`, polylignes à $\ge 2$ sommets distincts, blocs définis dans `BLOCKS`) et validé par re-parsing strict (`validate_dxf_string`) dans `cargo test`.
+- **Moteur DWG par défaut** : **LibreDWG 0.15** (`dxf2dwg.exe` et ses 4 DLLs `libredwg-0.dll`, `libiconv-2.dll`, `libpcre2-8-0.dll`, `libpcre2-16-0.dll`) placé dans `packaging/windows/bin/libredwg/` (téléchargé automatiquement en CI, ignoré par Git). Avant chaque conversion DWG, `dwg_converter.rs` valide l'intégrité du DXF source.
 - **Mise à jour** : remplacez les binaires de `packaging/windows/bin/libredwg/` par une nouvelle release officielle de LibreDWG et recompilez `flutter build windows --release`.
-- **Option ODA File Converter** : dans la fenêtre d'export, il reste possible de renseigner le chemin vers `ODAFileConverter.exe` pour utiliser le moteur ODA à la place de LibreDWG.
+- **Option ODA File Converter** : pour une compatibilité AutoCAD DWG 2018 maximale, il est recommandé de renseigner le chemin vers `ODAFileConverter.exe` dans la fenêtre d'export (prioritaire sur LibreDWG s'il est configuré).

@@ -6,6 +6,7 @@ import '../hardware/disto_hardware_service.dart';
 import '../projects/topo_project_controller.dart';
 import 'helmert_resection_dialog.dart';
 import 'p2p_leveling_dialog.dart';
+import 'station_report_dialog.dart';
 
 class StationSelector extends StatelessWidget {
   final TopoProjectController controller;
@@ -212,6 +213,15 @@ class StationSelector extends StatelessWidget {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          onPressed: () => showDialog(
+            context: context,
+            builder: (_) => StationReportDialog(controller: controller),
+          ),
+          icon: const Icon(Icons.assessment_outlined, size: 17),
+          label: const Text('Rapport Écarts Stations'),
         ),
       ],
     );

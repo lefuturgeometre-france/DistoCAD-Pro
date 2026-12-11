@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::exporters::dxf_exporter::validate_dxf_string;
+
 #[derive(Debug, Clone)]
 pub struct DwgConversionResult {
     pub output_path: String,
@@ -86,6 +88,9 @@ pub fn convert_dxf_to_dwg(
     if !dxf.is_file() {
         return Err(format!("Fichier DXF source introuvable : {dxf_path}"));
     }
+    let dxf_content = std::fs::read_to_string(dxf)
+        .map_err(|e| format!("Impossible de lire le DXF source '{dxf_path}': {e}"))?;
+    validate_dxf_string(&dxf_content)?;
 
     if let Some(parent) = Path::new(dwg_path).parent() {
         if !parent.as_os_str().is_empty() {

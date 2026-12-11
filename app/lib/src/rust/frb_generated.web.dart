@@ -15,6 +15,7 @@ import 'dart:convert';
 
 import 'db/archive.dart';
 import 'db/models.dart';
+import 'db/sqlite.dart';
 import 'frb_generated.dart';
 import 'importers/dxf_importer.dart';
 import 'importers/points_importer.dart';
@@ -215,6 +216,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StationDto> dco_decode_list_station_dto(dynamic raw);
 
   @protected
+  List<StationReportItemDto> dco_decode_list_station_report_item_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<StationResidualReportDto> dco_decode_list_station_residual_report_dto(
+    dynamic raw,
+  );
+
+  @protected
   List<SurveyDto> dco_decode_list_survey_dto(dynamic raw);
 
   @protected
@@ -260,7 +271,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StakeoutResultDto dco_decode_stakeout_result_dto(dynamic raw);
 
   @protected
+  StationDeviationReportDto dco_decode_station_deviation_report_dto(
+    dynamic raw,
+  );
+
+  @protected
   StationDto dco_decode_station_dto(dynamic raw);
+
+  @protected
+  StationReportItemDto dco_decode_station_report_item_dto(dynamic raw);
+
+  @protected
+  StationResidualReportDto dco_decode_station_residual_report_dto(dynamic raw);
 
   @protected
   SurveyDto dco_decode_survey_dto(dynamic raw);
@@ -508,6 +530,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StationDto> sse_decode_list_station_dto(SseDeserializer deserializer);
 
   @protected
+  List<StationReportItemDto> sse_decode_list_station_report_item_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<StationResidualReportDto> sse_decode_list_station_residual_report_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SurveyDto> sse_decode_list_survey_dto(SseDeserializer deserializer);
 
   @protected
@@ -561,7 +593,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  StationDeviationReportDto sse_decode_station_deviation_report_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   StationDto sse_decode_station_dto(SseDeserializer deserializer);
+
+  @protected
+  StationReportItemDto sse_decode_station_report_item_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StationResidualReportDto sse_decode_station_residual_report_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SurveyDto sse_decode_survey_dto(SseDeserializer deserializer);
@@ -885,6 +932,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_station_report_item_dto(
+    List<StationReportItemDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_station_residual_report_dto(
+    List<StationResidualReportDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_survey_dto(
     List<SurveyDto> self,
     SseSerializer serializer,
@@ -969,7 +1028,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_station_deviation_report_dto(
+    StationDeviationReportDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_station_dto(StationDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_station_report_item_dto(
+    StationReportItemDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_station_residual_report_dto(
+    StationResidualReportDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_survey_dto(SurveyDto self, SseSerializer serializer);

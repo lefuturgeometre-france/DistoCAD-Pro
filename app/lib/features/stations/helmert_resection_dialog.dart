@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants.dart';
 import '../../src/rust/db/models.dart';
+import '../../src/rust/api/topo_api.dart' as rust_api;
+import '../../src/rust/db/sqlite.dart';
 import '../../src/rust/math/auto_match.dart';
 import '../../src/rust/math/helmert.dart';
 import '../hardware/disto_hardware_service.dart';
@@ -160,6 +162,21 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
       station: st,
       newG0Rad: g0,
     );
+    final sid = widget.controller.activeSurvey?.id;
+    if (sid != null) {
+      await rust_api.saveStationResectionReport(
+        surveyId: sid,
+        stationId: st.id,
+        stationType: 'RETOUR',
+        rmsXyMm: (_modeADeltaDistMm ?? 0.0).abs(),
+        rmsZMm: 0.0,
+        maxDxyMm: (_modeADeltaDistMm ?? 0.0).abs(),
+        scaleFactor: 1.0,
+        deltaG0Deg: _modeADeltaG0Deg ?? 0.0,
+        controlDistDiffMm: _modeADeltaDistMm ?? 0.0,
+        residuals: const [],
+      );
+    }
     if (mounted) Navigator.pop(context);
   }
 
@@ -253,6 +270,40 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
       result: res,
       instrumentHeight: _parse(_hiCtrl, 1.5),
     );
+    final sid = widget.controller.activeSurvey?.id;
+    final activeSt = widget.controller.activeStation;
+    if (sid != null && activeSt != null) {
+      double maxDxyMm = 0.0;
+      final resDtos = res.residuals.map((r) {
+        final dxyMm = r.dxy * 1000.0;
+        if (dxyMm > maxDxyMm) maxDxyMm = dxyMm;
+        return StationResidualReportDto(
+          label: r.label,
+          knownX: 0,
+          knownY: 0,
+          knownZ: 0,
+          measuredX: r.dx,
+          measuredY: r.dy,
+          measuredZ: r.dz,
+          dxMm: r.dx * 1000.0,
+          dyMm: r.dy * 1000.0,
+          dxyMm: dxyMm,
+          dzMm: r.dz * 1000.0,
+        );
+      }).toList();
+      await rust_api.saveStationResectionReport(
+        surveyId: sid,
+        stationId: activeSt.id,
+        stationType: 'LIBRE_HELMERT',
+        rmsXyMm: res.rmsXy * 1000.0,
+        rmsZMm: res.rmsZ * 1000.0,
+        maxDxyMm: maxDxyMm,
+        scaleFactor: res.scaleFactor,
+        deltaG0Deg: 0.0,
+        controlDistDiffMm: 0.0,
+        residuals: resDtos,
+      );
+    }
     if (mounted) Navigator.pop(context);
   }
 

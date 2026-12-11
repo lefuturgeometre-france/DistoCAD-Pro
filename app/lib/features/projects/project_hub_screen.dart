@@ -10,6 +10,7 @@ import '../../core/constants.dart';
 import '../../src/rust/db/models.dart';
 import '../hardware/disto_hardware_service.dart';
 import '../measurement/workspace_screen.dart';
+import '../stations/station_report_dialog.dart';
 import 'topo_project_controller.dart';
 
 class ProjectHubScreen extends StatefulWidget {
@@ -387,6 +388,18 @@ class _ProjectHubScreenState extends State<ProjectHubScreen>
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.assessment_outlined),
+                                    tooltip: 'Rapport Écarts Stations',
+                                    onPressed: () => showDialog(
+                                      context: context,
+                                      builder: (_) => StationReportDialog(
+                                        controller: widget.controller,
+                                        surveyIdOverride: s.id.toInt(),
+                                        surveyNameOverride: s.name,
+                                      ),
+                                    ),
+                                  ),
                                   if (widget.controller.surveys.length > 1)
                                     IconButton(
                                       icon: const Icon(Icons.delete_outline),
