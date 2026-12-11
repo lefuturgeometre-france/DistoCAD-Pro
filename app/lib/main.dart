@@ -26,7 +26,17 @@ class _DistoCadAppState extends State<DistoCadApp> {
   final SimulatedDistoService _simService = SimulatedDistoService();
   final RealDistoService _realService = RealDistoService();
   bool _useRealHardware = false;
-  bool _isDark = true;
+  AppThemeStyle _themeStyle = AppThemeStyle.dark;
+
+  void _cycleTheme() {
+    setState(() {
+      _themeStyle = switch (_themeStyle) {
+        AppThemeStyle.dark => AppThemeStyle.light,
+        AppThemeStyle.light => AppThemeStyle.sunlight,
+        AppThemeStyle.sunlight => AppThemeStyle.dark,
+      };
+    });
+  }
 
   @override
   void initState() {
@@ -44,19 +54,22 @@ class _DistoCadAppState extends State<DistoCadApp> {
 
   @override
   Widget build(BuildContext context) {
+    final ThemeData activeTheme = switch (_themeStyle) {
+      AppThemeStyle.dark => AppTheme.dark(),
+      AppThemeStyle.light => AppTheme.light(),
+      AppThemeStyle.sunlight => AppTheme.sunlight(),
+    };
     return MaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      themeMode: _isDark ? ThemeMode.dark : ThemeMode.light,
+      theme: activeTheme,
       home: ProjectDashboardScreen(
         controller: _controller,
         hardware: _useRealHardware ? _realService : _simService,
         onToggleHardwareMode: () =>
             setState(() => _useRealHardware = !_useRealHardware),
-        isDark: _isDark,
-        onToggleTheme: () => setState(() => _isDark = !_isDark),
+        themeStyle: _themeStyle,
+        onToggleTheme: _cycleTheme,
       ),
     );
   }

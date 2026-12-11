@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/constants.dart';
 import '../../src/rust/db/models.dart';
 import '../hardware/disto_hardware_service.dart';
@@ -15,7 +16,7 @@ class ProjectHubScreen extends StatefulWidget {
   final TopoProjectController controller;
   final DistoHardwareService hardware;
   final VoidCallback? onToggleHardwareMode;
-  final bool isDark;
+  final AppThemeStyle themeStyle;
   final VoidCallback onToggleTheme;
 
   const ProjectHubScreen({
@@ -23,7 +24,7 @@ class ProjectHubScreen extends StatefulWidget {
     required this.controller,
     required this.hardware,
     this.onToggleHardwareMode,
-    required this.isDark,
+    required this.themeStyle,
     required this.onToggleTheme,
   });
 
@@ -115,7 +116,7 @@ class _ProjectHubScreenState extends State<ProjectHubScreen>
           controller: widget.controller,
           hardware: widget.hardware,
           onToggleHardwareMode: widget.onToggleHardwareMode,
-          isDark: widget.isDark,
+          themeStyle: widget.themeStyle,
           onToggleTheme: widget.onToggleTheme,
         ),
       ),

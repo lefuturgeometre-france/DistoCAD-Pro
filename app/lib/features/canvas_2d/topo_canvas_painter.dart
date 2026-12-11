@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/constants.dart';
 import '../../src/rust/coding/parser.dart';
 import '../../src/rust/db/models.dart';
+import '../../src/rust/importers/dxf_importer.dart';
 import '../../src/rust/math/facade.dart';
 
 class TopoCanvasPainter extends CustomPainter {
@@ -13,6 +14,9 @@ class TopoCanvasPainter extends CustomPainter {
   final StationDto? activeStation;
   final List<MeasuredPointDto> points;
   final List<ManualEntityDto> manualEntities;
+  final List<UnderlayDto> underlays;
+  final double underlayOpacity;
+  final bool underlayGreyscale;
   final CadSceneDto cadScene;
   final Set<String> hiddenLayers;
   final int? selectedPointId;
@@ -25,12 +29,16 @@ class TopoCanvasPainter extends CustomPainter {
   final Offset worldCenter;
   final double pixelsPerMeter;
   final bool isDark;
+  final bool isSunlight;
 
   TopoCanvasPainter({
     required this.stations,
     required this.activeStation,
     required this.points,
     required this.manualEntities,
+    this.underlays = const [],
+    this.underlayOpacity = 0.45,
+    this.underlayGreyscale = true,
     required this.cadScene,
     required this.hiddenLayers,
     required this.selectedPointId,
@@ -43,9 +51,28 @@ class TopoCanvasPainter extends CustomPainter {
     required this.worldCenter,
     required this.pixelsPerMeter,
     required this.isDark,
+    this.isSunlight = false,
   });
 
   bool _visible(String layer) => !hiddenLayers.contains(layer);
+
+  bool _inScreenBounds(Offset p, Size size, {double margin = 40}) {
+    return p.dx >= -margin &&
+        p.dx <= size.width + margin &&
+        p.dy >= -margin &&
+        p.dy <= size.height + margin;
+  }
+
+  Rect _visibleWorldRect(Size size) {
+    final halfW = (size.width / 2) / pixelsPerMeter + 5.0;
+    final halfH = (size.height / 2) / pixelsPerMeter + 5.0;
+    return Rect.fromLTRB(
+      worldCenter.dx - halfW,
+      worldCenter.dy - halfH,
+      worldCenter.dx + halfW,
+      worldCenter.dy + halfH,
+    );
+  }
 
   Offset worldToScreen(double wx, double wy, Size size) {
     final sx = size.width / 2 + (wx - worldCenter.dx) * pixelsPerMeter;
@@ -84,6 +111,7 @@ class TopoCanvasPainter extends CustomPainter {
     if (_visible(AppConstants.sysLayerSightlines)) {
       _drawSightlines(canvas, size);
     }
+    _drawUnderlays(canvas, size);
     _drawCadEntities(canvas, size);
     if (_visible(AppConstants.sysLayerManual)) {
       _drawManualEntities(canvas, size);
@@ -277,13 +305,110 @@ class TopoCanvasPainter extends CustomPainter {
     }
   }
 
+  void _drawUnderlays(Canvas canvas, Size size) {
+    if (underlays.isEmpty) return;
+    final worldBounds = _visibleWorldRect(size);
+    final baseColor = (isDark ? Colors.grey.shade400 : Colors.grey.shade700)
+        .withValues(alpha: underlayOpacity.clamp(0.05, 1.0));
+    final colorAlt = (isSunlight
+            ? Colors.black
+            : (isDark ? const Color(0xFF80CBC4) : const Color(0xFF00695C)))
+        .withValues(alpha: underlayOpacity.clamp(0.05, 1.0));
+
+    final paint = Paint()
+      ..color = underlayGreyscale ? baseColor : colorAlt
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isSunlight ? 1.8 : 1.2;
+
+    for (final u in underlays) {
+      if (!_visible('UNDERLAY_${u.id}')) continue;
+      for (final DxfEntityDto e in u.entities) {
+        if (e.points.isEmpty) continue;
+        // Quick spatial culling check
+        var anyIn = false;
+        for (final v in e.points) {
+          if (worldBounds.contains(Offset(v.x, v.y))) {
+            anyIn = true;
+            break;
+          }
+        }
+        if (!anyIn && e.kind != 'CIRCLE' && e.kind != 'ARC') continue;
+
+        switch (e.kind) {
+          case 'LINE':
+          case 'POLYLINE':
+            if (e.points.length < 2) break;
+            final path = Path();
+            final p0 = worldToScreen(e.points.first.x, e.points.first.y, size);
+            path.moveTo(p0.dx, p0.dy);
+            for (var i = 1; i < e.points.length; i++) {
+              final p = worldToScreen(e.points[i].x, e.points[i].y, size);
+              path.lineTo(p.dx, p.dy);
+            }
+            if (e.closed) path.close();
+            canvas.drawPath(path, paint);
+            break;
+          case 'CIRCLE':
+            final c = worldToScreen(e.points.first.x, e.points.first.y, size);
+            final rPx = e.radius * pixelsPerMeter;
+            if (rPx > 0.5 && _inScreenBounds(c, size, margin: rPx + 20)) {
+              canvas.drawCircle(c, rPx, paint);
+            }
+            break;
+          case 'ARC':
+            final c = worldToScreen(e.points.first.x, e.points.first.y, size);
+            final rPx = e.radius * pixelsPerMeter;
+            if (rPx > 0.5 && _inScreenBounds(c, size, margin: rPx + 20)) {
+              final sDeg = e.startAngleDeg;
+              final eDeg = e.endAngleDeg;
+              var sweepDeg = eDeg - sDeg;
+              if (sweepDeg <= 0) sweepDeg += 360;
+              canvas.drawArc(
+                Rect.fromCircle(center: c, radius: rPx),
+                -sDeg * math.pi / 180.0,
+                -sweepDeg * math.pi / 180.0,
+                false,
+                paint,
+              );
+            }
+            break;
+          case 'POINT':
+            final p = worldToScreen(e.points.first.x, e.points.first.y, size);
+            if (_inScreenBounds(p, size)) {
+              canvas.drawCircle(p, 2.5, paint);
+            }
+            break;
+          case 'TEXT':
+            final p = worldToScreen(e.points.first.x, e.points.first.y, size);
+            if (_inScreenBounds(p, size) && e.text.isNotEmpty) {
+              _drawText(canvas, e.text, p, paint.color, 10);
+            }
+            break;
+        }
+      }
+    }
+  }
+
   void _drawCadEntities(Canvas canvas, Size size) {
+    final worldBounds = _visibleWorldRect(size);
     for (final poly in cadScene.polylines) {
       if (!_visible(poly.layerName) || poly.points.length < 2) continue;
+      double minX = poly.points.first.x, maxX = minX;
+      double minY = poly.points.first.y, maxY = minY;
+      for (var i = 1; i < poly.points.length; i++) {
+        final pt = poly.points[i];
+        if (pt.x < minX) minX = pt.x;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.y > maxY) maxY = pt.y;
+      }
+      if (!worldBounds.overlaps(Rect.fromLTRB(minX, minY, maxX, maxY))) {
+        continue;
+      }
       final paint = Paint()
-        ..color = _parseHex(poly.colorHex)
+        ..color = isSunlight ? Colors.black : _parseHex(poly.colorHex)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
+        ..strokeWidth = isSunlight ? 2.8 : 2.2
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round;
 
@@ -539,8 +664,11 @@ class TopoCanvasPainter extends CustomPainter {
     final numColor = isDark ? Colors.white : const Color(0xFF111827);
     final zColor = isDark ? const Color(0xFFFFCA28) : const Color(0xFFBF360C);
 
+    final showLabels = points.length <= 800 || pixelsPerMeter >= 12.0;
+
     for (final pt in points) {
       final pos = worldToScreen(pt.x, pt.y, size);
+      if (!_inScreenBounds(pos, size)) continue;
       if (selectedPointId == pt.observationId.toInt()) {
         canvas.drawCircle(pos, 10, selPaint);
       }
@@ -558,7 +686,7 @@ class TopoCanvasPainter extends CustomPainter {
             Offset(pos.dx, pos.dy - r), Offset(pos.dx, pos.dy + r), crossPaint);
       }
 
-      if (showNumbers) {
+      if (showNumbers && showLabels) {
         final label = pt.code.isEmpty
             ? pt.pointNumber
             : '${pt.pointNumber} [${pt.code}]';
@@ -566,7 +694,7 @@ class TopoCanvasPainter extends CustomPainter {
             bold: true);
       }
 
-      if (showAltitudes) {
+      if (showAltitudes && showLabels) {
         _drawText(
           canvas,
           'Z ${pt.z.toStringAsFixed(2)}',

@@ -1,9 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/constants.dart';
 import '../canvas_2d/topo_canvas_view.dart';
+import '../coding/coding_manager_screen.dart';
+import '../cogo/cogo_dialog.dart';
 import '../exports/export_dialog.dart';
 import '../hardware/disto_hardware_service.dart';
+import '../importers/import_dialog.dart';
 import '../projects/topo_project_controller.dart';
 import '../stations/station_selector.dart';
 import '../viewer_3d/topo_3d_view.dart';
@@ -13,7 +17,7 @@ class WorkspaceScreen extends StatelessWidget {
   final TopoProjectController controller;
   final DistoHardwareService hardware;
   final VoidCallback? onToggleHardwareMode;
-  final bool isDark;
+  final AppThemeStyle themeStyle;
   final VoidCallback onToggleTheme;
 
   const WorkspaceScreen({
@@ -21,7 +25,7 @@ class WorkspaceScreen extends StatelessWidget {
     required this.controller,
     required this.hardware,
     this.onToggleHardwareMode,
-    required this.isDark,
+    required this.themeStyle,
     required this.onToggleTheme,
   });
 
@@ -95,6 +99,41 @@ class WorkspaceScreen extends StatelessWidget {
                   value: controller.isLayerVisible(layer.name),
                   onChanged: (_) =>
                       controller.toggleLayerVisibility(layer.name),
+                );
+              }),
+            const Divider(),
+            Text(
+              'Fonds de plan DXF & Accrochage',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            SwitchListTile(
+              dense: true,
+              secondary: const Icon(Icons.gps_fixed, size: 16),
+              title: const Text('Accrochage OSNAP sommets DXF'),
+              value: controller.osnapEnabled,
+              onChanged: controller.setOsnapEnabled,
+            ),
+            if (controller.underlays.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Aucun fond de plan DXF importé.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              )
+            else
+              ...controller.underlays.map((u) {
+                final layerKey = 'UNDERLAY_${u.id}';
+                return SwitchListTile(
+                  dense: true,
+                  secondary: IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    onPressed: () => controller.deleteUnderlay(u.id.toInt()),
+                  ),
+                  title: Text(u.name, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('${u.entities.length} entités DXF'),
+                  value: controller.isLayerVisible(layerKey),
+                  onChanged: (_) => controller.toggleLayerVisibility(layerKey),
                 );
               }),
           ],
@@ -242,6 +281,42 @@ class WorkspaceScreen extends StatelessWidget {
                   ),
                 ),
               IconButton(
+                tooltip: 'Annuler (Undo)',
+                onPressed: controller.canUndo ? controller.undo : null,
+                icon: const Icon(Icons.undo),
+              ),
+              IconButton(
+                tooltip: 'Rétablir (Redo)',
+                onPressed: controller.canRedo ? controller.redo : null,
+                icon: const Icon(Icons.redo),
+              ),
+              IconButton(
+                tooltip: 'Importer (CSV/TXT, Fond de plan DXF)',
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => ImportDialog(controller: controller),
+                ),
+                icon: const Icon(Icons.file_upload_outlined),
+              ),
+              IconButton(
+                tooltip: 'Calculs COGO',
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => CogoDialog(controller: controller),
+                ),
+                icon: const Icon(Icons.calculate_outlined),
+              ),
+              IconButton(
+                tooltip: 'Gestionnaire de Codes',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        CodingManagerScreen(controller: controller),
+                  ),
+                ),
+                icon: const Icon(Icons.tune),
+              ),
+              IconButton(
                 tooltip: 'Exporter (DXF, DWG, CSV, LandXML, PDF)',
                 onPressed: () => showDialog(
                   context: context,
@@ -257,9 +332,17 @@ class WorkspaceScreen extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: isDark ? 'Mode clair' : 'Mode sombre',
+                tooltip: switch (themeStyle) {
+                  AppThemeStyle.dark => 'Mode clair',
+                  AppThemeStyle.light => 'Mode Plein Soleil (chantier)',
+                  AppThemeStyle.sunlight => 'Mode sombre',
+                },
                 onPressed: onToggleTheme,
-                icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
+                icon: Icon(switch (themeStyle) {
+                  AppThemeStyle.dark => Icons.light_mode,
+                  AppThemeStyle.light => Icons.wb_sunny,
+                  AppThemeStyle.sunlight => Icons.dark_mode,
+                }),
               ),
             ],
           ),

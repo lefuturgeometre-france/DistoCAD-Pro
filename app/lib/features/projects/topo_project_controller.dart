@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
@@ -9,9 +10,13 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/constants.dart';
 import '../../src/rust/api/topo_api.dart' as rust_api;
+import '../../src/rust/coding/geometry.dart';
 import '../../src/rust/coding/parser.dart';
 import '../../src/rust/db/models.dart';
+import '../../src/rust/importers/dxf_importer.dart';
+import '../../src/rust/importers/points_importer.dart';
 import '../../src/rust/math/auto_match.dart';
+import '../../src/rust/math/cogo.dart';
 import '../../src/rust/math/facade.dart';
 import '../../src/rust/math/helmert.dart';
 import '../hardware/disto_hardware_service.dart';
@@ -28,6 +33,12 @@ enum ManualEditTool {
   deleteLink,
   measure2Pts,
   areaCalc,
+}
+
+class _UndoAction {
+  final Future<void> Function() undo;
+  final Future<void> Function() redo;
+  _UndoAction({required this.undo, required this.redo});
 }
 
 class TopoProjectController extends ChangeNotifier {
@@ -47,6 +58,7 @@ class TopoProjectController extends ChangeNotifier {
   StationDto? _activeStation;
   List<MeasuredPointDto> _points = [];
   List<ManualEntityDto> _manualEntities = [];
+  List<UnderlayDto> _underlays = [];
   CadSceneDto _cadScene = const CadSceneDto(
     polylines: [],
     arcs: [],
@@ -54,7 +66,13 @@ class TopoProjectController extends ChangeNotifier {
     layers: [],
   );
   List<CodingRuleDto> _codingRules = [];
+  List<CodingProfileDto> _codingProfiles = [];
+  int _activeProfileId = 0;
   final Set<String> _hiddenLayers = {};
+
+  double _underlayOpacity = 0.55;
+  bool _underlayGreyscale = false;
+  bool _osnapEnabled = true;
 
   int? _selectedPointId;
   WorkspaceViewMode _viewMode = WorkspaceViewMode.plan2d;
@@ -65,6 +83,9 @@ class TopoProjectController extends ChangeNotifier {
   FacadePlaneDto? _facadePlane;
   List<FacadeProjectedPointDto> _facadePoints = [];
   ({double area, double perimeter, double cx, double cy})? _areaBadge;
+
+  final List<_UndoAction> _undoStack = [];
+  final List<_UndoAction> _redoStack = [];
 
   String _nextPointNumber = 'P1';
   String _mode = 'plan';
@@ -82,9 +103,18 @@ class TopoProjectController extends ChangeNotifier {
   StationDto? get activeStation => _activeStation;
   List<MeasuredPointDto> get points => _points;
   List<ManualEntityDto> get manualEntities => _manualEntities;
+  List<UnderlayDto> get underlays => _underlays;
   CadSceneDto get cadScene => _cadScene;
   List<CodingRuleDto> get codingRules => _codingRules;
+  List<CodingProfileDto> get codingProfiles => _codingProfiles;
+  int get activeProfileId => _activeProfileId;
   Set<String> get hiddenLayers => _hiddenLayers;
+  double get underlayOpacity => _underlayOpacity;
+  bool get underlayGreyscale => _underlayGreyscale;
+  bool get osnapEnabled => _osnapEnabled;
+  bool get canUndo => _undoStack.isNotEmpty;
+  bool get canRedo => _redoStack.isNotEmpty;
+
   int? get selectedPointId => _selectedPointId;
   MeasuredPointDto? get selectedPoint => _selectedPointId == null
       ? null
@@ -101,6 +131,49 @@ class TopoProjectController extends ChangeNotifier {
       _areaBadge;
   String get nextPointNumber => _nextPointNumber;
   String get mode => _mode;
+
+  List<DxfVertex> get osnapVertices {
+    if (!_osnapEnabled || _underlays.isEmpty) return const [];
+    final out = <DxfVertex>[];
+    for (final u in _underlays) {
+      if (!isLayerVisible('UNDERLAY_${u.id}')) continue;
+      for (final e in u.entities) {
+        if (e.kind == 'ARC' && e.points.isNotEmpty) {
+          final c = e.points.first;
+          final a1 = e.startAngleDeg * math.pi / 180.0;
+          final a2 = e.endAngleDeg * math.pi / 180.0;
+          out.add(DxfVertex(
+            x: c.x + e.radius * math.cos(a1),
+            y: c.y + e.radius * math.sin(a1),
+            z: c.z,
+          ));
+          out.add(DxfVertex(
+            x: c.x + e.radius * math.cos(a2),
+            y: c.y + e.radius * math.sin(a2),
+            z: c.z,
+          ));
+        } else {
+          out.addAll(e.points);
+        }
+      }
+    }
+    return out;
+  }
+
+  void setUnderlayOpacity(double v) {
+    _underlayOpacity = v.clamp(0.1, 1.0);
+    notifyListeners();
+  }
+
+  void setUnderlayGreyscale(bool v) {
+    _underlayGreyscale = v;
+    notifyListeners();
+  }
+
+  void setOsnapEnabled(bool v) {
+    _osnapEnabled = v;
+    notifyListeners();
+  }
 
   bool isLayerVisible(String layerName) => !_hiddenLayers.contains(layerName);
 
@@ -223,6 +296,28 @@ class TopoProjectController extends ChangeNotifier {
     }
   }
 
+  void _pushUndo(_UndoAction action) {
+    _undoStack.add(action);
+    _redoStack.clear();
+    if (_undoStack.length > 50) _undoStack.removeAt(0);
+  }
+
+  Future<void> undo() async {
+    if (_undoStack.isEmpty) return;
+    final action = _undoStack.removeLast();
+    await action.undo();
+    _redoStack.add(action);
+    notifyListeners();
+  }
+
+  Future<void> redo() async {
+    if (_redoStack.isEmpty) return;
+    final action = _redoStack.removeLast();
+    await action.redo();
+    _undoStack.add(action);
+    notifyListeners();
+  }
+
   Future<void> initialize() async {
     _loading = true;
     _error = null;
@@ -236,6 +331,7 @@ class TopoProjectController extends ChangeNotifier {
       await rust_api.initDatabase(dbPath: dbPath);
 
       _codingRules = await rust_api.listCodingRules();
+      _codingProfiles = await rust_api.listCodingProfiles();
       _projects = await rust_api.listProjects();
       _initialized = true;
     } catch (e) {
@@ -306,6 +402,8 @@ class TopoProjectController extends ChangeNotifier {
 
   Future<void> openProject(ProjectDto project) async {
     _activeProject = project;
+    _activeProfileId =
+        (await rust_api.getProjectCodingProfile(projectId: project.id)).toInt();
     await _refreshProjectHub();
   }
 
@@ -346,6 +444,8 @@ class TopoProjectController extends ChangeNotifier {
     _facadePoints = [];
     _manualTool = ManualEditTool.none;
     _manualConnectIds.clear();
+    _undoStack.clear();
+    _redoStack.clear();
     switch (survey.mode.toUpperCase()) {
       case 'FACADE':
         _mode = 'facade';
@@ -369,6 +469,7 @@ class TopoProjectController extends ChangeNotifier {
         (_stations.isNotEmpty ? _stations.first : null);
     _points = await rust_api.listSurveyPoints(surveyId: survey.id);
     _manualEntities = await rust_api.listManualEntities(surveyId: survey.id);
+    _underlays = await rust_api.listUnderlays(surveyId: survey.id);
     _cadScene = await rust_api.buildSurveyCadScene(surveyId: survey.id);
     _nextPointNumber = await rust_api.getNextPointNumber(surveyId: survey.id);
 
@@ -546,7 +647,6 @@ class TopoProjectController extends ChangeNotifier {
     await _refreshSurveyWorkspace();
   }
 
-  /// Measure-first: captures the raw point immediately and highlights it for coding.
   Future<MeasuredPointDto> recordMeasurement({
     required RawDistoMeasurement measurement,
     required String pointNumber,
@@ -561,14 +661,14 @@ class TopoProjectController extends ChangeNotifier {
       throw StateError('Aucun projet, relevé ou station active.');
     }
 
-    final pt = await rust_api.addObservation(
+    final ptNum =
+        pointNumber.trim().isEmpty ? _nextPointNumber : pointNumber.trim();
+    var currentObsId = (await rust_api.addObservation(
       input: NewObservationInput(
         projectId: project.id,
         surveyId: survey.id,
         stationId: station.id,
-        pointNumber: pointNumber.trim().isEmpty
-            ? _nextPointNumber
-            : pointNumber.trim(),
+        pointNumber: ptNum,
         hzRad: measurement.hzDeg * math.pi / 180.0,
         vRad: measurement.vDeg * math.pi / 180.0,
         slopeDist: measurement.slopeDistM,
@@ -577,11 +677,41 @@ class TopoProjectController extends ChangeNotifier {
         label: label.trim(),
         mode: _mode,
       ),
+    ))
+        .observationId
+        .toInt();
+
+    _pushUndo(
+      _UndoAction(
+        undo: () async {
+          await rust_api.deleteObservation(observationId: currentObsId);
+          await _refreshSurveyWorkspace();
+        },
+        redo: () async {
+          final recreated = await rust_api.addObservation(
+            input: NewObservationInput(
+              projectId: project.id,
+              surveyId: survey.id,
+              stationId: station.id,
+              pointNumber: ptNum,
+              hzRad: measurement.hzDeg * math.pi / 180.0,
+              vRad: measurement.vDeg * math.pi / 180.0,
+              slopeDist: measurement.slopeDistM,
+              targetHeight: targetHeight,
+              code: code.trim(),
+              label: label.trim(),
+              mode: _mode,
+            ),
+          );
+          currentObsId = recreated.observationId.toInt();
+          await _refreshSurveyWorkspace();
+        },
+      ),
     );
 
-    _selectedPointId = pt.observationId.toInt();
+    _selectedPointId = currentObsId;
     await _refreshSurveyWorkspace();
-    return pt;
+    return _points.firstWhere((p) => p.observationId.toInt() == currentObsId);
   }
 
   Future<void> updateObservationCoding({
@@ -590,12 +720,39 @@ class TopoProjectController extends ChangeNotifier {
     required String label,
     required bool isReferencePoint,
   }) async {
+    final prev = _points
+        .where((p) => p.observationId.toInt() == observationId)
+        .firstOrNull;
     await rust_api.updateObservationCoding(
       observationId: observationId,
       code: code,
       label: label,
       isReferencePoint: isReferencePoint,
     );
+    if (prev != null) {
+      _pushUndo(
+        _UndoAction(
+          undo: () async {
+            await rust_api.updateObservationCoding(
+              observationId: observationId,
+              code: prev.code,
+              label: prev.label,
+              isReferencePoint: prev.isReferencePoint,
+            );
+            await _refreshSurveyWorkspace();
+          },
+          redo: () async {
+            await rust_api.updateObservationCoding(
+              observationId: observationId,
+              code: code,
+              label: label,
+              isReferencePoint: isReferencePoint,
+            );
+            await _refreshSurveyWorkspace();
+          },
+        ),
+      );
+    }
     await _refreshSurveyWorkspace();
   }
 
@@ -611,19 +768,51 @@ class TopoProjectController extends ChangeNotifier {
     final survey = _activeSurvey;
     if (survey == null || _manualConnectIds.length < 2) return;
     final entityType = _manualConnectIds.length == 2 ? 'LINE' : 'POLYLINE';
-    await rust_api.addManualEntity(
+    final json = jsonEncode(_manualConnectIds);
+    final color = _manualColor;
+    var entId = (await rust_api.addManualEntity(
       surveyId: survey.id,
       entityType: entityType,
-      pointIdsJson: jsonEncode(_manualConnectIds),
+      pointIdsJson: json,
       layerName: AppConstants.sysLayerManual,
       textContent: '',
-      color: _manualColor,
+      color: color,
       x: 0.0,
       y: 0.0,
       z: 0.0,
       angleDeg: 0.0,
       fontSize: 12.0,
+    ))
+        .id
+        .toInt();
+
+    _pushUndo(
+      _UndoAction(
+        undo: () async {
+          await rust_api.deleteManualEntity(entityId: entId);
+          await _refreshSurveyWorkspace();
+        },
+        redo: () async {
+          entId = (await rust_api.addManualEntity(
+            surveyId: survey.id,
+            entityType: entityType,
+            pointIdsJson: json,
+            layerName: AppConstants.sysLayerManual,
+            textContent: '',
+            color: color,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            angleDeg: 0.0,
+            fontSize: 12.0,
+          ))
+              .id
+              .toInt();
+          await _refreshSurveyWorkspace();
+        },
+      ),
     );
+
     _manualConnectIds.clear();
     await _refreshSurveyWorkspace();
   }
@@ -631,10 +820,11 @@ class TopoProjectController extends ChangeNotifier {
   Future<void> commitManualArc3() async {
     final survey = _activeSurvey;
     if (survey == null || _manualConnectIds.length != 3) return;
+    final json = jsonEncode(_manualConnectIds);
     await rust_api.addManualEntity(
       surveyId: survey.id,
       entityType: 'ARC_3PTS',
-      pointIdsJson: jsonEncode(_manualConnectIds),
+      pointIdsJson: json,
       layerName: AppConstants.sysLayerManual,
       textContent: '',
       color: _manualColor,
@@ -665,7 +855,8 @@ class TopoProjectController extends ChangeNotifier {
       projectId: project.id,
       surveyId: survey.id,
       stationId: station.id,
-      pointNumber: pointNumber.trim().isEmpty ? _nextPointNumber : pointNumber.trim(),
+      pointNumber:
+          pointNumber.trim().isEmpty ? _nextPointNumber : pointNumber.trim(),
       x: x,
       y: y,
       z: z,
@@ -753,5 +944,302 @@ class TopoProjectController extends ChangeNotifier {
     _facadePlane = null;
     _facadePoints = [];
     notifyListeners();
+  }
+
+  // --- Phase 5: Importers ---
+
+  Future<int> importCsvPoints({
+    required String text,
+    required String separator,
+    required bool hasHeader,
+    required PointColumnMap columnMap,
+    required bool markReference,
+  }) async {
+    final project = _activeProject;
+    final survey = _activeSurvey;
+    final station = _activeStation;
+    if (project == null || survey == null || station == null) return 0;
+
+    final count = await rust_api.importPointsFromText(
+      projectId: project.id,
+      surveyId: survey.id,
+      stationId: station.id,
+      text: text,
+      separator: separator,
+      hasHeader: hasHeader,
+      columnMap: columnMap,
+      markReference: markReference,
+    );
+    await _refreshSurveyWorkspace();
+    return count;
+  }
+
+  Future<UnderlayDto?> importDxfUnderlay(String name, String filePath) async {
+    final survey = _activeSurvey;
+    if (survey == null) return null;
+    final u = await rust_api.importDxfUnderlay(
+      surveyId: survey.id,
+      name: name,
+      filePath: filePath,
+    );
+    await _refreshSurveyWorkspace();
+    return u;
+  }
+
+  Future<void> deleteUnderlay(int underlayId) async {
+    await rust_api.deleteUnderlay(underlayId: underlayId);
+    await _refreshSurveyWorkspace();
+  }
+
+  // --- Phase 5: Stakeout & COGO ---
+
+  Future<StakeoutResultDto> computeStakeout({
+    required MeasuredPointDto target,
+    required double hzDeg,
+    required double vDeg,
+    required double slopeDistM,
+    required double targetHeightM,
+    required double toleranceMm,
+  }) async {
+    final st = _activeStation;
+    if (st == null) throw StateError('Aucune station active.');
+    return rust_api.computeStakeout(
+      stationId: st.id,
+      targetX: target.x,
+      targetY: target.y,
+      targetZ: target.z,
+      hzRad: hzDeg * math.pi / 180.0,
+      vRad: vDeg * math.pi / 180.0,
+      slopeDist: slopeDistM,
+      targetHeight: targetHeightM,
+      toleranceM: toleranceMm / 1000.0,
+    );
+  }
+
+  Future<MeasuredPointDto?> cogoIntersect({
+    required MeasuredPointDto p1,
+    required MeasuredPointDto p2,
+    required MeasuredPointDto p3,
+    required MeasuredPointDto p4,
+  }) async {
+    final res = await rust_api.cogoLineIntersection(
+      p1: CadPoint3D(x: p1.x, y: p1.y, z: p1.z),
+      p2: CadPoint3D(x: p2.x, y: p2.y, z: p2.z),
+      p3: CadPoint3D(x: p3.x, y: p3.y, z: p3.z),
+      p4: CadPoint3D(x: p4.x, y: p4.y, z: p4.z),
+    );
+    return addManualPoint(
+      x: res.x,
+      y: res.y,
+      z: res.z,
+      pointNumber: _nextPointNumber,
+      code: '',
+      label: 'COGO Intersect.',
+    );
+  }
+
+  Future<ProjectionResultDto> cogoProject({
+    required MeasuredPointDto p,
+    required MeasuredPointDto a,
+    required MeasuredPointDto b,
+  }) {
+    return rust_api.cogoProjectPoint(
+      p: CadPoint3D(x: p.x, y: p.y, z: p.z),
+      a: CadPoint3D(x: a.x, y: a.y, z: a.z),
+      b: CadPoint3D(x: b.x, y: b.y, z: b.z),
+    );
+  }
+
+  Future<int> cogoDivideSegment({
+    required MeasuredPointDto a,
+    required MeasuredPointDto b,
+    required int parts,
+  }) async {
+    final pts = await rust_api.cogoDivideSegment(
+      a: CadPoint3D(x: a.x, y: a.y, z: a.z),
+      b: CadPoint3D(x: b.x, y: b.y, z: b.z),
+      parts: parts,
+    );
+    for (var i = 0; i < pts.length; i++) {
+      await addManualPoint(
+        x: pts[i].x,
+        y: pts[i].y,
+        z: pts[i].z,
+        pointNumber: _nextPointNumber,
+        code: '',
+        label: 'Div ${i + 1}/$parts',
+      );
+    }
+    return pts.length;
+  }
+
+  Future<int> cogoOffsetPoints({
+    required List<MeasuredPointDto> sourcePoints,
+    required double distance,
+    required bool left,
+    required bool closed,
+  }) async {
+    final res = await rust_api.cogoOffsetPolyline(
+      points: sourcePoints.map((p) => CadPoint3D(x: p.x, y: p.y, z: p.z)).toList(),
+      distance: distance,
+      left: left,
+      closed: closed,
+    );
+    final createdIds = <int>[];
+    for (final c in res) {
+      final pt = await addManualPoint(
+        x: c.x,
+        y: c.y,
+        z: c.z,
+        pointNumber: _nextPointNumber,
+        code: '',
+        label: 'Offset ${distance.toStringAsFixed(2)}m',
+      );
+      if (pt != null) createdIds.add(pt.observationId.toInt());
+    }
+    if (createdIds.length >= 2 && _activeSurvey != null) {
+      await rust_api.addManualEntity(
+        surveyId: _activeSurvey!.id,
+        entityType: 'POLYLINE',
+        pointIdsJson: jsonEncode(createdIds),
+        layerName: AppConstants.sysLayerManual,
+        textContent: '',
+        color: '#26C6DA',
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        angleDeg: 0.0,
+        fontSize: 12.0,
+      );
+      await _refreshSurveyWorkspace();
+    }
+    return createdIds.length;
+  }
+
+  // --- Phase 5: Coding Profiles ---
+
+  Future<void> refreshCodingProfiles() async {
+    _codingRules = await rust_api.listCodingRules();
+    _codingProfiles = await rust_api.listCodingProfiles();
+    notifyListeners();
+  }
+
+  Future<void> upsertCodingProfile(CodingProfileDto profile) async {
+    await rust_api.upsertCodingProfile(profile: profile);
+    await refreshCodingProfiles();
+    await _refreshSurveyWorkspace();
+  }
+
+  Future<void> deleteCodingProfile(int profileId) async {
+    await rust_api.deleteCodingProfile(profileId: profileId);
+    await refreshCodingProfiles();
+  }
+
+  Future<void> selectProjectCodingProfile(int profileId) async {
+    final p = _activeProject;
+    if (p == null) return;
+    await rust_api.setProjectCodingProfile(
+      projectId: p.id,
+      profileId: profileId,
+    );
+    _activeProfileId = profileId;
+    await _refreshSurveyWorkspace();
+    notifyListeners();
+  }
+
+  // --- Phase 5: Portable .distocad Archive ---
+
+  Future<String> exportDistocadArchive(
+    ProjectDto project,
+    String outputZipPath,
+  ) async {
+    final tempDir = await Directory.systemTemp.createTemp('distocad_exp_');
+    try {
+      final sqlitePath =
+          '${tempDir.path}${Platform.pathSeparator}project.sqlite';
+      final manifest = await rust_api.exportProjectBundle(
+        projectId: project.id,
+        outSqlitePath: sqlitePath,
+      );
+
+      final archive = Archive();
+      final dbBytes = await File(sqlitePath).readAsBytes();
+      archive.addFile(ArchiveFile('project.sqlite', dbBytes.length, dbBytes));
+
+      final codeBytes = utf8.encode(manifest.codingRulesJson);
+      archive.addFile(
+          ArchiveFile('coding_rules.json', codeBytes.length, codeBytes));
+
+      for (final pPath in manifest.photoPaths) {
+        final f = File(pPath);
+        if (await f.exists()) {
+          final bytes = await f.readAsBytes();
+          final fname = pPath.split(Platform.pathSeparator).last;
+          archive.addFile(ArchiveFile('photos/$fname', bytes.length, bytes));
+        }
+      }
+
+      final encoded = ZipEncoder().encode(archive);
+      await File(outputZipPath).writeAsBytes(encoded);
+      return outputZipPath;
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  }
+
+  Future<ProjectDto> importDistocadArchive(String zipPath) async {
+    final tempDir = await Directory.systemTemp.createTemp('distocad_imp_');
+    try {
+      final bytes = await File(zipPath).readAsBytes();
+      final archive = ZipDecoder().decodeBytes(bytes);
+
+      String? sqlitePath;
+      final photosDestRoot =
+          '$_appSupportPath${Platform.pathSeparator}project_photos';
+
+      for (final file in archive) {
+        if (!file.isFile) continue;
+        final outFile =
+            File('${tempDir.path}${Platform.pathSeparator}${file.name}');
+        await outFile.parent.create(recursive: true);
+        await outFile.writeAsBytes(file.content as List<int>);
+        if (file.name == 'project.sqlite') {
+          sqlitePath = outFile.path;
+        }
+      }
+
+      if (sqlitePath == null) {
+        throw StateError('Archive .distocad invalide : project.sqlite manquant.');
+      }
+
+      final imported = await rust_api.importProjectBundle(
+        srcSqlitePath: sqlitePath,
+        photosDestDir: photosDestRoot,
+      );
+
+      // Copy extracted photos to the new project's photo directory
+      final destProjectPhotos = Directory(
+        '$photosDestRoot${Platform.pathSeparator}${imported.id}',
+      );
+      if (!await destProjectPhotos.exists()) {
+        await destProjectPhotos.create(recursive: true);
+      }
+      final extractedPhotos =
+          Directory('${tempDir.path}${Platform.pathSeparator}photos');
+      if (await extractedPhotos.exists()) {
+        await for (final entity in extractedPhotos.list()) {
+          if (entity is File) {
+            final fname = entity.uri.pathSegments.last;
+            await entity.copy(
+                '${destProjectPhotos.path}${Platform.pathSeparator}$fname');
+          }
+        }
+      }
+
+      await refreshProjects();
+      return imported;
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
   }
 }

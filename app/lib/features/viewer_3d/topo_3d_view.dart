@@ -142,6 +142,8 @@ class _Topo3DViewState extends State<Topo3DView> {
                       activeStation: widget.controller.activeStation,
                       points: widget.controller.points,
                       manualEntities: widget.controller.manualEntities,
+                      underlays: widget.controller.underlays,
+                      underlayOpacity: widget.controller.underlayOpacity,
                       cadScene: widget.controller.cadScene,
                       hiddenLayers: Set.of(widget.controller.hiddenLayers),
                       facadePlane: widget.controller.facadePlane,

@@ -7,6 +7,7 @@ import 'package:vector_math/vector_math_64.dart' as vm;
 import '../../core/constants.dart';
 import '../../src/rust/coding/parser.dart';
 import '../../src/rust/db/models.dart';
+import '../../src/rust/importers/dxf_importer.dart';
 import '../../src/rust/math/facade.dart';
 
 class Topo3DPainter extends CustomPainter {
@@ -14,6 +15,8 @@ class Topo3DPainter extends CustomPainter {
   final StationDto? activeStation;
   final List<MeasuredPointDto> points;
   final List<ManualEntityDto> manualEntities;
+  final List<UnderlayDto> underlays;
+  final double underlayOpacity;
   final CadSceneDto cadScene;
   final Set<String> hiddenLayers;
   final FacadePlaneDto? facadePlane;
@@ -28,6 +31,8 @@ class Topo3DPainter extends CustomPainter {
     required this.activeStation,
     required this.points,
     required this.manualEntities,
+    this.underlays = const [],
+    this.underlayOpacity = 0.45,
     required this.cadScene,
     required this.hiddenLayers,
     required this.facadePlane,
@@ -98,12 +103,47 @@ class Topo3DPainter extends CustomPainter {
     if (_visible(AppConstants.sysLayerSightlines)) {
       _drawSightlines(canvas, vp, size);
     }
+    _drawUnderlays(canvas, vp, size, groundZ);
     _drawCadEntities(canvas, vp, size, groundZ);
     if (_visible(AppConstants.sysLayerManual)) {
       _drawManualEntities(canvas, vp, size);
     }
     _drawStations(canvas, vp, size);
     _drawPoints(canvas, vp, size);
+  }
+
+  void _drawUnderlays(Canvas canvas, vm.Matrix4 vp, Size size, double gz) {
+    if (underlays.isEmpty) return;
+    final paint = Paint()
+      ..color = (isDark ? Colors.grey.shade400 : Colors.grey.shade700)
+          .withValues(alpha: underlayOpacity.clamp(0.05, 1.0))
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+
+    for (final u in underlays) {
+      if (!_visible('UNDERLAY_${u.id}')) continue;
+      for (final DxfEntityDto e in u.entities) {
+        if ((e.kind == 'LINE' || e.kind == 'POLYLINE') &&
+            e.points.length >= 2) {
+          final path = Path();
+          var started = false;
+          for (final v in e.points) {
+            final p = _project(vp, v.x, v.y, v.z == 0 ? gz : v.z, size);
+            if (p == null) continue;
+            if (!started) {
+              path.moveTo(p.dx, p.dy);
+              started = true;
+            } else {
+              path.lineTo(p.dx, p.dy);
+            }
+          }
+          if (started) {
+            if (e.closed) path.close();
+            canvas.drawPath(path, paint);
+          }
+        }
+      }
+    }
   }
 
   void _drawGroundGrid(Canvas canvas, vm.Matrix4 vp, Size size, double gz) {

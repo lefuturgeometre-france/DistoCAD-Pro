@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants.dart';
 import '../../src/rust/db/models.dart';
+import '../../src/rust/importers/dxf_importer.dart';
 import '../projects/topo_project_controller.dart';
 import 'topo_canvas_painter.dart';
 
@@ -158,6 +159,21 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
     return best;
   }
 
+  DxfVertex? _findNearestOsnapVertex(Offset tapPos) {
+    if (!widget.controller.osnapEnabled) return null;
+    DxfVertex? best;
+    double bestDist = 18.0;
+    for (final v in widget.controller.osnapVertices) {
+      final s = _worldToScreen(v.x, v.y, _viewportSize);
+      final d = (s - tapPos).distance;
+      if (d < bestDist) {
+        bestDist = d;
+        best = v;
+      }
+    }
+    return best;
+  }
+
   double _distToSegment(Offset p, Offset a, Offset b) {
     final ab = b - a;
     final lenSq = ab.dx * ab.dx + ab.dy * ab.dy;
@@ -233,25 +249,33 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
     }
 
     if (tool == ManualEditTool.manualPoint) {
-      final z = widget.controller.activeStation?.z ??
-          AppConstants.defaultStationZ;
-      await _showManualPointDialog(initialX: world.dx, initialY: world.dy, initialZ: z);
+      final snap = _findNearestOsnapVertex(details.localPosition);
+      final x = tappedPt?.x ?? snap?.x ?? world.dx;
+      final y = tappedPt?.y ?? snap?.y ?? world.dy;
+      final z = tappedPt?.z ??
+          snap?.z ??
+          (widget.controller.activeStation?.z ?? AppConstants.defaultStationZ);
+      await _showManualPointDialog(initialX: x, initialY: y, initialZ: z);
       return;
     }
 
     if (tool == ManualEditTool.freeText) {
-      final x = tappedPt?.x ?? world.dx;
-      final y = tappedPt?.y ?? world.dy;
+      final snap = _findNearestOsnapVertex(details.localPosition);
+      final x = tappedPt?.x ?? snap?.x ?? world.dx;
+      final y = tappedPt?.y ?? snap?.y ?? world.dy;
       final z = tappedPt?.z ??
+          snap?.z ??
           (widget.controller.activeStation?.z ?? AppConstants.defaultStationZ);
       await _showFreeTextDialog(x: x, y: y, z: z);
       return;
     }
 
     if (tool == ManualEditTool.siteNote) {
-      final x = tappedPt?.x ?? world.dx;
-      final y = tappedPt?.y ?? world.dy;
+      final snap = _findNearestOsnapVertex(details.localPosition);
+      final x = tappedPt?.x ?? snap?.x ?? world.dx;
+      final y = tappedPt?.y ?? snap?.y ?? world.dy;
       final z = tappedPt?.z ??
+          snap?.z ??
           (widget.controller.activeStation?.z ?? AppConstants.defaultStationZ);
       await _showSiteNoteDialog(x: x, y: y, z: z);
       return;
@@ -628,9 +652,13 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
+        final isSunlight = !isDark &&
+            Theme.of(context).scaffoldBackgroundColor == Colors.white;
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF0E1218) : const Color(0xFFFAFBFC),
+            color: isDark
+                ? const Color(0xFF0E1218)
+                : (isSunlight ? Colors.white : const Color(0xFFFAFBFC)),
             border: Border.all(
               color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.1),
             ),
@@ -671,6 +699,9 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                         activeStation: widget.controller.activeStation,
                         points: widget.controller.points,
                         manualEntities: widget.controller.manualEntities,
+                        underlays: widget.controller.underlays,
+                        underlayOpacity: widget.controller.underlayOpacity,
+                        underlayGreyscale: widget.controller.underlayGreyscale,
                         cadScene: widget.controller.cadScene,
                         hiddenLayers: Set.of(widget.controller.hiddenLayers),
                         selectedPointId: widget.controller.selectedPointId,
@@ -683,6 +714,7 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                         worldCenter: _worldCenter,
                         pixelsPerMeter: _pixelsPerMeter,
                         isDark: isDark,
+                        isSunlight: isSunlight,
                       ),
                     ),
                   ),

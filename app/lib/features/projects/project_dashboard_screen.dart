@@ -1,7 +1,12 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/constants.dart';
 import '../../src/rust/db/models.dart';
+import '../coding/coding_manager_screen.dart';
 import 'project_hub_screen.dart';
 import 'topo_project_controller.dart';
 import '../hardware/disto_hardware_service.dart';
@@ -10,7 +15,7 @@ class ProjectDashboardScreen extends StatefulWidget {
   final TopoProjectController controller;
   final DistoHardwareService hardware;
   final VoidCallback? onToggleHardwareMode;
-  final bool isDark;
+  final AppThemeStyle themeStyle;
   final VoidCallback onToggleTheme;
 
   const ProjectDashboardScreen({
@@ -18,7 +23,7 @@ class ProjectDashboardScreen extends StatefulWidget {
     required this.controller,
     required this.hardware,
     this.onToggleHardwareMode,
-    required this.isDark,
+    required this.themeStyle,
     required this.onToggleTheme,
   });
 
@@ -184,11 +189,60 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
           controller: widget.controller,
           hardware: widget.hardware,
           onToggleHardwareMode: widget.onToggleHardwareMode,
-          isDark: widget.isDark,
+          themeStyle: widget.themeStyle,
           onToggleTheme: widget.onToggleTheme,
         ),
       ),
     );
+  }
+
+  Future<void> _importArchive() async {
+    final files = await FilePicker.pickFiles(
+      dialogTitle: 'Importer un projet (.distocad / .zip)',
+      type: FileType.custom,
+      allowedExtensions: const ['distocad', 'zip'],
+    );
+    final path = files.singleOrNull?.path;
+    if (path == null) return;
+    try {
+      final imported = await widget.controller.importDistocadArchive(path);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Projet "${imported.name}" importé.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erreur import archive : $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _exportArchive(ProjectDto project) async {
+    final safeName = project.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final uri = await FilePicker.saveFile(
+      dialogTitle: 'Exporter le projet (.distocad)',
+      fileName: '$safeName.distocad',
+      bytes: Uint8List(0),
+    );
+    final outPath = uri?.toFilePath();
+    if (outPath == null || outPath.isEmpty) return;
+    try {
+      await widget.controller.exportDistocadArchive(project, outPath);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Archive exportée : $outPath')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erreur export archive : $e')),
+        );
+      }
+    }
   }
 
   Future<void> _confirmDelete(ProjectDto project) async {
@@ -264,10 +318,33 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
               ],
             ),
             actions: [
+              TextButton.icon(
+                onPressed: _importArchive,
+                icon: const Icon(Icons.unarchive_outlined, size: 18),
+                label: const Text('Importer .distocad'),
+              ),
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        CodingManagerScreen(controller: widget.controller),
+                  ),
+                ),
+                icon: const Icon(Icons.tune, size: 18),
+                label: const Text('Codes'),
+              ),
               IconButton(
-                tooltip: widget.isDark ? 'Mode clair' : 'Mode sombre',
+                tooltip: switch (widget.themeStyle) {
+                  AppThemeStyle.dark => 'Passer en mode clair',
+                  AppThemeStyle.light => 'Passer en mode Plein Soleil',
+                  AppThemeStyle.sunlight => 'Passer en mode sombre',
+                },
                 onPressed: widget.onToggleTheme,
-                icon: Icon(widget.isDark ? Icons.light_mode : Icons.dark_mode),
+                icon: Icon(switch (widget.themeStyle) {
+                  AppThemeStyle.dark => Icons.light_mode,
+                  AppThemeStyle.light => Icons.wb_sunny,
+                  AppThemeStyle.sunlight => Icons.dark_mode,
+                }),
               ),
             ],
           ),
@@ -398,6 +475,8 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
                                                   } else if (action == 'dup') {
                                                     widget.controller
                                                         .duplicateProject(p);
+                                                  } else if (action == 'exp') {
+                                                    _exportArchive(p);
                                                   } else if (action == 'del') {
                                                     _confirmDelete(p);
                                                   }
@@ -410,6 +489,11 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
                                                   PopupMenuItem(
                                                     value: 'dup',
                                                     child: Text('Dupliquer'),
+                                                  ),
+                                                  PopupMenuItem(
+                                                    value: 'exp',
+                                                    child: Text(
+                                                        'Exporter (.distocad)'),
                                                   ),
                                                   PopupMenuItem(
                                                     value: 'del',

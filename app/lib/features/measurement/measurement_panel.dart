@@ -8,6 +8,7 @@ import '../hardware/disto_simulator_panel.dart';
 import '../hardware/transfer_pc_panel.dart';
 import '../hardware/transfer_pc_service.dart';
 import '../projects/topo_project_controller.dart';
+import '../stakeout/stakeout_dialog.dart';
 import 'tachymeter_keypad.dart';
 
 class MeasurementPanel extends StatefulWidget {
@@ -168,7 +169,20 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                     ),
-                    if (selected != null)
+                    if (selected != null) ...[
+                      IconButton(
+                        tooltip: 'Implanter ce point',
+                        icon: const Icon(Icons.navigation_outlined,
+                            size: 18, color: Colors.greenAccent),
+                        onPressed: () => showDialog(
+                          context: context,
+                          builder: (_) => StakeoutDialog(
+                            controller: widget.controller,
+                            hardware: widget.hardware,
+                            initialTarget: selected,
+                          ),
+                        ),
+                      ),
                       FilterChip(
                         label: const Text('Repère',
                             style: TextStyle(fontSize: 11)),
@@ -183,6 +197,7 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
                           );
                         },
                       ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -274,11 +289,29 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
                         ),
                         onTap: () => widget.controller
                             .selectPoint(pt.observationId.toInt()),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          tooltip: 'Supprimer',
-                          onPressed: () => widget.controller
-                              .deleteObservation(pt.observationId.toInt()),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.navigation_outlined,
+                                  size: 18),
+                              tooltip: 'Implanter ce point',
+                              onPressed: () => showDialog(
+                                context: context,
+                                builder: (_) => StakeoutDialog(
+                                  controller: widget.controller,
+                                  hardware: widget.hardware,
+                                  initialTarget: pt,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              tooltip: 'Supprimer',
+                              onPressed: () => widget.controller
+                                  .deleteObservation(pt.observationId.toInt()),
+                            ),
+                          ],
                         ),
                       );
                     },

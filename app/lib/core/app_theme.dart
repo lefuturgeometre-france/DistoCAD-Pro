@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+enum AppThemeStyle { dark, light, sunlight }
+
 class AppTheme {
   static const Color _leicaRed = Color(0xFFD32F2F);
   static const Color _fieldAmber = Color(0xFFFFB300);
@@ -64,6 +66,46 @@ class AppTheme {
         filled: true,
         fillColor: const Color(0xFFF8FAFC),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      ),
+    );
+  }
+
+  /// High-contrast outdoor "Plein Soleil" theme: pure white background, black borders & text.
+  static ThemeData sunlight() {
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: const ColorScheme.light(
+        primary: Colors.black,
+        onPrimary: Colors.white,
+        secondary: Color(0xFFD50000),
+        error: Color(0xFFB71C1C),
+        surface: Colors.white,
+        onSurface: Colors.black,
+        surfaceContainerHighest: Colors.white,
+      ),
+      scaffoldBackgroundColor: Colors.white,
+      cardTheme: CardThemeData(
+        color: Colors.white,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: const BorderSide(color: Colors.black, width: 2.0),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        isDense: true,
+        filled: true,
+        fillColor: Colors.white,
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: const BorderSide(color: Colors.black, width: 1.8),
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: const BorderSide(color: Colors.black, width: 2.0),
+        ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       ),
     );
