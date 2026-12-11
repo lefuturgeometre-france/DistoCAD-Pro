@@ -30,12 +30,25 @@ class _ExportDialogState extends State<ExportDialog> {
     'Libelle',
     'Station',
   };
-  final _odaPathCtrl = TextEditingController(
-    text: r'C:\Program Files\ODA\ODAFileConverter\ODAFileConverter.exe',
-  );
+  final _odaPathCtrl = TextEditingController();
   String _dwgVersion = 'ACAD2018';
+  String _dwgEngineStatus = 'Vérification LibreDWG...';
+  String? _lastExportedFile;
   bool _busy = false;
   String? _statusMsg;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDwgStatus();
+  }
+
+  Future<void> _loadDwgStatus() async {
+    try {
+      final st = await rust_api.getDwgConverterStatus();
+      if (mounted) setState(() => _dwgEngineStatus = st);
+    } catch (_) {}
+  }
 
   static const _allCols = [
     'Matricule',
@@ -91,58 +104,48 @@ class _ExportDialogState extends State<ExportDialog> {
     }
   }
 
-  Future<void> _exportDwgViaOda() async {
+  Future<void> _exportDwgIntegrated() async {
     final survey = widget.controller.activeSurvey;
     if (survey == null) return;
-    final odaExe = _odaPathCtrl.text.trim();
-    if (!Platform.isWindows || !File(odaExe).existsSync()) {
-      setState(() {
-        _statusMsg =
-            'ODA File Converter introuvable à "$odaExe". Installez ODA File Converter ou configurez son chemin.';
-      });
-      return;
-    }
-
     final dwgPath = await _pickSavePath('${survey.name}.dwg');
     if (dwgPath == null) return;
 
     setState(() {
       _busy = true;
-      _statusMsg = null;
+      _statusMsg = 'Génération DXF et conversion DWG en cours...';
+      _lastExportedFile = null;
     });
     try {
-      final tempDir = await Directory.systemTemp.createTemp('distocad_oda_in_');
-      final outDir = Directory(dwgPath).parent;
-      final dxfTemp =
-          '${tempDir.path}${Platform.pathSeparator}${File(dwgPath).uri.pathSegments.last.replaceAll('.dwg', '.dxf')}';
-
-      await rust_api.exportSurveyDxf(
+      final oda = _odaPathCtrl.text.trim();
+      final res = await rust_api.exportSurveyDwg(
         surveyId: survey.id,
-        outputPath: dxfTemp,
+        outputPath: dwgPath,
         mode: _dxfMode,
         decimals: _dxfDecimals,
         facadePlane: widget.controller.facadePlane,
+        dwgVersion: _dwgVersion,
+        odaOverridePath: oda.isEmpty ? null : oda,
       );
-
-      final res = await Process.run(odaExe, [
-        tempDir.path,
-        outDir.path,
-        _dwgVersion,
-        'DWG',
-        '0',
-        '1',
-      ]);
-      await tempDir.delete(recursive: true);
-
-      if (res.exitCode == 0) {
-        setState(() => _statusMsg = 'DWG généré via ODA : $dwgPath');
-      } else {
-        setState(() => _statusMsg = 'Erreur ODA (${res.exitCode}) : ${res.stderr}');
-      }
+      setState(() {
+        _lastExportedFile = res.outputPath;
+        _statusMsg =
+            'DWG généré (${res.engineUsed}, ${res.headerVersion}, ${res.fileSizeBytes} octets) : ${res.outputPath}';
+      });
     } catch (e) {
       setState(() => _statusMsg = 'Erreur DWG : $e');
     } finally {
       setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openExportFolder() async {
+    final f = _lastExportedFile;
+    if (f == null) return;
+    final dir = File(f).parent.path;
+    if (Platform.isWindows) {
+      await Process.run('explorer.exe', [dir]);
+    } else if (Platform.isMacOS) {
+      await Process.run('open', [dir]);
     }
   }
 
@@ -281,16 +284,32 @@ class _ExportDialogState extends State<ExportDialog> {
                             icon: const Icon(Icons.architecture, size: 16),
                             label: const Text('Exporter DXF'),
                           ),
+                          FilledButton.tonalIcon(
+                            onPressed: _busy ? null : _exportDwgIntegrated,
+                            icon: const Icon(Icons.save_alt, size: 16),
+                            label: const Text('Exporter en DWG (1 clic)'),
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
+                      Text(
+                        _dwgEngineStatus,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      if (_busy) ...[
+                        const SizedBox(height: 6),
+                        const LinearProgressIndicator(),
+                      ],
+                      const SizedBox(height: 6),
                       Row(
                         children: [
                           Expanded(
                             child: TextField(
                               controller: _odaPathCtrl,
                               decoration: const InputDecoration(
-                                labelText: 'Chemin ODAFileConverter.exe',
+                                labelText:
+                                    'Moteur externe ODA (optionnel, vide = LibreDWG intégré)',
+                                isDense: true,
                               ),
                             ),
                           ),
@@ -304,18 +323,23 @@ class _ExportDialogState extends State<ExportDialog> {
                                   value: 'ACAD2013', child: Text('DWG 2013')),
                               DropdownMenuItem(
                                   value: 'ACAD2010', child: Text('DWG 2010')),
+                              DropdownMenuItem(
+                                  value: 'ACAD2000', child: Text('DWG 2000')),
                             ],
                             onChanged: (v) {
                               if (v != null) setState(() => _dwgVersion = v);
                             },
                           ),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: _busy ? null : _exportDwgViaOda,
-                            child: const Text('Convertir DWG'),
-                          ),
                         ],
                       ),
+                      if (_lastExportedFile != null) ...[
+                        const SizedBox(height: 6),
+                        TextButton.icon(
+                          onPressed: _openExportFolder,
+                          icon: const Icon(Icons.folder_open, size: 16),
+                          label: const Text('Ouvrir le dossier'),
+                        ),
+                      ],
                     ],
                   ),
                 ),

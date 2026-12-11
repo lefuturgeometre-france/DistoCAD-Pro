@@ -45,7 +45,14 @@ pub fn init_database(db_path: &str) -> Result<(), String> {
 
     let mut conn =
         Connection::open(db_path).map_err(|e| format!("Failed to open SQLite db: {e}"))?;
+    if db_path != ":memory:" {
+        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
+            .map_err(|e| format!("Failed to enable WAL mode: {e}"))?;
+    }
     setup_schema(&mut conn)?;
+    if db_path != ":memory:" {
+        let _ = create_rolling_backup_on(&conn, db_path, 5);
+    }
 
     let mut guard = conn_mutex()
         .lock()
@@ -207,6 +214,11 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
             angle_deg REAL NOT NULL DEFAULT 0.0,
             font_size REAL NOT NULL DEFAULT 12.0,
             FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
         );
         ",
     )
@@ -1811,4 +1823,236 @@ mod tests {
         assert_eq!(stations.len(), 1);
         assert_eq!(stations[0].survey_id, surveys[0].id);
     }
+
+    #[test]
+    fn test_phase6_full_field_workflow() {
+        use crate::coding::parse_survey_coding;
+        use crate::coding::parser::default_coding_rules;
+        use crate::exporters::dwg_converter::{convert_dxf_to_dwg, find_libredwg_dxf2dwg};
+        use crate::exporters::dxf_exporter::generate_dxf_string;
+        use crate::exporters::text_exporters::{generate_csv_string, generate_landxml_string};
+        use crate::math::{auto_match_references, AutoMatchCandidate, AutoMatchSighting, StationCoords};
+
+        let mut conn = Connection::open_in_memory().unwrap();
+        setup_schema(&mut conn).unwrap();
+
+        let proj = create_project_on(
+            &mut conn,
+            NewProjectInput {
+                name: "Chantier Phase 6".to_string(),
+                project_type: "COMPLET".to_string(),
+                client_name: "Mairie".to_string(),
+                address: "Place Centrale".to_string(),
+                notes: "".to_string(),
+                reference_code: "P6-01".to_string(),
+            },
+        )
+        .unwrap();
+        let survey = list_surveys_on(&conn, proj.id).unwrap().remove(0);
+        let st1 = list_survey_stations_on(&conn, survey.id).unwrap().remove(0);
+
+        // 20 coded points: closed wall (2102, 2112, 2132), 3-pt plaque (4204), 3-pt arc (0201/0211/0221), plus 13 points including 3 reference targets
+        let sample_obs: Vec<(&str, f64, f64, &str, bool)> = vec![
+            ("P1", 0.0, 5.0, "2102", false),
+            ("P2", 0.5, 6.0, "2112", false),
+            ("P3", 1.0, 7.0, "2112", false),
+            ("P4", 1.5, 5.0, "2132", false),
+            ("P5", 0.2, 10.0, "4204", false),
+            ("P6", 0.3, 10.5, "4204", false),
+            ("P7", 0.4, 9.8, "4204", false),
+            ("P8", 2.0, 8.0, "0201", false),
+            ("P9", 2.2, 8.5, "0211", false),
+            ("P10", 2.4, 8.0, "0221", false),
+            ("REF1", 0.1, 14.0, "1144", true),
+            ("REF2", 1.2, 18.0, "1144", true),
+            ("REF3", 2.6, 15.0, "1144", true),
+            ("P14", 3.0, 4.0, "1102", false),
+            ("P15", 3.2, 6.0, "1112", false),
+            ("P16", 3.4, 8.0, "1122", false),
+            ("P17", 3.6, 5.0, "1202", false),
+            ("P18", 3.8, 7.0, "1222", false),
+            ("P19", 4.0, 9.0, "3444 0.8", false),
+            ("P20", 4.2, 11.0, "4544", false),
+        ];
+
+        for (num, hz, dist, code, is_ref) in sample_obs {
+            let pt = add_observation_on(
+                &mut conn,
+                NewObservationInput {
+                    project_id: proj.id,
+                    survey_id: survey.id,
+                    station_id: st1.id,
+                    point_number: num.to_string(),
+                    hz_rad: hz,
+                    v_rad: FRAC_PI_2,
+                    slope_dist: dist,
+                    target_height: 1.5,
+                    code: code.to_string(),
+                    label: "".to_string(),
+                    mode: "plan".to_string(),
+                },
+            )
+            .unwrap();
+            if is_ref {
+                conn.execute(
+                    "UPDATE observations SET is_reference_point = 1 WHERE id = ?1",
+                    params![pt.observation_id],
+                )
+                .unwrap();
+            }
+        }
+
+        let points = list_survey_points_on(&conn, survey.id).unwrap();
+        assert_eq!(points.len(), 20);
+
+        let rules = default_coding_rules();
+        let scene = parse_survey_coding(&points, &rules);
+        assert!(!scene.polylines.is_empty());
+        assert!(!scene.arcs.is_empty());
+        assert!(!scene.symbols.is_empty());
+
+        // Simulate free station at (1012, 1004, 100.2) with G0 = 0.7 rad observing REF1, REF2, REF3
+        let refs: Vec<AutoMatchCandidate> = points
+            .iter()
+            .filter(|p| p.is_reference_point)
+            .map(|p| AutoMatchCandidate {
+                point_id: p.observation_id,
+                point_number: p.point_number.clone(),
+                x: p.x,
+                y: p.y,
+                z: p.z,
+            })
+            .collect();
+        assert_eq!(refs.len(), 3);
+
+        let new_st = StationCoords {
+            x: 1012.0,
+            y: 1004.0,
+            z: 100.2,
+            g0_orientation: 0.7,
+            instrument_height: 1.5,
+        };
+        let mut sightings = Vec::new();
+        for (i, r) in refs.iter().enumerate() {
+            let dx = r.x - new_st.x;
+            let dy = r.y - new_st.y;
+            let dz = r.z - new_st.z;
+            let dh = dx.hypot(dy);
+            let di = dh.hypot(dz);
+            let g = dx.atan2(dy);
+            let hz = (g - new_st.g0_orientation).rem_euclid(std::f64::consts::TAU);
+            let v = dh.atan2(dz);
+            sightings.push(AutoMatchSighting {
+                sighting_index: i as i64,
+                hz_rad: hz,
+                v_rad: v,
+                slope_dist: di,
+                target_height: 1.5,
+            });
+        }
+        let matched = auto_match_references(&refs, &sightings, 1.5, 0.03).unwrap();
+        assert_eq!(matched.matches.len(), 3);
+        assert!(matched.helmert.rms_xy < 0.005);
+
+        let stations = list_survey_stations_on(&conn, survey.id).unwrap();
+        let dxf = generate_dxf_string(&stations, &points, &[], &scene, "PLAN", 3, None);
+        assert!(dxf.contains("LWPOLYLINE") || dxf.contains("POLYLINE"));
+
+        let csv = generate_csv_string(
+            &stations,
+            &points,
+            ";",
+            &["Matricule".into(), "X".into(), "Y".into(), "Z".into(), "Code".into()],
+        );
+        assert!(csv.contains("REF1"));
+
+        let xml = generate_landxml_string(&proj.name, &points, &scene);
+        assert!(xml.contains("LandXML"));
+
+        if find_libredwg_dxf2dwg().is_some() {
+            let dir = std::env::temp_dir().join("distocad_phase6_e2e");
+            std::fs::create_dir_all(&dir).unwrap();
+            let dxf_p = dir.join("e2e.dxf");
+            let dwg_p = dir.join("e2e.dwg");
+            std::fs::write(&dxf_p, &dxf).unwrap();
+            let res = convert_dxf_to_dwg(dxf_p.to_str().unwrap(), dwg_p.to_str().unwrap(), "ACAD2018", None).unwrap();
+            assert!(res.file_size_bytes > 100);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+pub fn get_setting(key: &str) -> Result<Option<String>, String> {
+    with_conn(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT value FROM app_settings WHERE key = ?1")
+            .map_err(|e| format!("Failed to prepare get_setting: {e}"))?;
+        let mut rows = stmt
+            .query(params![key])
+            .map_err(|e| format!("Failed to query setting: {e}"))?;
+        if let Some(row) = rows.next().map_err(|e| format!("Failed to read setting: {e}"))? {
+            let val: String = row.get(0).map_err(|e| format!("Failed to get setting value: {e}"))?;
+            Ok(Some(val))
+        } else {
+            Ok(None)
+        }
+    })
+}
+
+pub fn set_setting(key: &str, value: &str) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )
+        .map_err(|e| format!("Failed to save setting: {e}"))?;
+        Ok(())
+    })
+}
+
+pub(crate) fn create_rolling_backup_on(
+    conn: &Connection,
+    db_path: &str,
+    max_backups: usize,
+) -> Result<String, String> {
+    if db_path == ":memory:" {
+        return Err("Cannot backup in-memory database".to_string());
+    }
+    let db = Path::new(db_path);
+    let backup_dir = db
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join("backups");
+    std::fs::create_dir_all(&backup_dir)
+        .map_err(|e| format!("Failed to create backup dir: {e}"))?;
+
+    let stamp = Utc::now().format("%Y%m%d_%H%M%S").to_string();
+    let backup_file = backup_dir.join(format!("distocad_backup_{stamp}.sqlite"));
+    let escaped = backup_file.to_string_lossy().replace('\'', "''");
+    conn.execute_batch(&format!("VACUUM INTO '{escaped}';"))
+        .map_err(|e| format!("Failed to create SQLite backup: {e}"))?;
+
+    // Prune older backups beyond max_backups
+    if let Ok(entries) = std::fs::read_dir(&backup_dir) {
+        let mut files: Vec<_> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("sqlite"))
+            .collect();
+        files.sort();
+        if files.len() > max_backups {
+            let to_remove = files.len() - max_backups;
+            for old in files.into_iter().take(to_remove) {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
+
+    Ok(backup_file.to_string_lossy().to_string())
+}
+
+pub fn create_rolling_backup(db_path: &str, max_backups: usize) -> Result<String, String> {
+    with_conn(|conn| create_rolling_backup_on(conn, db_path, max_backups))
 }

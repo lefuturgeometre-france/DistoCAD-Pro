@@ -13,3 +13,7 @@ app/android/local.properties
 *.iml
 
 /leica_sdk
+
+# Staged native tools / installer outputs
+packaging/windows/bin/
+packaging/windows/output/

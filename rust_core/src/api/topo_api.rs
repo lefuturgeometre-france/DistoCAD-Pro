@@ -14,8 +14,9 @@ pub use crate::math::{
     FacadeProjectedPointDto, HelmertReferenceInput, HelmertResidual, HelmertResult,
     ProjectionResultDto, StakeoutResultDto,
 };
-use crate::coding::parse_survey_coding;
+use crate::coding::{default_menu_tree_json, parse_survey_coding, MenuNode};
 use crate::db::{archive, sqlite};
+use crate::exporters::dwg_converter::{convert_dxf_to_dwg, dwg_converter_status};
 use crate::exporters::dxf_exporter::generate_dxf_string;
 use crate::exporters::text_exporters::{generate_csv_string, generate_landxml_string};
 use crate::importers::dxf_importer::parse_dxf;
@@ -530,4 +531,86 @@ pub fn import_project_bundle(
     photos_dest_dir: String,
 ) -> Result<ProjectDto, String> {
     archive::import_project_bundle(&src_sqlite_path, &photos_dest_dir)
+}
+
+// --- Phase 6: Hierarchical Tachymeter Menu, Native DWG & Backups ---
+
+pub fn get_tachymeter_menu_json() -> Result<String, String> {
+    if let Some(saved) = sqlite::get_setting("tachymeter_menu_json")? {
+        if !saved.trim().is_empty() {
+            return Ok(saved);
+        }
+    }
+    Ok(default_menu_tree_json())
+}
+
+pub fn save_tachymeter_menu_json(json: String) -> Result<(), String> {
+    let parsed: Vec<MenuNode> = serde_json::from_str(&json)
+        .map_err(|e| format!("JSON menu invalide : {e}"))?;
+    let normalized = serde_json::to_string_pretty(&parsed)
+        .map_err(|e| format!("Erreur sérialisation menu : {e}"))?;
+    sqlite::set_setting("tachymeter_menu_json", &normalized)
+}
+
+pub struct DwgExportResultDto {
+    pub output_path: String,
+    pub engine_used: String,
+    pub file_size_bytes: u64,
+    pub header_version: String,
+}
+
+pub fn get_dwg_converter_status() -> String {
+    dwg_converter_status()
+}
+
+pub fn export_survey_dwg(
+    survey_id: i64,
+    output_path: String,
+    mode: String,
+    decimals: u8,
+    facade_plane: Option<FacadePlaneDto>,
+    dwg_version: String,
+    oda_override_path: Option<String>,
+) -> Result<DwgExportResultDto, String> {
+    let stations = sqlite::list_survey_stations(survey_id)?;
+    let points = sqlite::list_survey_points(survey_id)?;
+    let rules = sqlite::rules_for_survey(survey_id)?;
+    let scene = parse_survey_coding(&points, &rules);
+    let manual = sqlite::list_manual_entities(survey_id)?;
+    let dxf = generate_dxf_string(
+        &stations,
+        &points,
+        &manual,
+        &scene,
+        &mode,
+        decimals as usize,
+        facade_plane.as_ref(),
+    );
+
+    let temp_dir = std::env::temp_dir().join(format!("distocad_dwg_{}", std::process::id()));
+    std::fs::create_dir_all(&temp_dir)
+        .map_err(|e| format!("Erreur création dossier temporaire DWG : {e}"))?;
+    let temp_dxf = temp_dir.join("scene.dxf");
+    std::fs::write(&temp_dxf, dxf)
+        .map_err(|e| format!("Erreur écriture DXF temporaire : {e}"))?;
+
+    let conv = convert_dxf_to_dwg(
+        temp_dxf.to_string_lossy().as_ref(),
+        &output_path,
+        &dwg_version,
+        oda_override_path.as_deref(),
+    );
+    let _ = std::fs::remove_dir_all(&temp_dir);
+
+    let res = conv?;
+    Ok(DwgExportResultDto {
+        output_path: res.output_path,
+        engine_used: res.engine_used,
+        file_size_bytes: res.file_size_bytes,
+        header_version: res.header_version,
+    })
+}
+
+pub fn backup_database_now(db_path: String) -> Result<String, String> {
+    sqlite::create_rolling_backup(&db_path, 5)
 }

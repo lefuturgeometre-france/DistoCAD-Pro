@@ -7,6 +7,7 @@ import '../../core/app_theme.dart';
 import '../../core/constants.dart';
 import '../../src/rust/db/models.dart';
 import '../coding/coding_manager_screen.dart';
+import '../diagnostics/logs_screen.dart';
 import 'project_hub_screen.dart';
 import 'topo_project_controller.dart';
 import '../hardware/disto_hardware_service.dart';
@@ -332,6 +333,13 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
                 ),
                 icon: const Icon(Icons.tune, size: 18),
                 label: const Text('Codes'),
+              ),
+              IconButton(
+                tooltip: 'Logs & Diagnostic',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const LogsScreen()),
+                ),
+                icon: const Icon(Icons.terminal),
               ),
               IconButton(
                 tooltip: switch (widget.themeStyle) {

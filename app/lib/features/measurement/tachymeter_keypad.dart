@@ -1,7 +1,55 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/constants.dart';
+import '../../src/rust/api/topo_api.dart' as rust_api;
+
+class MenuLeafConfig {
+  final String objectCode;
+  final bool needsParam;
+  final String paramHint;
+
+  const MenuLeafConfig({
+    required this.objectCode,
+    required this.needsParam,
+    required this.paramHint,
+  });
+
+  factory MenuLeafConfig.fromJson(Map<String, dynamic> j) => MenuLeafConfig(
+        objectCode: j['object_code'] as String? ?? '',
+        needsParam: j['needs_param'] as bool? ?? false,
+        paramHint: j['param_hint'] as String? ?? '',
+      );
+}
+
+class MenuNode {
+  final String key;
+  final String label;
+  final String codeDigit;
+  final List<MenuNode> children;
+  final MenuLeafConfig? leafConfig;
+
+  const MenuNode({
+    required this.key,
+    required this.label,
+    required this.codeDigit,
+    required this.children,
+    this.leafConfig,
+  });
+
+  factory MenuNode.fromJson(Map<String, dynamic> j) => MenuNode(
+        key: j['key'] as String? ?? '',
+        label: j['label'] as String? ?? '',
+        codeDigit: j['code_digit'] as String? ?? '',
+        children: (j['children'] as List<dynamic>? ?? [])
+            .map((e) => MenuNode.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        leafConfig: j['leaf_config'] == null
+            ? null
+            : MenuLeafConfig.fromJson(j['leaf_config'] as Map<String, dynamic>),
+      );
+}
 
 class TachymeterKeypad extends StatefulWidget {
   final String currentCode;
@@ -18,17 +66,38 @@ class TachymeterKeypad extends StatefulWidget {
 }
 
 class _TachymeterKeypadState extends State<TachymeterKeypad> {
-  String _digitBuffer = '';
-  String _objectCode = '21'; // 2 digits (e.g. 21 = Mur)
-  String _actionDigit = '0'; // 1 digit (0..4)
-  String _geomDigit = '2'; // 1 digit (1..4)
+  List<MenuNode> _rootNodes = const [];
+  final List<MenuNode> _path = [];
+  final List<String> _recentCodes = [];
+  String _fastBuffer = '';
+  String _composedCode = '2102';
+  String _breadcrumbText = 'Bâti & Clôtures > Mur > Ouverture > Ligne droite';
+  bool _needsParam = false;
+  String _paramHint = 'Paramètre (m)';
   final _paramCtrl = TextEditingController();
   final _focusNode = FocusNode();
 
   @override
   void initState() {
     super.initState();
+    _loadMenuTree();
     _syncFromExternal(widget.currentCode);
+  }
+
+  Future<void> _loadMenuTree() async {
+    try {
+      final jsonStr = await rust_api.getTachymeterMenuJson();
+      final decoded = (jsonDecode(jsonStr) as List<dynamic>)
+          .map((e) => MenuNode.fromJson(e as Map<String, dynamic>))
+          .toList();
+      if (mounted && decoded.isNotEmpty) {
+        setState(() {
+          _rootNodes = decoded;
+        });
+      }
+    } catch (_) {
+      // Keep fallback if Rust DB not initialized yet
+    }
   }
 
   @override
@@ -44,11 +113,13 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
     final parts = raw.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty || parts.first.isEmpty) return;
     final head = parts.first;
-    if (head.length == 4 && RegExp(r'^\d{4}$').hasMatch(head)) {
-      _objectCode = head.substring(0, 2);
-      _actionDigit = head.substring(2, 3);
-      _geomDigit = head.substring(3, 4);
+    if (RegExp(r'^\d{4}$').hasMatch(head)) {
+      _composedCode = head;
       _paramCtrl.text = parts.length > 1 ? parts[1] : '';
+      final resolved = _resolveDigits(head);
+      if (resolved != null) {
+        _breadcrumbText = resolved.$2;
+      }
     }
   }
 
@@ -59,240 +130,354 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
     super.dispose();
   }
 
-  String _composeCode() {
-    final code4 = '$_objectCode$_actionDigit$_geomDigit';
-    final p = _paramCtrl.text.trim();
-    return p.isEmpty ? code4 : '$code4 $p';
+  List<MenuNode> get _currentItems {
+    if (_path.isEmpty) return _rootNodes;
+    return _path.last.children;
   }
 
-  String _describeCode() {
-    String objLabel = 'Objet $_objectCode';
-    for (final cat in AppConstants.tachymeterMenu) {
-      for (final item in cat.items) {
-        if (item.shortcut == _objectCode) {
-          objLabel = item.label;
-        }
+  bool get _isActionLevel => _path.length == 2;
+
+  (String code, String breadcrumb, bool needsParam, String paramHint)?
+      _resolveDigits(String digits4) {
+    if (digits4.length != 4 || _rootNodes.isEmpty) return null;
+    final d1 = digits4[0];
+    final d2 = digits4[1];
+    final d3 = digits4[2];
+    final d4 = digits4[3];
+    final catDigit = d1 == '0' ? '5' : d1;
+
+    final cat = _rootNodes.where((n) => n.codeDigit == catDigit).firstOrNull;
+    if (cat == null) return null;
+    final obj = cat.children
+        .where((n) =>
+            n.codeDigit == d2 || n.leafConfig?.objectCode == digits4.substring(0, 2))
+        .firstOrNull;
+    if (obj == null) return null;
+    final act = obj.children.where((n) => n.codeDigit == d3).firstOrNull;
+    if (act == null) return null;
+    final geom = act.children.where((n) => n.codeDigit == d4).firstOrNull;
+    if (geom == null) return null;
+
+    final objCode = obj.leafConfig?.objectCode ?? digits4.substring(0, 2);
+    final fullCode = '$objCode$d3$d4';
+    final pathText = '${cat.label} > ${obj.label} > ${act.label} > ${geom.label}';
+    return (
+      fullCode,
+      pathText,
+      obj.leafConfig?.needsParam ?? false,
+      obj.leafConfig?.paramHint ?? 'Paramètre (m)',
+    );
+  }
+
+  void _recordRecentAndApply(String code4) {
+    final p = _paramCtrl.text.trim();
+    final full = p.isEmpty ? code4 : '$code4 $p';
+    setState(() {
+      _composedCode = code4;
+      _recentCodes.remove(full);
+      _recentCodes.insert(0, full);
+      if (_recentCodes.length > 4) {
+        _recentCodes.removeLast();
       }
+      _path.clear();
+      _fastBuffer = '';
+    });
+    widget.onApplyCode(full);
+  }
+
+  void _selectNode(MenuNode node) {
+    if (node.children.isNotEmpty) {
+      setState(() {
+        _path.add(node);
+        _fastBuffer = '';
+        if (node.leafConfig != null) {
+          _needsParam = node.leafConfig!.needsParam;
+          _paramHint = node.leafConfig!.paramHint.isEmpty
+              ? 'Paramètre (m)'
+              : node.leafConfig!.paramHint;
+        }
+        _breadcrumbText = _path.map((e) => e.label).join(' > ');
+      });
+      return;
     }
-    final actLabel = AppConstants.numericActions
-        .where((e) => e.$1 == _actionDigit)
-        .map((e) => e.$2)
-        .firstOrNull ?? '';
-    final geomLabel = AppConstants.numericGeometries
-        .where((e) => e.$1 == _geomDigit)
-        .map((e) => e.$2)
-        .firstOrNull ?? '';
-    return '$objLabel • $actLabel • $geomLabel';
+
+    // Leaf node (Level 4)
+    final cat = _path.isNotEmpty ? _path[0] : null;
+    final obj = _path.length >= 2 ? _path[1] : null;
+    final act = _path.length >= 3 ? _path[2] : null;
+    final objCode = node.leafConfig?.objectCode ??
+        obj?.leafConfig?.objectCode ??
+        '${cat?.codeDigit ?? '2'}${obj?.codeDigit ?? '1'}';
+    final actDigit = act?.codeDigit ?? '0';
+    final code4 = '$objCode$actDigit${node.codeDigit}';
+    setState(() {
+      _breadcrumbText =
+          '${_path.map((e) => e.label).join(' > ')} > ${node.label}';
+      _needsParam = node.leafConfig?.needsParam ?? false;
+    });
+    _recordRecentAndApply(code4);
+  }
+
+  void _goBack() {
+    setState(() {
+      if (_fastBuffer.isNotEmpty) {
+        _fastBuffer = _fastBuffer.substring(0, _fastBuffer.length - 1);
+      } else if (_path.isNotEmpty) {
+        _path.removeLast();
+        _breadcrumbText = _path.isEmpty
+            ? 'Menu principal'
+            : _path.map((e) => e.label).join(' > ');
+      }
+    });
   }
 
   void _onDigit(String d) {
-    setState(() {
-      _digitBuffer += d;
-      if (_digitBuffer.length == 2) {
-        _objectCode = _digitBuffer;
-      } else if (_digitBuffer.length == 3) {
-        if (['0', '1', '2', '3', '4'].contains(d)) {
-          _actionDigit = d;
-        }
-      } else if (_digitBuffer.length >= 4) {
-        if (['1', '2', '3', '4'].contains(d)) {
-          _geomDigit = d;
-        }
-        _digitBuffer = '';
-      }
-    });
-  }
+    // Try navigating current level first if user is stepping through menu
+    final items = _currentItems;
+    // Note: at non-action levels, '0' acts as Back when fast buffer is empty
+    if (d == '0' && !_isActionLevel && _fastBuffer.isEmpty && _path.isNotEmpty) {
+      _goBack();
+      return;
+    }
 
-  void _onBackspace() {
-    setState(() {
-      if (_digitBuffer.isNotEmpty) {
-        _digitBuffer = _digitBuffer.substring(0, _digitBuffer.length - 1);
+    // Check fast buffer (expert 4-digit direct entry)
+    final nextBuf = '$_fastBuffer$d';
+    if (nextBuf.length == 4) {
+      final resolved = _resolveDigits(nextBuf);
+      if (resolved != null) {
+        setState(() {
+          _breadcrumbText = resolved.$2;
+          _needsParam = resolved.$3;
+          _paramHint = resolved.$4.isEmpty ? 'Paramètre (m)' : resolved.$4;
+        });
+        _recordRecentAndApply(resolved.$1);
+        return;
       }
-    });
+      setState(() => _fastBuffer = '');
+      return;
+    }
+
+    final match = items.where((n) => n.codeDigit == d).firstOrNull;
+    if (match != null) {
+      _fastBuffer = nextBuf;
+      _selectNode(match);
+    } else {
+      setState(() => _fastBuffer = nextBuf);
+    }
   }
 
   void _onValidate() {
-    widget.onApplyCode(_composeCode());
+    _recordRecentAndApply(_composedCode);
   }
 
-  TachymeterCategory? get _activeCategory {
-    if (_digitBuffer.length == 1) {
-      return AppConstants.tachymeterMenu
-          .where((c) => c.shortcut == _digitBuffer)
-          .firstOrNull;
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final char = event.character;
+    if (char != null && RegExp(r'^[0-9]$').hasMatch(char)) {
+      _onDigit(char);
+      return KeyEventResult.handled;
     }
-    return null;
+    if (key == LogicalKeyboardKey.backspace) {
+      _goBack();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _onValidate();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
   Widget build(BuildContext context) {
-    final activeCat = _activeCategory;
-    final composed = _composeCode();
-
-    return KeyboardListener(
+    final items = _currentItems;
+    return Focus(
       focusNode: _focusNode,
-      onKeyEvent: (event) {
-        if (event is! KeyDownEvent) return;
-        final label = event.logicalKey.keyLabel;
-        if (label.length == 1 && RegExp(r'^[0-9]$').hasMatch(label)) {
-          _onDigit(label);
-        } else if (event.logicalKey == LogicalKeyboardKey.backspace) {
-          _onBackspace();
-        } else if (event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.numpadEnter) {
-          _onValidate();
-        }
-      },
+      onKeyEvent: _handleKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Theme.of(context)
-                  .colorScheme
-                  .primaryContainer
-                  .withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Code : $composed',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                    if (_digitBuffer.isNotEmpty)
-                      Chip(
-                        label: Text('Saisie : $_digitBuffer'),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ],
-                ),
-                Text(
-                  _describeCode(),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          if (activeCat == null)
+          // Recent 4 codes bar
+          if (_recentCodes.isNotEmpty) ...[
             Wrap(
               spacing: 4,
               runSpacing: 4,
-              children: AppConstants.tachymeterMenu.map((cat) {
+              children: _recentCodes.map((c) {
                 return ActionChip(
                   label: Text(
-                    '${cat.shortcut}. ${cat.title}',
-                    style: const TextStyle(fontSize: 11),
+                    c,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => setState(() => _digitBuffer = cat.shortcut),
+                  onPressed: () => widget.onApplyCode(c),
                 );
               }).toList(),
-            )
-          else
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      '${activeCat.shortcut}. ${activeCat.title}',
-                      style: Theme.of(context).textTheme.labelMedium,
-                    ),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: () => setState(() => _digitBuffer = ''),
-                      child: const Text('Retour menus'),
-                    ),
-                  ],
+            ),
+            const SizedBox(height: 6),
+          ],
+
+          // Breadcrumb + live code display
+          GestureDetector(
+            onTap: () => _focusNode.requestFocus(),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primary
+                      .withValues(alpha: 0.4),
                 ),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: activeCat.items.map((item) {
-                    final selected = _objectCode == item.shortcut;
-                    return ChoiceChip(
-                      label: Text(
-                        '${item.shortcut} ${item.label}',
-                        style: const TextStyle(fontSize: 11),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (_path.isNotEmpty)
+                        InkWell(
+                          onTap: _goBack,
+                          child: const Padding(
+                            padding: EdgeInsets.only(right: 6),
+                            child: Icon(Icons.arrow_back, size: 16),
+                          ),
+                        ),
+                      Expanded(
+                        child: Text(
+                          _breadcrumbText,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                      selected: selected,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) {
-                        setState(() {
-                          _objectCode = item.shortcut;
-                          _digitBuffer = '';
-                        });
-                      },
-                    );
-                  }).toList(),
-                ),
-              ],
-            ),
-          const SizedBox(height: 6),
-          // 3rd digit: Action (0..4)
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: AppConstants.numericActions.map((entry) {
-              final (digit, label) = entry;
-              return ChoiceChip(
-                label: Text('$digit: $label',
-                    style: const TextStyle(fontSize: 11)),
-                selected: _actionDigit == digit,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(() => _actionDigit = digit),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 4),
-          // 4th digit: Geometry (1..4)
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: AppConstants.numericGeometries.map((entry) {
-              final (digit, label) = entry;
-              return ChoiceChip(
-                label: Text('$digit: $label',
-                    style: const TextStyle(fontSize: 11)),
-                selected: _geomDigit == digit,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(() => _geomDigit = digit),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 6),
-          TextField(
-            controller: _paramCtrl,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: 'Paramètre (diamètre / largeur m)',
+                      Text(
+                        _fastBuffer.isNotEmpty
+                            ? 'Saisie: $_fastBuffer'
+                            : _composedCode,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
+
+          // Hierarchical list menu (touch + 1..9 keyboard)
+          Container(
+            constraints: const BoxConstraints(maxHeight: 190),
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: items.isEmpty
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('Chargement du menu...',
+                          style: TextStyle(fontSize: 12)),
+                    ),
+                  )
+                : ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (ctx, i) {
+                      final node = items[i];
+                      return InkWell(
+                        onTap: () => _selectNode(node),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 22,
+                                height: 22,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .primaryContainer,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  node.codeDigit,
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  node.label,
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                              Icon(
+                                node.children.isNotEmpty
+                                    ? Icons.chevron_right
+                                    : Icons.check_circle_outline,
+                                size: 16,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+
+          if (_needsParam) ...[
+            const SizedBox(height: 6),
+            TextField(
+              controller: _paramCtrl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: _paramHint,
+                isDense: true,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+
+          // Compact numeric keypad (1..9, 0 = Retour/0, Backspace, OK)
           GridView.count(
             crossAxisCount: 4,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 4,
             crossAxisSpacing: 4,
-            childAspectRatio: 2.0,
+            childAspectRatio: 2.2,
             children: [
               for (final k in ['1', '2', '3', '⌫'])
                 k == '⌫'
                     ? OutlinedButton(
-                        onPressed: _onBackspace,
+                        onPressed: _goBack,
                         child: const Icon(Icons.backspace_outlined, size: 16),
                       )
                     : OutlinedButton(
@@ -302,7 +487,9 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
               for (final k in ['4', '5', '6', '0'])
                 OutlinedButton(
                   onPressed: () => _onDigit(k),
-                  child: Text(k),
+                  child: Text(k == '0' && !_isActionLevel && _path.isNotEmpty
+                      ? '0/↩'
+                      : k),
                 ),
               for (final k in ['7', '8', '9', 'OK'])
                 k == 'OK'

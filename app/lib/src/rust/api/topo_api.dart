@@ -494,3 +494,64 @@ Future<ProjectDto> importProjectBundle({
   srcSqlitePath: srcSqlitePath,
   photosDestDir: photosDestDir,
 );
+
+Future<String> getTachymeterMenuJson() =>
+    RustLib.instance.api.crateApiTopoApiGetTachymeterMenuJson();
+
+Future<void> saveTachymeterMenuJson({required String json}) =>
+    RustLib.instance.api.crateApiTopoApiSaveTachymeterMenuJson(json: json);
+
+Future<String> getDwgConverterStatus() =>
+    RustLib.instance.api.crateApiTopoApiGetDwgConverterStatus();
+
+Future<DwgExportResultDto> exportSurveyDwg({
+  required PlatformInt64 surveyId,
+  required String outputPath,
+  required String mode,
+  required int decimals,
+  FacadePlaneDto? facadePlane,
+  required String dwgVersion,
+  String? odaOverridePath,
+}) => RustLib.instance.api.crateApiTopoApiExportSurveyDwg(
+  surveyId: surveyId,
+  outputPath: outputPath,
+  mode: mode,
+  decimals: decimals,
+  facadePlane: facadePlane,
+  dwgVersion: dwgVersion,
+  odaOverridePath: odaOverridePath,
+);
+
+Future<String> backupDatabaseNow({required String dbPath}) =>
+    RustLib.instance.api.crateApiTopoApiBackupDatabaseNow(dbPath: dbPath);
+
+class DwgExportResultDto {
+  final String outputPath;
+  final String engineUsed;
+  final BigInt fileSizeBytes;
+  final String headerVersion;
+
+  const DwgExportResultDto({
+    required this.outputPath,
+    required this.engineUsed,
+    required this.fileSizeBytes,
+    required this.headerVersion,
+  });
+
+  @override
+  int get hashCode =>
+      outputPath.hashCode ^
+      engineUsed.hashCode ^
+      fileSizeBytes.hashCode ^
+      headerVersion.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DwgExportResultDto &&
+          runtimeType == other.runtimeType &&
+          outputPath == other.outputPath &&
+          engineUsed == other.engineUsed &&
+          fileSizeBytes == other.fileSizeBytes &&
+          headerVersion == other.headerVersion;
+}

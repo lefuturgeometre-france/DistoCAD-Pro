@@ -98,6 +98,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CodingRuleDto dco_decode_coding_rule_dto(dynamic raw);
 
   @protected
+  DwgExportResultDto dco_decode_dwg_export_result_dto(dynamic raw);
+
+  @protected
   DxfEntityDto dco_decode_dxf_entity_dto(dynamic raw);
 
   @protected
@@ -228,6 +231,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NewProjectInput dco_decode_new_project_input(dynamic raw);
 
   @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
   FacadePlaneDto? dco_decode_opt_box_autoadd_facade_plane_dto(dynamic raw);
 
   @protected
@@ -351,6 +357,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CodingRuleDto sse_decode_coding_rule_dto(SseDeserializer deserializer);
+
+  @protected
+  DwgExportResultDto sse_decode_dwg_export_result_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DxfEntityDto sse_decode_dxf_entity_dto(SseDeserializer deserializer);
@@ -515,6 +526,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NewProjectInput sse_decode_new_project_input(SseDeserializer deserializer);
 
   @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
   FacadePlaneDto? sse_decode_opt_box_autoadd_facade_plane_dto(
     SseDeserializer deserializer,
   );
@@ -666,6 +680,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_coding_rule_dto(CodingRuleDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dwg_export_result_dto(
+    DwgExportResultDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_dxf_entity_dto(DxfEntityDto self, SseSerializer serializer);
@@ -897,6 +917,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     NewProjectInput self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_facade_plane_dto(

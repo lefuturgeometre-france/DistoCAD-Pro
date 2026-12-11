@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants.dart';
+import '../diagnostics/diagnostics_service.dart';
 import '../hardware/disto_hardware_service.dart';
 import '../hardware/disto_simulator_panel.dart';
 import '../hardware/transfer_pc_panel.dart';
@@ -72,6 +73,10 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
   /// Measure-first: captures the point immediately without waiting for coding,
   /// then highlights it so the user can code it on the Tachymeter Keypad.
   Future<void> _onSingleMeasure(RawDistoMeasurement m) async {
+    DiagnosticsService.instance.log(
+      'DISTO',
+      'Trame reçue: Hz=${m.hzDeg.toStringAsFixed(3)}° V=${m.vDeg.toStringAsFixed(3)}° Di=${m.slopeDistM.toStringAsFixed(4)}m',
+    );
     final pt = await widget.controller.recordMeasurement(
       measurement: m,
       pointNumber: _pointCtrl.text,

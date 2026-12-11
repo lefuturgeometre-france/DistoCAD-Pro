@@ -39,3 +39,13 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# Bundle integrated LibreDWG binaries (dxf2dwg.exe + runtime DLLs)
+set(LIBREDWG_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../packaging/windows/bin/libredwg")
+if(EXISTS "${LIBREDWG_SRC_DIR}/dxf2dwg.exe")
+  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${BINARY_NAME}>/libredwg"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${LIBREDWG_SRC_DIR}" "$<TARGET_FILE_DIR:${BINARY_NAME}>/libredwg"
+    COMMENT "Bundling LibreDWG (dxf2dwg) into output directory"
+  )
+endif()
