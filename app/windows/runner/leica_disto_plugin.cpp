@@ -71,6 +71,7 @@ class LeicaDistoBridge {
   }
 
   ~LeicaDistoBridge() {
+    user_disconnected_ = true;
     Disconnect();
     if (hwnd_) DestroyWindow(hwnd_);
   }
@@ -108,6 +109,7 @@ class LeicaDistoBridge {
       }
       flutter::EncodableMap ev;
       ev[flutter::EncodableValue("type")] = flutter::EncodableValue("deviceFound");
+      ev[flutter::EncodableValue("id")] = flutter::EncodableValue(mac);
       ev[flutter::EncodableValue("name")] = flutter::EncodableValue(name);
       ev[flutter::EncodableValue("address")] = flutter::EncodableValue(mac);
       ev[flutter::EncodableValue("rssi")] = flutter::EncodableValue(static_cast<int>(args.RawSignalStrengthInDBm()));
@@ -118,36 +120,36 @@ class LeicaDistoBridge {
 
   void StopScan() {
     if (watcher_) {
-      try {
-        watcher_.Stop();
-      } catch (...) {
-      }
+      watcher_.Stop();
       watcher_ = nullptr;
     }
   }
 
-  bool Connect(const std::string& address) {
+  bool Connect(const std::string& mac) {
     StopScan();
-    Disconnect();
-
-    uint64_t bt_addr = 0;
+    user_disconnected_ = false;
+    last_mac_ = mac;
+    uint64_t addr = 0;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      auto it = discovered_.find(address);
+      auto it = discovered_.find(mac);
       if (it == discovered_.end()) return false;
-      bt_addr = it->second;
+      addr = it->second;
     }
-
     try {
-      device_ = BluetoothLEDevice::FromBluetoothAddressAsync(bt_addr).get();
+      device_ = BluetoothLEDevice::FromBluetoothAddressAsync(addr).get();
       if (!device_) return false;
 
       device_.ConnectionStatusChanged([this](const BluetoothLEDevice& dev, const auto&) {
-        bool connected = dev.ConnectionStatus() == BluetoothConnectionStatus::Connected;
+        bool conn = dev.ConnectionStatus() == BluetoothConnectionStatus::Connected;
         flutter::EncodableMap ev;
         ev[flutter::EncodableValue("type")] = flutter::EncodableValue("status");
-        ev[flutter::EncodableValue("connected")] = flutter::EncodableValue(connected);
+        ev[flutter::EncodableValue("connected")] = flutter::EncodableValue(conn);
+        ev[flutter::EncodableValue("state")] = flutter::EncodableValue(
+            conn ? "connected" : (user_disconnected_ ? "disconnected" : "reconnecting"));
         ev[flutter::EncodableValue("deviceName")] = flutter::EncodableValue(WideToUtf8(dev.Name()));
+        ev[flutter::EncodableValue("batteryPercent")] = flutter::EncodableValue(battery_percent_);
+        ev[flutter::EncodableValue("dst360Attached")] = flutter::EncodableValue(dst360_attached_);
         PostEvent(flutter::EncodableValue(ev));
       });
 
@@ -177,13 +179,17 @@ class LeicaDistoBridge {
             float dist_m = 0.0f;
             std::memcpy(&dist_m, buf.data(), sizeof(float));
             last_dist_m_ = static_cast<double>(dist_m);
+            EmitTelemetry();
 
-            flutter::EncodableMap ev;
-            ev[flutter::EncodableValue("type")] = flutter::EncodableValue("measurement");
-            ev[flutter::EncodableValue("hzDeg")] = flutter::EncodableValue(last_hz_deg_);
-            ev[flutter::EncodableValue("vDeg")] = flutter::EncodableValue(last_v_deg_);
-            ev[flutter::EncodableValue("slopeDistM")] = flutter::EncodableValue(last_dist_m_);
-            PostEvent(flutter::EncodableValue(ev));
+            if (!is_tracking_) {
+              flutter::EncodableMap ev;
+              ev[flutter::EncodableValue("type")] = flutter::EncodableValue("measurement");
+              ev[flutter::EncodableValue("hzDeg")] = flutter::EncodableValue(last_hz_deg_);
+              ev[flutter::EncodableValue("vDeg")] = flutter::EncodableValue(last_v_deg_);
+              ev[flutter::EncodableValue("slopeDistM")] = flutter::EncodableValue(last_dist_m_);
+              ev[flutter::EncodableValue("fromDeviceButton")] = flutter::EncodableValue(true);
+              PostEvent(flutter::EncodableValue(ev));
+            }
           }
         });
         dist_char_.WriteClientCharacteristicConfigurationDescriptorAsync(
@@ -205,6 +211,15 @@ class LeicaDistoBridge {
             std::memcpy(&v_rad, buf.data() + 4, sizeof(float));
             last_hz_deg_ = hz_rad * 180.0 / 3.14159265358979323846;
             last_v_deg_ = v_rad * 180.0 / 3.14159265358979323846;
+            dst360_attached_ = true;
+            if (len >= 16) {
+              float tx = 0.0f, ty = 0.0f;
+              std::memcpy(&tx, buf.data() + 8, sizeof(float));
+              std::memcpy(&ty, buf.data() + 12, sizeof(float));
+              last_tilt_x_ = tx * 180.0 / 3.14159265358979323846;
+              last_tilt_y_ = ty * 180.0 / 3.14159265358979323846;
+            }
+            EmitTelemetry();
           }
         });
         ang_char_.WriteClientCharacteristicConfigurationDescriptorAsync(
@@ -214,7 +229,10 @@ class LeicaDistoBridge {
       flutter::EncodableMap ev;
       ev[flutter::EncodableValue("type")] = flutter::EncodableValue("status");
       ev[flutter::EncodableValue("connected")] = flutter::EncodableValue(true);
+      ev[flutter::EncodableValue("state")] = flutter::EncodableValue("connected");
       ev[flutter::EncodableValue("deviceName")] = flutter::EncodableValue(WideToUtf8(device_.Name()));
+      ev[flutter::EncodableValue("batteryPercent")] = flutter::EncodableValue(battery_percent_);
+      ev[flutter::EncodableValue("dst360Attached")] = flutter::EncodableValue(dst360_attached_);
       PostEvent(flutter::EncodableValue(ev));
       return true;
     } catch (...) {
@@ -223,6 +241,9 @@ class LeicaDistoBridge {
   }
 
   void Disconnect() {
+    user_disconnected_ = true;
+    is_tracking_ = false;
+    laser_on_ = false;
     StopScan();
     dist_char_ = nullptr;
     ang_char_ = nullptr;
@@ -234,15 +255,16 @@ class LeicaDistoBridge {
     flutter::EncodableMap ev;
     ev[flutter::EncodableValue("type")] = flutter::EncodableValue("status");
     ev[flutter::EncodableValue("connected")] = flutter::EncodableValue(false);
+    ev[flutter::EncodableValue("state")] = flutter::EncodableValue("disconnected");
     ev[flutter::EncodableValue("deviceName")] = flutter::EncodableValue("DISTO");
     PostEvent(flutter::EncodableValue(ev));
   }
 
-  bool TriggerMeasure() {
+  bool WriteCmdByte(uint8_t cmd) {
     if (!cmd_char_) return false;
     try {
       DataWriter writer;
-      writer.WriteByte(static_cast<uint8_t>('g'));
+      writer.WriteByte(cmd);
       auto status = cmd_char_.WriteValueAsync(writer.DetachBuffer()).get();
       return status == GattCommunicationStatus::Success;
     } catch (...) {
@@ -250,7 +272,54 @@ class LeicaDistoBridge {
     }
   }
 
+  bool SetLaser(bool on) {
+    laser_on_ = on;
+    EmitTelemetry();
+    return WriteCmdByte(static_cast<uint8_t>(on ? 'o' : 'p'));
+  }
+
+  bool TriggerMeasure() {
+    laser_on_ = true;
+    return WriteCmdByte(static_cast<uint8_t>('g'));
+  }
+
+  bool StartTracking() {
+    laser_on_ = true;
+    is_tracking_ = true;
+    EmitTelemetry();
+    return WriteCmdByte(static_cast<uint8_t>('h'));
+  }
+
+  bool StopTracking() {
+    is_tracking_ = false;
+    EmitTelemetry();
+    return WriteCmdByte(static_cast<uint8_t>('p'));
+  }
+
+  bool ClearDevice() {
+    is_tracking_ = false;
+    laser_on_ = false;
+    EmitTelemetry();
+    return WriteCmdByte(static_cast<uint8_t>('c'));
+  }
+
  private:
+  void EmitTelemetry() {
+    flutter::EncodableMap ev;
+    ev[flutter::EncodableValue("type")] = flutter::EncodableValue("telemetry");
+    ev[flutter::EncodableValue("distance")] = flutter::EncodableValue(last_dist_m_);
+    ev[flutter::EncodableValue("hz")] = flutter::EncodableValue(last_hz_deg_);
+    ev[flutter::EncodableValue("v")] = flutter::EncodableValue(last_v_deg_);
+    ev[flutter::EncodableValue("tiltX")] = flutter::EncodableValue(last_tilt_x_);
+    ev[flutter::EncodableValue("tiltY")] = flutter::EncodableValue(last_tilt_y_);
+    ev[flutter::EncodableValue("batteryPercent")] = flutter::EncodableValue(battery_percent_);
+    ev[flutter::EncodableValue("laserOn")] = flutter::EncodableValue(laser_on_);
+    ev[flutter::EncodableValue("isTracking")] = flutter::EncodableValue(is_tracking_);
+    ev[flutter::EncodableValue("dst360Attached")] = flutter::EncodableValue(dst360_attached_);
+    ev[flutter::EncodableValue("errorCode")] = flutter::EncodableValue(0);
+    PostEvent(flutter::EncodableValue(ev));
+  }
+
   void PostEvent(flutter::EncodableValue val) {
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -296,9 +365,17 @@ class LeicaDistoBridge {
   GattCharacteristic ang_char_{nullptr};
   GattCharacteristic cmd_char_{nullptr};
 
+  std::string last_mac_;
+  bool user_disconnected_ = false;
   double last_dist_m_ = 0.0;
   double last_hz_deg_ = 0.0;
   double last_v_deg_ = 90.0;
+  double last_tilt_x_ = 0.0;
+  double last_tilt_y_ = 0.0;
+  int battery_percent_ = 100;
+  bool laser_on_ = false;
+  bool is_tracking_ = false;
+  bool dst360_attached_ = false;
 };
 
 std::unique_ptr<LeicaDistoBridge> g_bridge;
@@ -309,7 +386,7 @@ void RegisterLeicaDistoPlugin(flutter::FlutterEngine* engine) {
   g_bridge = std::make_unique<LeicaDistoBridge>();
 
   auto method_channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-      engine->messenger(), "com.distocad/leica_disto",
+      engine->messenger(), "distocad/hardware_cmd",
       &flutter::StandardMethodCodec::GetInstance());
 
   method_channel->SetMethodCallHandler(
@@ -326,9 +403,12 @@ void RegisterLeicaDistoPlugin(flutter::FlutterEngine* engine) {
             result->Error("ARG_ERROR", "Expected map");
             return;
           }
-          auto it = args->find(flutter::EncodableValue("address"));
+          auto it = args->find(flutter::EncodableValue("deviceId"));
           if (it == args->end()) {
-            result->Error("ARG_ERROR", "Missing address");
+            it = args->find(flutter::EncodableValue("address"));
+          }
+          if (it == args->end()) {
+            result->Error("ARG_ERROR", "Missing deviceId");
             return;
           }
           std::string addr = std::get<std::string>(it->second);
@@ -337,16 +417,31 @@ void RegisterLeicaDistoPlugin(flutter::FlutterEngine* engine) {
         } else if (call.method_name() == "disconnect") {
           g_bridge->Disconnect();
           result->Success(flutter::EncodableValue(true));
-        } else if (call.method_name() == "triggerMeasure") {
-          bool ok = g_bridge->TriggerMeasure();
-          result->Success(flutter::EncodableValue(ok));
+        } else if (call.method_name() == "setLaser") {
+          bool on = false;
+          if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("on"));
+            if (it != args->end() && std::holds_alternative<bool>(it->second)) {
+              on = std::get<bool>(it->second);
+            }
+          }
+          result->Success(flutter::EncodableValue(g_bridge->SetLaser(on)));
+        } else if (call.method_name() == "triggerSingleMeasurement" ||
+                   call.method_name() == "triggerMeasure") {
+          result->Success(flutter::EncodableValue(g_bridge->TriggerMeasure()));
+        } else if (call.method_name() == "startContinuousMeasurement") {
+          result->Success(flutter::EncodableValue(g_bridge->StartTracking()));
+        } else if (call.method_name() == "stopContinuousMeasurement") {
+          result->Success(flutter::EncodableValue(g_bridge->StopTracking()));
+        } else if (call.method_name() == "clearDevice") {
+          result->Success(flutter::EncodableValue(g_bridge->ClearDevice()));
         } else {
           result->NotImplemented();
         }
       });
 
   auto event_channel = std::make_unique<flutter::EventChannel<flutter::EncodableValue>>(
-      engine->messenger(), "com.distocad/leica_disto_events",
+      engine->messenger(), "distocad/hardware_stream",
       &flutter::StandardMethodCodec::GetInstance());
 
   auto handler = std::make_unique<flutter::StreamHandlerFunctions<flutter::EncodableValue>>(

@@ -49,3 +49,12 @@ if(EXISTS "${LIBREDWG_SRC_DIR}/dxf2dwg.exe")
     COMMENT "Bundling LibreDWG (dxf2dwg) into output directory"
   )
 endif()
+
+# Stage Leica Windows SDK DLL if present in leica_sdk/
+set(LEICA_WIN_SDK_DLL "${CMAKE_CURRENT_SOURCE_DIR}/../../../leica_sdk/DISTO_SDK_united_for_Windows_V1.1.0/Lib/x64/Leica.Sdk.dll")
+if(EXISTS "${LEICA_WIN_SDK_DLL}")
+  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LEICA_WIN_SDK_DLL}" "$<TARGET_FILE_DIR:${BINARY_NAME}>/Leica.Sdk.dll"
+    COMMENT "Staging Leica.Sdk.dll into output directory"
+  )
+endif()

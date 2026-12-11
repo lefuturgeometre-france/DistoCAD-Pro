@@ -9,6 +9,7 @@ import '../diagnostics/help_screen.dart';
 import '../diagnostics/logs_screen.dart';
 import '../exports/export_dialog.dart';
 import '../hardware/disto_hardware_service.dart';
+import '../hardware/mon_disto_banner.dart';
 import '../importers/import_dialog.dart';
 import '../projects/topo_project_controller.dart';
 import '../stations/station_selector.dart';
@@ -167,6 +168,11 @@ class WorkspaceScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        MonDistoBanner(
+          controller: controller,
+          hardware: hardware,
+          onToggleHardwareMode: onToggleHardwareMode,
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
           child: Wrap(

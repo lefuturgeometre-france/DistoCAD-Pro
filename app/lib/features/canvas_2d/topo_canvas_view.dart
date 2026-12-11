@@ -715,6 +715,8 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                         pixelsPerMeter: _pixelsPerMeter,
                         isDark: isDark,
                         isSunlight: isSunlight,
+                        liveLaserPoint: widget.controller.liveLaserPoint,
+                        facadePlane: widget.controller.facadePlane,
                       ),
                     ),
                   ),

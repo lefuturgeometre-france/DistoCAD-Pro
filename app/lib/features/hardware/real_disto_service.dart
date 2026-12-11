@@ -1,73 +1,153 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 
+import '../diagnostics/diagnostics_service.dart';
 import 'disto_hardware_service.dart';
 
-class DiscoveredDistoDevice {
-  final String name;
-  final String address;
-  final int rssi;
-
-  const DiscoveredDistoDevice({
-    required this.name,
-    required this.address,
-    required this.rssi,
-  });
-}
+typedef DiscoveredDistoDevice = DistoDevice;
 
 class RealDistoService extends DistoHardwareService {
-  static const _methodChannel = MethodChannel('com.distocad/leica_disto');
-  static const _eventChannel = EventChannel('com.distocad/leica_disto_events');
+  static const _methodChannel = MethodChannel('distocad/hardware_cmd');
+  static const _eventChannel = EventChannel('distocad/hardware_stream');
 
   DistoStatus _status = const DistoStatus(
     isConnected: false,
-    deviceName: 'Leica DISTO (Réel)',
+    deviceName: 'Leica DISTO X4 (Réel)',
     batteryPercent: 100,
     bubbleLevelOk: true,
+    connectionState: DistoConnectionState.disconnected,
   );
 
-  final List<DiscoveredDistoDevice> _discovered = [];
+  DistoLiveTelemetry _telemetry = const DistoLiveTelemetry();
+  final List<DistoDevice> _discovered = [];
   StreamSubscription<dynamic>? _sub;
-  final StreamController<RawDistoMeasurement> _measurementStream =
-      StreamController<RawDistoMeasurement>.broadcast();
 
-  List<DiscoveredDistoDevice> get discoveredDevices =>
-      List.unmodifiable(_discovered);
-  Stream<RawDistoMeasurement> get measurements => _measurementStream.stream;
+  final _scanCtrl = StreamController<List<DistoDevice>>.broadcast();
+  final _connStateCtrl = StreamController<DistoConnectionState>.broadcast();
+  final _telemetryCtrl = StreamController<DistoLiveTelemetry>.broadcast();
+  final _measurementCtrl = StreamController<RawDistoMeasurement>.broadcast();
+
+  List<DistoDevice> get discoveredDevices => List.unmodifiable(_discovered);
 
   RealDistoService() {
-    _sub = _eventChannel.receiveBroadcastStream().listen(_onNativeEvent);
+    _sub = _eventChannel.receiveBroadcastStream().listen(
+      _onNativeEvent,
+      onError: (Object err) {
+        DiagnosticsService.instance.log('BLE', 'Erreur EventChannel: $err');
+      },
+    );
+  }
+
+  DistoConnectionState _parseConnState(String? raw) {
+    return switch (raw) {
+      'scanning' => DistoConnectionState.scanning,
+      'connecting' => DistoConnectionState.connecting,
+      'connected' => DistoConnectionState.connected,
+      'reconnecting' => DistoConnectionState.reconnecting,
+      _ => DistoConnectionState.disconnected,
+    };
   }
 
   void _onNativeEvent(dynamic event) {
     if (event is! Map) return;
     final type = event['type'] as String?;
+
     if (type == 'deviceFound') {
-      final addr = event['address'] as String? ?? '';
-      if (_discovered.every((d) => d.address != addr)) {
-        _discovered.add(
-          DiscoveredDistoDevice(
-            name: event['name'] as String? ?? 'Leica DISTO',
-            address: addr,
-            rssi: (event['rssi'] as num?)?.toInt() ?? 0,
-          ),
-        );
+      final id = (event['id'] ?? event['address']) as String? ?? '';
+      final name = event['name'] as String? ?? 'Leica DISTO';
+      final rssi = (event['rssi'] as num?)?.toInt() ?? 0;
+      if (id.isNotEmpty && _discovered.every((d) => d.id != id)) {
+        _discovered.add(DistoDevice(id: id, name: name, rssi: rssi));
+        _scanCtrl.add(List.unmodifiable(_discovered));
+        DiagnosticsService.instance.log('BLE', 'Appareil détecté: $name ($id)');
         notifyListeners();
       }
     } else if (type == 'status') {
+      final connected = event['connected'] as bool? ?? false;
+      final state = _parseConnState(event['state'] as String? ??
+          (connected ? 'connected' : 'disconnected'));
+      final battery = (event['batteryPercent'] as num?)?.toInt() ??
+          _status.batteryPercent;
+      final dst360 =
+          event['dst360Attached'] as bool? ?? _status.dst360Attached;
+
       _status = _status.copyWith(
-        isConnected: event['connected'] as bool? ?? false,
-        deviceName: event['deviceName'] as String? ?? 'Leica DISTO',
+        isConnected: connected,
+        deviceName: event['deviceName'] as String? ?? _status.deviceName,
+        batteryPercent: battery,
+        connectionState: state,
+        dst360Attached: dst360,
+      );
+      _telemetry = _telemetry.copyWith(
+        batteryPercent: battery,
+        dst360Attached: dst360,
+      );
+      _connStateCtrl.add(state);
+      _telemetryCtrl.add(_telemetry);
+      DiagnosticsService.instance.log(
+        'BLE',
+        'Statut: ${state.name} (${_status.deviceName}, bat=$battery%, DST360=$dst360)',
       );
       notifyListeners();
-    } else if (type == 'measurement') {
-      final m = RawDistoMeasurement(
-        hzDeg: (event['hzDeg'] as num?)?.toDouble() ?? 0.0,
-        vDeg: (event['vDeg'] as num?)?.toDouble() ?? 90.0,
-        slopeDistM: (event['slopeDistM'] as num?)?.toDouble() ?? 0.0,
+    } else if (type == 'telemetry') {
+      final tiltX = (event['tiltX'] as num?)?.toDouble() ?? _telemetry.tiltXDeg;
+      final tiltY = (event['tiltY'] as num?)?.toDouble() ?? _telemetry.tiltYDeg;
+      final levelOk = tiltX.abs() <= 1.5 && tiltY.abs() <= 1.5;
+
+      _telemetry = _telemetry.copyWith(
+        distanceM: (event['distance'] as num?)?.toDouble() ?? _telemetry.distanceM,
+        hzDeg: (event['hz'] as num?)?.toDouble() ?? _telemetry.hzDeg,
+        vDeg: (event['v'] as num?)?.toDouble() ?? _telemetry.vDeg,
+        tiltXDeg: tiltX,
+        tiltYDeg: tiltY,
+        batteryPercent:
+            (event['batteryPercent'] as num?)?.toInt() ?? _telemetry.batteryPercent,
+        laserOn: event['laserOn'] as bool? ?? _telemetry.laserOn,
+        isTracking: event['isTracking'] as bool? ?? _telemetry.isTracking,
+        dst360Attached:
+            event['dst360Attached'] as bool? ?? _telemetry.dst360Attached,
+        errorCode: (event['errorCode'] as num?)?.toInt() ?? 0,
       );
-      _measurementStream.add(m);
+      _status = _status.copyWith(
+        batteryPercent: _telemetry.batteryPercent,
+        bubbleLevelOk: levelOk,
+        dst360Attached: _telemetry.dst360Attached,
+      );
+      _telemetryCtrl.add(_telemetry);
+      notifyListeners();
+    } else if (type == 'measurement') {
+      final dist =
+          (event['slopeDistM'] ?? event['distance'] as num?)?.toDouble() ?? 0.0;
+      final hz = (event['hzDeg'] ?? event['hz'] as num?)?.toDouble() ?? 0.0;
+      final v = (event['vDeg'] ?? event['v'] as num?)?.toDouble() ?? 90.0;
+      final m = RawDistoMeasurement(
+        hzDeg: hz,
+        vDeg: v,
+        slopeDistM: dist,
+        fromDeviceButton: event['fromDeviceButton'] as bool? ?? true,
+      );
+      _telemetry = _telemetry.copyWith(
+        distanceM: dist,
+        hzDeg: hz,
+        vDeg: v,
+      );
+      _telemetryCtrl.add(_telemetry);
+      _measurementCtrl.add(m);
+      DiagnosticsService.instance.log(
+        'DISTO',
+        'Mesure validée: Di=${dist.toStringAsFixed(4)}m Hz=${hz.toStringAsFixed(3)}° V=${v.toStringAsFixed(3)}°',
+      );
+      notifyListeners();
+    } else if (type == 'error') {
+      final code = (event['code'] as num?)?.toInt() ?? -1;
+      final msg = event['message'] as String? ?? 'Erreur inconnue';
+      _telemetry = _telemetry.copyWith(errorCode: code);
+      _telemetryCtrl.add(_telemetry);
+      DiagnosticsService.instance.log('DISTO_ERR', 'Code $code: $msg');
+      notifyListeners();
     }
   }
 
@@ -75,22 +155,60 @@ class RealDistoService extends DistoHardwareService {
   DistoStatus get status => _status;
 
   @override
+  DistoLiveTelemetry get latestTelemetry => _telemetry;
+
+  @override
   bool get isSimulated => false;
+
+  @override
+  Stream<DistoConnectionState> get connectionStateStream =>
+      _connStateCtrl.stream;
+
+  @override
+  Stream<DistoLiveTelemetry> get telemetryStream => _telemetryCtrl.stream;
+
+  @override
+  Stream<RawDistoMeasurement> get measurementStream => _measurementCtrl.stream;
+
+  Future<void> _ensurePermissions() async {
+    if (Platform.isAndroid) {
+      await [
+        Permission.bluetoothScan,
+        Permission.bluetoothConnect,
+        Permission.locationWhenInUse,
+      ].request();
+    }
+    await _methodChannel.invokeMethod('requestPermissions');
+  }
 
   Future<void> startScan() async {
     _discovered.clear();
+    _scanCtrl.add(const []);
+    _status = _status.copyWith(connectionState: DistoConnectionState.scanning);
+    _connStateCtrl.add(DistoConnectionState.scanning);
     notifyListeners();
-    await _methodChannel.invokeMethod('requestPermissions');
+    await _ensurePermissions();
     await _methodChannel.invokeMethod('scan');
   }
 
-  Future<void> connectToAddress(String address) async {
-    await _methodChannel.invokeMethod('connect', {'address': address});
+  @override
+  Stream<List<DistoDevice>> scanDevices() {
+    unawaited(startScan());
+    return _scanCtrl.stream;
   }
 
+  Future<void> connectToAddress(String address) => connect(address);
+
   @override
-  Future<void> connect() async {
-    await startScan();
+  Future<void> connect([String? deviceId]) async {
+    if (deviceId == null || deviceId.isEmpty) {
+      await startScan();
+      return;
+    }
+    _status = _status.copyWith(connectionState: DistoConnectionState.connecting);
+    _connStateCtrl.add(DistoConnectionState.connecting);
+    notifyListeners();
+    await _methodChannel.invokeMethod('connect', {'deviceId': deviceId});
   }
 
   @override
@@ -105,29 +223,74 @@ class RealDistoService extends DistoHardwareService {
   }
 
   @override
+  Future<void> setLaser(bool on) async {
+    await _methodChannel.invokeMethod('setLaser', {'on': on});
+    _telemetry = _telemetry.copyWith(laserOn: on);
+    _telemetryCtrl.add(_telemetry);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> triggerSingleMeasurement() async {
+    if (!_status.isConnected) {
+      throw StateError('Aucun DISTO réel connecté.');
+    }
+    await _methodChannel.invokeMethod('triggerSingleMeasurement');
+  }
+
+  @override
+  Future<void> startContinuousMeasurement() async {
+    if (!_status.isConnected) {
+      throw StateError('Aucun DISTO réel connecté.');
+    }
+    await _methodChannel.invokeMethod('startContinuousMeasurement');
+    _telemetry = _telemetry.copyWith(isTracking: true, laserOn: true);
+    _telemetryCtrl.add(_telemetry);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> stopContinuousMeasurement() async {
+    await _methodChannel.invokeMethod('stopContinuousMeasurement');
+    _telemetry = _telemetry.copyWith(isTracking: false);
+    _telemetryCtrl.add(_telemetry);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> clearDevice() async {
+    await _methodChannel.invokeMethod('clearDevice');
+    _telemetry = _telemetry.copyWith(isTracking: false, laserOn: false, errorCode: 0);
+    _telemetryCtrl.add(_telemetry);
+    notifyListeners();
+  }
+
+  @override
   Future<RawDistoMeasurement> measureManual({
     required double hzDeg,
     required double vDeg,
     required double slopeDistM,
   }) async {
-    if (!_status.isConnected) {
-      throw StateError('Aucun DISTO réel connecté. Scannez et connectez un appareil.');
-    }
-    await _methodChannel.invokeMethod('triggerMeasure');
-    return _measurementStream.stream.first.timeout(
+    await triggerSingleMeasurement();
+    return _measurementCtrl.stream.first.timeout(
       const Duration(seconds: 10),
     );
   }
 
   @override
   Future<List<RawDistoMeasurement>> simulateRectangularRoom() async {
-    throw UnsupportedError('Non disponible en mode DISTO réel.');
+    throw UnsupportedError(
+      'La simulation de pièce est réservée au Mode Simulateur.',
+    );
   }
 
   @override
   void dispose() {
     _sub?.cancel();
-    _measurementStream.close();
+    _scanCtrl.close();
+    _connStateCtrl.close();
+    _telemetryCtrl.close();
+    _measurementCtrl.close();
     super.dispose();
   }
 }

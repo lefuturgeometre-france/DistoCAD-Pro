@@ -25,6 +25,7 @@ class Topo3DPainter extends CustomPainter {
   final double pitch;
   final double distance;
   final bool isDark;
+  final ({double x, double y, double z})? liveLaserPoint;
 
   Topo3DPainter({
     required this.stations,
@@ -41,6 +42,7 @@ class Topo3DPainter extends CustomPainter {
     required this.pitch,
     required this.distance,
     required this.isDark,
+    this.liveLaserPoint,
   });
 
   bool _visible(String layer) => !hiddenLayers.contains(layer);
@@ -110,6 +112,41 @@ class Topo3DPainter extends CustomPainter {
     }
     _drawStations(canvas, vp, size);
     _drawPoints(canvas, vp, size);
+    _drawLiveLaser3D(canvas, vp, size);
+  }
+
+  void _drawLiveLaser3D(Canvas canvas, vm.Matrix4 vp, Size size) {
+    final lp = liveLaserPoint;
+    if (lp == null) return;
+    final p = _project(vp, lp.x, lp.y, lp.z, size);
+    if (p == null) return;
+    if (activeStation != null) {
+      final stP = _project(
+        vp,
+        activeStation!.x,
+        activeStation!.y,
+        activeStation!.z + activeStation!.instrumentHeight,
+        size,
+      );
+      if (stP != null) {
+        canvas.drawLine(
+          stP,
+          p,
+          Paint()
+            ..color = Colors.redAccent.withValues(alpha: 0.75)
+            ..strokeWidth = 1.8,
+        );
+      }
+    }
+    canvas.drawCircle(
+      p,
+      8,
+      Paint()
+        ..color = Colors.redAccent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+    canvas.drawCircle(p, 3.5, Paint()..color = Colors.redAccent);
   }
 
   void _drawUnderlays(Canvas canvas, vm.Matrix4 vp, Size size, double gz) {

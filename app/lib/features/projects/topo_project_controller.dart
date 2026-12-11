@@ -58,6 +58,31 @@ class TopoProjectController extends ChangeNotifier {
   StationDto? _activeStation;
   List<MeasuredPointDto> _points = [];
   List<ManualEntityDto> _manualEntities = [];
+  ({double x, double y, double z})? _liveLaserPoint;
+
+  ({double x, double y, double z})? get liveLaserPoint => _liveLaserPoint;
+
+  String suggestNextPointNumber() => 'P${_points.length + 1}';
+
+  void setLiveLaserPoint(({double x, double y, double z})? pt) {
+    _liveLaserPoint = pt;
+    notifyListeners();
+  }
+
+  ({double x, double y, double z})? computeLivePoint(
+    DistoLiveTelemetry t, {
+    double targetHeight = AppConstants.defaultTargetHeight,
+  }) {
+    final st = _activeStation;
+    if (st == null || t.distanceM <= 0) return null;
+    final g = st.g0Orientation + t.hzRad;
+    final dh = t.distanceM * math.sin(t.vRad);
+    final x = st.x + dh * math.sin(g);
+    final y = st.y + dh * math.cos(g);
+    final z =
+        st.z + st.instrumentHeight + t.distanceM * math.cos(t.vRad) - targetHeight;
+    return (x: x, y: y, z: z);
+  }
   List<UnderlayDto> _underlays = [];
   CadSceneDto _cadScene = const CadSceneDto(
     polylines: [],

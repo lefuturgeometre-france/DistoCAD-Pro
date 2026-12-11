@@ -26,14 +26,16 @@ class LeicaDistoPlugin(
 ) : MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
 
     companion object {
-        const val METHOD_CHANNEL = "com.distocad/leica_disto"
-        const val EVENT_CHANNEL = "com.distocad/leica_disto_events"
+        const val METHOD_CHANNEL = "distocad/hardware_cmd"
+        const val EVENT_CHANNEL = "distocad/hardware_stream"
         private const val REQ_PERMS = 4041
 
         val DISTO_SERVICE_UUID: UUID = UUID.fromString("3ab10100-f831-4395-b29d-570977d5bf94")
         val DISTO_DIST_CHAR_UUID: UUID = UUID.fromString("3ab10101-f831-4395-b29d-570977d5bf94")
         val DISTO_ANGLE_CHAR_UUID: UUID = UUID.fromString("3ab10102-f831-4395-b29d-570977d5bf94")
         val DISTO_CMD_CHAR_UUID: UUID = UUID.fromString("3ab10109-f831-4395-b29d-570977d5bf94")
+        val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+        val BATTERY_CHAR_UUID: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
 
@@ -42,11 +44,19 @@ class LeicaDistoPlugin(
     private var bluetoothGatt: BluetoothGatt? = null
     private var cmdChar: BluetoothGattCharacteristic? = null
     private var isScanning = false
+    private var userRequestedDisconnect = false
+    private var lastConnectedAddress: String? = null
     private val foundDevices = mutableMapOf<String, BluetoothDevice>()
 
     private var lastDistM = 0.0
     private var lastHzDeg = 0.0
     private var lastVDeg = 90.0
+    private var lastTiltX = 0.0
+    private var lastTiltY = 0.0
+    private var batteryPercent = 100
+    private var laserOn = false
+    private var isTracking = false
+    private var dst360Attached = false
 
     fun registerWith(engine: FlutterEngine) {
         MethodChannel(engine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
@@ -65,6 +75,24 @@ class LeicaDistoPlugin(
 
     private fun emitEvent(map: Map<String, Any?>) {
         mainHandler.post { eventSink?.success(map) }
+    }
+
+    private fun emitTelemetry() {
+        emitEvent(
+            mapOf(
+                "type" to "telemetry",
+                "distance" to lastDistM,
+                "hz" to lastHzDeg,
+                "v" to lastVDeg,
+                "tiltX" to lastTiltX,
+                "tiltY" to lastTiltY,
+                "batteryPercent" to batteryPercent,
+                "laserOn" to laserOn,
+                "isTracking" to isTracking,
+                "dst360Attached" to dst360Attached,
+                "errorCode" to 0
+            )
+        )
     }
 
     private fun requiredPermissions(): Array<String> {
@@ -100,18 +128,51 @@ class LeicaDistoPlugin(
             }
             "scan" -> startScan(result)
             "connect" -> {
-                val address = call.argument<String>("address")
+                val address = call.argument<String>("deviceId") ?: call.argument<String>("address")
                 if (address == null) {
-                    result.error("ARG_ERROR", "Missing device address", null)
+                    result.error("ARG_ERROR", "Missing deviceId", null)
                 } else {
+                    userRequestedDisconnect = false
                     connectDevice(address, result)
                 }
             }
             "disconnect" -> {
+                userRequestedDisconnect = true
                 disconnectDevice()
                 result.success(true)
             }
-            "triggerMeasure" -> triggerLaser(result)
+            "setLaser" -> {
+                val on = call.argument<Boolean>("on") ?: false
+                laserOn = on
+                val ok = writeCommandByte(if (on) 'o'.code.toByte() else 'p'.code.toByte())
+                emitTelemetry()
+                result.success(ok)
+            }
+            "triggerSingleMeasurement", "triggerMeasure" -> {
+                laserOn = true
+                val ok = writeCommandByte('g'.code.toByte())
+                result.success(ok)
+            }
+            "startContinuousMeasurement" -> {
+                laserOn = true
+                isTracking = true
+                val ok = writeCommandByte('h'.code.toByte())
+                emitTelemetry()
+                result.success(ok)
+            }
+            "stopContinuousMeasurement" -> {
+                isTracking = false
+                val ok = writeCommandByte('p'.code.toByte())
+                emitTelemetry()
+                result.success(ok)
+            }
+            "clearDevice" -> {
+                isTracking = false
+                laserOn = false
+                val ok = writeCommandByte('c'.code.toByte())
+                emitTelemetry()
+                result.success(ok)
+            }
             else -> result.notImplemented()
         }
     }
@@ -119,91 +180,92 @@ class LeicaDistoPlugin(
     @SuppressLint("MissingPermission")
     private fun startScan(result: MethodChannel.Result) {
         if (!hasPermissions()) {
-            ActivityCompat.requestPermissions(activity, requiredPermissions(), REQ_PERMS)
-            result.error("PERM_DENIED", "Permissions Bluetooth/Localisation requises.", null)
+            result.error("PERM_ERROR", "Bluetooth/Location permissions missing", null)
             return
         }
         val manager = activity.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        val adapter = manager.adapter
-        if (adapter == null || !adapter.isEnabled) {
-            result.error("BT_OFF", "Bluetooth désactivé.", null)
-            return
-        }
-        val scanner = adapter.bluetoothLeScanner ?: run {
-            result.error("NO_SCANNER", "Scanner BLE indisponible.", null)
-            return
-        }
-        if (isScanning) {
-            result.success(true)
+        val scanner = manager.adapter?.bluetoothLeScanner
+        if (scanner == null) {
+            result.error("BT_OFF", "Bluetooth LE scanner unavailable", null)
             return
         }
         foundDevices.clear()
-        isScanning = true
-        scanner.startScan(scanCallback)
-        mainHandler.postDelayed({
-            if (isScanning) {
-                scanner.stopScan(scanCallback)
-                isScanning = false
-            }
-        }, 8000)
+        if (!isScanning) {
+            isScanning = true
+            scanner.startScan(scanCallback)
+            mainHandler.postDelayed({
+                if (isScanning) {
+                    scanner.stopScan(scanCallback)
+                    isScanning = false
+                }
+            }, 10000)
+        }
         result.success(true)
     }
 
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
-        override fun onScanResult(callbackType: Int, res: ScanResult) {
-            val device = res.device ?: return
-            val name = device.name ?: return
-            if (name.contains("DISTO", ignoreCase = true) || name.contains("Leica", ignoreCase = true)) {
-                if (!foundDevices.containsKey(device.address)) {
-                    foundDevices[device.address] = device
-                    emitEvent(
-                        mapOf(
-                            "type" to "deviceFound",
-                            "name" to name,
-                            "address" to device.address,
-                            "rssi" to res.rssi
-                        )
-                    )
-                }
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val dev = result.device ?: return
+            val name = dev.name ?: return
+            if (!name.contains("DISTO", ignoreCase = true) &&
+                !name.contains("Leica", ignoreCase = true)
+            ) {
+                return
             }
+            foundDevices[dev.address] = dev
+            emitEvent(
+                mapOf(
+                    "type" to "deviceFound",
+                    "id" to dev.address,
+                    "name" to name,
+                    "address" to dev.address,
+                    "rssi" to result.rssi
+                )
+            )
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun connectDevice(address: String, result: MethodChannel.Result) {
+    private fun connectDevice(address: String, result: MethodChannel.Result?) {
         val manager = activity.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        val device = foundDevices[address] ?: manager.adapter?.getRemoteDevice(address)
-        if (device == null) {
-            result.error("NOT_FOUND", "Périphérique DISTO introuvable.", null)
+        val dev = foundDevices[address] ?: manager.adapter?.getRemoteDevice(address)
+        if (dev == null) {
+            result?.error("NOT_FOUND", "Device not found: $address", null)
             return
         }
+        lastConnectedAddress = address
         bluetoothGatt?.close()
-        bluetoothGatt = device.connectGatt(activity, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-        result.success(true)
+        bluetoothGatt = dev.connectGatt(activity, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        result?.success(true)
     }
 
     @SuppressLint("MissingPermission")
     private fun disconnectDevice() {
+        isTracking = false
+        laserOn = false
         bluetoothGatt?.disconnect()
         bluetoothGatt?.close()
         bluetoothGatt = null
         cmdChar = null
-        emitEvent(mapOf("type" to "status", "connected" to false, "deviceName" to "DISTO"))
+        emitEvent(
+            mapOf(
+                "type" to "status",
+                "connected" to false,
+                "state" to "disconnected",
+                "deviceName" to "DISTO",
+                "batteryPercent" to batteryPercent,
+                "dst360Attached" to false
+            )
+        )
     }
 
     @SuppressLint("MissingPermission")
-    private fun triggerLaser(result: MethodChannel.Result) {
-        val gatt = bluetoothGatt
-        val ch = cmdChar
-        if (gatt == null || ch == null) {
-            result.error("NOT_CONNECTED", "DISTO non connecté.", null)
-            return
-        }
-        // 'g' command triggers distance measurement on Leica DISTO BLE protocol
-        ch.value = byteArrayOf('g'.code.toByte())
-        gatt.writeCharacteristic(ch)
-        result.success(true)
+    private fun writeCommandByte(cmd: Byte): Boolean {
+        val gatt = bluetoothGatt ?: return false
+        val ch = cmdChar ?: return false
+        ch.value = byteArrayOf(cmd)
+        return gatt.writeCharacteristic(ch)
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -214,32 +276,83 @@ class LeicaDistoPlugin(
                     mapOf(
                         "type" to "status",
                         "connected" to true,
-                        "deviceName" to (gatt.device.name ?: "Leica DISTO")
+                        "state" to "connected",
+                        "deviceName" to (gatt.device.name ?: "Leica DISTO"),
+                        "batteryPercent" to batteryPercent,
+                        "dst360Attached" to dst360Attached
                     )
                 )
                 gatt.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                emitEvent(
-                    mapOf(
-                        "type" to "status",
-                        "connected" to false,
-                        "deviceName" to (gatt.device.name ?: "Leica DISTO")
+                if (!userRequestedDisconnect && lastConnectedAddress != null) {
+                    emitEvent(
+                        mapOf(
+                            "type" to "status",
+                            "connected" to false,
+                            "state" to "reconnecting",
+                            "deviceName" to (gatt.device.name ?: "Leica DISTO"),
+                            "batteryPercent" to batteryPercent,
+                            "dst360Attached" to dst360Attached
+                        )
                     )
-                )
+                    mainHandler.postDelayed({
+                        lastConnectedAddress?.let { addr ->
+                            if (!userRequestedDisconnect) connectDevice(addr, null)
+                        }
+                    }, 2000)
+                } else {
+                    emitEvent(
+                        mapOf(
+                            "type" to "status",
+                            "connected" to false,
+                            "state" to "disconnected",
+                            "deviceName" to (gatt.device.name ?: "Leica DISTO"),
+                            "batteryPercent" to batteryPercent,
+                            "dst360Attached" to false
+                        )
+                    )
+                }
             }
         }
 
         @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) return
             val service = gatt.getService(DISTO_SERVICE_UUID) ?: return
             cmdChar = service.getCharacteristic(DISTO_CMD_CHAR_UUID)
-            listOf(DISTO_DIST_CHAR_UUID, DISTO_ANGLE_CHAR_UUID).forEach { uuid ->
-                val c = service.getCharacteristic(uuid) ?: return@forEach
-                gatt.setCharacteristicNotification(c, true)
-                val desc = c.getDescriptor(CCCD_UUID)
-                if (desc != null) {
-                    desc.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    gatt.writeDescriptor(desc)
+            val distChar = service.getCharacteristic(DISTO_DIST_CHAR_UUID)
+            val angleChar = service.getCharacteristic(DISTO_ANGLE_CHAR_UUID)
+
+            distChar?.let { enableNotify(gatt, it) }
+            mainHandler.postDelayed({
+                angleChar?.let { enableNotify(gatt, it) }
+            }, 250)
+
+            val batSvc = gatt.getService(BATTERY_SERVICE_UUID)
+            val batChar = batSvc?.getCharacteristic(BATTERY_CHAR_UUID)
+            if (batChar != null) {
+                mainHandler.postDelayed({ gatt.readCharacteristic(batChar) }, 500)
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun enableNotify(gatt: BluetoothGatt, ch: BluetoothGattCharacteristic) {
+            gatt.setCharacteristicNotification(ch, true)
+            val desc = ch.getDescriptor(CCCD_UUID) ?: return
+            desc.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            gatt.writeDescriptor(desc)
+        }
+
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
+            if (characteristic.uuid == BATTERY_CHAR_UUID && status == BluetoothGatt.GATT_SUCCESS) {
+                val bytes = characteristic.value ?: return
+                if (bytes.isNotEmpty()) {
+                    batteryPercent = bytes[0].toInt() and 0xFF
+                    emitTelemetry()
                 }
             }
         }
@@ -249,20 +362,39 @@ class LeicaDistoPlugin(
             characteristic: BluetoothGattCharacteristic
         ) {
             val bytes = characteristic.value ?: return
-            if (characteristic.uuid == DISTO_DIST_CHAR_UUID && bytes.size >= 4) {
-                lastDistM = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.LITTLE_ENDIAN).float.toDouble()
-                emitEvent(
-                    mapOf(
-                        "type" to "measurement",
-                        "hzDeg" to lastHzDeg,
-                        "vDeg" to lastVDeg,
-                        "slopeDistM" to lastDistM
-                    )
-                )
-            } else if (characteristic.uuid == DISTO_ANGLE_CHAR_UUID && bytes.size >= 8) {
-                val buf = ByteBuffer.wrap(bytes, 0, 8).order(ByteOrder.LITTLE_ENDIAN)
-                lastHzDeg = Math.toDegrees(buf.float.toDouble())
-                lastVDeg = Math.toDegrees(buf.float.toDouble())
+            when (characteristic.uuid) {
+                DISTO_DIST_CHAR_UUID -> if (bytes.size >= 4) {
+                    val dist = ByteBuffer.wrap(bytes, 0, 4)
+                        .order(ByteOrder.LITTLE_ENDIAN)
+                        .float
+                        .toDouble()
+                    lastDistM = dist
+                    emitTelemetry()
+                    if (!isTracking) {
+                        emitEvent(
+                            mapOf(
+                                "type" to "measurement",
+                                "hzDeg" to lastHzDeg,
+                                "vDeg" to lastVDeg,
+                                "slopeDistM" to lastDistM,
+                                "fromDeviceButton" to true
+                            )
+                        )
+                    }
+                }
+                DISTO_ANGLE_CHAR_UUID -> if (bytes.size >= 8) {
+                    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                    val hzRad = bb.float.toDouble()
+                    val vRad = bb.float.toDouble()
+                    lastHzDeg = Math.toDegrees(hzRad)
+                    lastVDeg = Math.toDegrees(vRad)
+                    dst360Attached = true
+                    if (bytes.size >= 16) {
+                        lastTiltX = Math.toDegrees(bb.float.toDouble())
+                        lastTiltY = Math.toDegrees(bb.float.toDouble())
+                    }
+                    emitTelemetry()
+                }
             }
         }
     }

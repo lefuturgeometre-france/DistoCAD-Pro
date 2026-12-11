@@ -152,6 +152,7 @@ class _Topo3DViewState extends State<Topo3DView> {
                       pitch: _pitch,
                       distance: _distance,
                       isDark: isDark,
+                      liveLaserPoint: widget.controller.liveLaserPoint,
                     ),
                   ),
                 ),

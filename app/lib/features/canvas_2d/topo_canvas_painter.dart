@@ -30,6 +30,8 @@ class TopoCanvasPainter extends CustomPainter {
   final double pixelsPerMeter;
   final bool isDark;
   final bool isSunlight;
+  final ({double x, double y, double z})? liveLaserPoint;
+  final FacadePlaneDto? facadePlane;
 
   TopoCanvasPainter({
     required this.stations,
@@ -52,6 +54,8 @@ class TopoCanvasPainter extends CustomPainter {
     required this.pixelsPerMeter,
     required this.isDark,
     this.isSunlight = false,
+    this.liveLaserPoint,
+    this.facadePlane,
   });
 
   bool _visible(String layer) => !hiddenLayers.contains(layer);
@@ -105,6 +109,7 @@ class TopoCanvasPainter extends CustomPainter {
     _drawGrid(canvas, size);
     if (isFacadeMode) {
       _drawFacadePoints(canvas, size);
+      _drawLiveLaserCursor(canvas, size);
       return;
     }
 
@@ -123,6 +128,52 @@ class TopoCanvasPainter extends CustomPainter {
     if (_visible(AppConstants.sysLayerStations)) {
       _drawStations(canvas, size);
     }
+    _drawLiveLaserCursor(canvas, size);
+  }
+
+  void _drawLiveLaserCursor(Canvas canvas, Size size) {
+    final lp = liveLaserPoint;
+    if (lp == null) return;
+
+    final Offset pos;
+    if (isFacadeMode) {
+      final fp = facadePlane;
+      if (fp == null) return;
+      final dx = lp.x - fp.originX;
+      final dy = lp.y - fp.originY;
+      final u = dx * fp.dirX + dy * fp.dirY;
+      pos = worldToScreen(u, lp.z, size);
+    } else {
+      pos = worldToScreen(lp.x, lp.y, size);
+      if (activeStation != null) {
+        final stPos = worldToScreen(activeStation!.x, activeStation!.y, size);
+        final beamPaint = Paint()
+          ..color = Colors.redAccent.withValues(alpha: 0.7)
+          ..strokeWidth = 1.6;
+        _drawDashedLine(canvas, stPos, pos, beamPaint, dash: 8, gap: 4);
+      }
+    }
+
+    final ring = Paint()
+      ..color = Colors.redAccent
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0;
+    final dot = Paint()
+      ..color = Colors.redAccent
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(pos, 11, ring);
+    canvas.drawCircle(pos, 3.5, dot);
+    canvas.drawLine(Offset(pos.dx - 15, pos.dy), Offset(pos.dx + 15, pos.dy), ring);
+    canvas.drawLine(Offset(pos.dx, pos.dy - 15), Offset(pos.dx, pos.dy + 15), ring);
+
+    _drawText(
+      canvas,
+      'LASER Z:${lp.z.toStringAsFixed(2)}',
+      Offset(pos.dx + 14, pos.dy - 14),
+      Colors.redAccent,
+      11,
+      bold: true,
+    );
   }
 
   void _drawMeasure2PtsOverlay(Canvas canvas, Size size) {

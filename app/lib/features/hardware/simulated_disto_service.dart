@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'disto_hardware_service.dart';
@@ -5,32 +6,94 @@ import 'disto_hardware_service.dart';
 class SimulatedDistoService extends DistoHardwareService {
   DistoStatus _status = const DistoStatus(
     isConnected: true,
-    deviceName: 'Sim. DISTO X4 + DST 360',
+    deviceName: 'Sim. DISTO X4-90421',
     batteryPercent: 88,
     bubbleLevelOk: true,
+    connectionState: DistoConnectionState.connected,
+    dst360Attached: true,
   );
+
+  DistoLiveTelemetry _telemetry = const DistoLiveTelemetry(
+    distanceM: 5.0,
+    hzDeg: 0.0,
+    vDeg: 90.0,
+    tiltXDeg: 0.08,
+    tiltYDeg: -0.05,
+    batteryPercent: 88,
+    laserOn: false,
+    isTracking: false,
+    dst360Attached: true,
+  );
+
+  final _connStateCtrl = StreamController<DistoConnectionState>.broadcast();
+  final _telemetryCtrl = StreamController<DistoLiveTelemetry>.broadcast();
+  final _measurementCtrl = StreamController<RawDistoMeasurement>.broadcast();
+
+  Timer? _trackingTimer;
+  double _sweepPhase = 0.0;
 
   @override
   DistoStatus get status => _status;
 
   @override
+  DistoLiveTelemetry get latestTelemetry => _telemetry;
+
+  @override
   bool get isSimulated => true;
 
   @override
-  Future<void> connect() async {
-    _status = _status.copyWith(isConnected: true);
+  Stream<DistoConnectionState> get connectionStateStream =>
+      _connStateCtrl.stream;
+
+  @override
+  Stream<DistoLiveTelemetry> get telemetryStream => _telemetryCtrl.stream;
+
+  @override
+  Stream<RawDistoMeasurement> get measurementStream => _measurementCtrl.stream;
+
+  @override
+  Stream<List<DistoDevice>> scanDevices() async* {
+    _connStateCtrl.add(DistoConnectionState.scanning);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    yield const [
+      DistoDevice(
+        id: 'SIM-X4-90421',
+        name: 'Sim. DISTO X4-90421 (DST 360)',
+        rssi: -42,
+      ),
+    ];
+    _connStateCtrl.add(_status.connectionState);
+  }
+
+  @override
+  Future<void> connect([String? deviceId]) async {
+    _status = _status.copyWith(
+      isConnected: true,
+      connectionState: DistoConnectionState.connected,
+    );
+    _connStateCtrl.add(DistoConnectionState.connected);
     notifyListeners();
   }
 
   @override
   Future<void> disconnect() async {
-    _status = _status.copyWith(isConnected: false);
+    await stopContinuousMeasurement();
+    _status = _status.copyWith(
+      isConnected: false,
+      connectionState: DistoConnectionState.disconnected,
+    );
+    _connStateCtrl.add(DistoConnectionState.disconnected);
     notifyListeners();
   }
 
   @override
   void setBubbleLevelOk(bool ok) {
     _status = _status.copyWith(bubbleLevelOk: ok);
+    _telemetry = _telemetry.copyWith(
+      tiltXDeg: ok ? 0.08 : 2.85,
+      tiltYDeg: ok ? -0.05 : -2.40,
+    );
+    _telemetryCtrl.add(_telemetry);
     notifyListeners();
   }
 
@@ -44,6 +107,76 @@ class SimulatedDistoService extends DistoHardwareService {
   }
 
   @override
+  Future<void> setLaser(bool on) async {
+    _telemetry = _telemetry.copyWith(laserOn: on);
+    _telemetryCtrl.add(_telemetry);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> triggerSingleMeasurement() async {
+    _ensureReady();
+    _telemetry = _telemetry.copyWith(laserOn: true);
+    _telemetryCtrl.add(_telemetry);
+    final m = RawDistoMeasurement(
+      hzDeg: _telemetry.hzDeg,
+      vDeg: _telemetry.vDeg,
+      slopeDistM: _telemetry.distanceM > 0.05 ? _telemetry.distanceM : 5.0,
+      fromDeviceButton: true,
+    );
+    _measurementCtrl.add(m);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> startContinuousMeasurement() async {
+    _ensureReady();
+    _trackingTimer?.cancel();
+    _telemetry = _telemetry.copyWith(laserOn: true, isTracking: true);
+    _telemetryCtrl.add(_telemetry);
+    notifyListeners();
+
+    // 5 Hz simulated laser sweep (every 200 ms)
+    _trackingTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      _sweepPhase += 0.14;
+      final hz = (_sweepPhase * 18.0) % 360.0;
+      final v = 90.0 + math.sin(_sweepPhase * 0.7) * 6.0;
+      final dist = 6.5 + math.sin(_sweepPhase) * 2.2 + math.cos(_sweepPhase * 0.4) * 0.8;
+
+      _telemetry = _telemetry.copyWith(
+        distanceM: double.parse(dist.toStringAsFixed(4)),
+        hzDeg: double.parse(hz.toStringAsFixed(2)),
+        vDeg: double.parse(v.toStringAsFixed(2)),
+        tiltXDeg: 0.06 + math.sin(_sweepPhase * 0.3) * 0.03,
+        tiltYDeg: -0.04 + math.cos(_sweepPhase * 0.3) * 0.03,
+        laserOn: true,
+        isTracking: true,
+      );
+      _telemetryCtrl.add(_telemetry);
+      notifyListeners();
+    });
+  }
+
+  @override
+  Future<void> stopContinuousMeasurement() async {
+    _trackingTimer?.cancel();
+    _trackingTimer = null;
+    if (_telemetry.isTracking) {
+      _telemetry = _telemetry.copyWith(isTracking: false);
+      _telemetryCtrl.add(_telemetry);
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> clearDevice() async {
+    await stopContinuousMeasurement();
+    _telemetry = _telemetry.copyWith(laserOn: false, errorCode: 0);
+    _telemetryCtrl.add(_telemetry);
+    notifyListeners();
+  }
+
+  @override
   Future<RawDistoMeasurement> measureManual({
     required double hzDeg,
     required double vDeg,
@@ -53,11 +186,21 @@ class SimulatedDistoService extends DistoHardwareService {
     if (slopeDistM <= 0) {
       throw ArgumentError('La distance inclinée doit être > 0.');
     }
-    return RawDistoMeasurement(
+    _telemetry = _telemetry.copyWith(
+      hzDeg: hzDeg,
+      vDeg: vDeg,
+      distanceM: slopeDistM,
+      laserOn: true,
+    );
+    _telemetryCtrl.add(_telemetry);
+    final m = RawDistoMeasurement(
       hzDeg: hzDeg,
       vDeg: vDeg,
       slopeDistM: slopeDistM,
     );
+    _measurementCtrl.add(m);
+    notifyListeners();
+    return m;
   }
 
   @override
@@ -84,5 +227,14 @@ class SimulatedDistoService extends DistoHardwareService {
         suggestedLabel: label,
       );
     }).toList();
+  }
+
+  @override
+  void dispose() {
+    _trackingTimer?.cancel();
+    _connStateCtrl.close();
+    _telemetryCtrl.close();
+    _measurementCtrl.close();
+    super.dispose();
   }
 }

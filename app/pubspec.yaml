@@ -45,6 +45,7 @@ dependencies:
   pdf: ^3.13.1
   ffi: ^2.2.0
   archive: ^4.7.1
+  permission_handler: ^13.1.1
 
 dev_dependencies:
   flutter_test:
