@@ -12,8 +12,10 @@ L'interface UI ne communique jamais directement avec les SDK constructeurs. Elle
 
 Deux implémentations interchangeables :
 
-1. **`SimulatedDistoService`** : saisie manuelle $(Hz, V, D_i)$, pièce rectangulaire de test, et **suivi continu à 1 s** identique au matériel.
+1. **`SimulatedDistoService`** *(disponible uniquement en mode Debug/Développement ; entièrement masqué et désactivé en `kReleaseMode`)* : saisie manuelle $(Hz, V, D_i)$, pièce rectangulaire de test, et **suivi continu à 1 s** identique au matériel.
 2. **`RealDistoService`** : pont vers les plugins natifs via `MethodChannel("distocad/hardware_cmd")` et `EventChannel("distocad/hardware_stream")`.
+
+> **Détection réelle du DST 360** : le DISTO X4 expose les UUID P2P (`3AB1010F`) même sans adaptateur DST 360. `dst360Attached` est donc initialisé à `false` à chaque connexion et n'est activé que si la sonde `getSoftwareVersion fta` sur `DISTOCOM` retourne une version valide (non erreur `@E`/`Err`) ou si une trame `IMU_P2P` contient un angle horizontal $Hz$ non nul ($|Hz| > 10^{-4}\text{ rad}$). Sans DST 360, les commandes de distance simple (`'g'` sur `DS_COMMAND`) sont utilisées sans forcer le mode P2P (`raiseEvent 100`).
 
 ---
 

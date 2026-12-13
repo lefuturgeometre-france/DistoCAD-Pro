@@ -24,6 +24,10 @@ class _MenuPointsViewState extends State<MenuPointsView> {
   bool _onlyRefs = false;
 
   Future<void> _editPointDialog(MeasuredPointDto pt) async {
+    final numCtrl = TextEditingController(text: pt.pointNumber);
+    final xCtrl = TextEditingController(text: pt.x.toStringAsFixed(3));
+    final yCtrl = TextEditingController(text: pt.y.toStringAsFixed(3));
+    final zCtrl = TextEditingController(text: pt.z.toStringAsFixed(3));
     final codeCtrl = TextEditingController(text: pt.code);
     final labelCtrl = TextEditingController(text: pt.label);
     var isRef = pt.isReferencePoint;
@@ -32,27 +36,68 @@ class _MenuPointsViewState extends State<MenuPointsView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: Text('Modifier ${pt.pointNumber}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: codeCtrl,
-                decoration: const InputDecoration(labelText: 'Code numérique'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: labelCtrl,
-                decoration: const InputDecoration(labelText: 'Libellé'),
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                dense: true,
-                title: const Text('Point de repère (recalage)'),
-                value: isRef,
-                onChanged: (v) => setDlg(() => isRef = v),
-              ),
-            ],
+          title: Text('Éditer le point ${pt.pointNumber}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: numCtrl,
+                  decoration: const InputDecoration(labelText: 'Matricule / N°'),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: xCtrl,
+                        decoration: const InputDecoration(labelText: 'X (m)'),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true, signed: true),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TextField(
+                        controller: yCtrl,
+                        decoration: const InputDecoration(labelText: 'Y (m)'),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true, signed: true),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TextField(
+                        controller: zCtrl,
+                        decoration: const InputDecoration(labelText: 'Z (m)'),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true, signed: true),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: codeCtrl,
+                  decoration:
+                      const InputDecoration(labelText: 'Code numérique'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: labelCtrl,
+                  maxLines: 2,
+                  decoration:
+                      const InputDecoration(labelText: 'Libellé / Note'),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  dense: true,
+                  title: const Text('Point de repère (recalage)'),
+                  value: isRef,
+                  onChanged: (v) => setDlg(() => isRef = v),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -69,13 +114,46 @@ class _MenuPointsViewState extends State<MenuPointsView> {
     );
 
     if (ok == true) {
-      await widget.controller.updateObservationCoding(
-        observationId: pt.observationId.toInt(),
-        code: codeCtrl.text.trim(),
-        label: labelCtrl.text.trim(),
-        isReferencePoint: isRef,
-      );
+      final nx = double.tryParse(xCtrl.text.replaceAll(',', '.')) ?? pt.x;
+      final ny = double.tryParse(yCtrl.text.replaceAll(',', '.')) ?? pt.y;
+      final nz = double.tryParse(zCtrl.text.replaceAll(',', '.')) ?? pt.z;
+      final newNum =
+          numCtrl.text.trim().isEmpty ? pt.pointNumber : numCtrl.text.trim();
+      final coordsChanged = (nx - pt.x).abs() > 1e-6 ||
+          (ny - pt.y).abs() > 1e-6 ||
+          (nz - pt.z).abs() > 1e-6 ||
+          newNum != pt.pointNumber;
+      if (coordsChanged) {
+        await widget.controller.deleteObservation(pt.observationId.toInt());
+        final added = await widget.controller.addManualPoint(
+          x: nx,
+          y: ny,
+          z: nz,
+          pointNumber: newNum,
+          code: codeCtrl.text.trim(),
+          label: labelCtrl.text.trim(),
+        );
+        if (added != null && isRef) {
+          await widget.controller.updateObservationCoding(
+            observationId: added.observationId.toInt(),
+            code: codeCtrl.text.trim(),
+            label: labelCtrl.text.trim(),
+            isReferencePoint: true,
+          );
+        }
+      } else {
+        await widget.controller.updateObservationCoding(
+          observationId: pt.observationId.toInt(),
+          code: codeCtrl.text.trim(),
+          label: labelCtrl.text.trim(),
+          isReferencePoint: isRef,
+        );
+      }
     }
+    numCtrl.dispose();
+    xCtrl.dispose();
+    yCtrl.dispose();
+    zCtrl.dispose();
     codeCtrl.dispose();
     labelCtrl.dispose();
   }

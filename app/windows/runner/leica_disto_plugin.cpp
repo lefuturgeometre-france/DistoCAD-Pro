@@ -542,6 +542,31 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
 
   void HandleDistocomText(const std::string& source, const std::string& text) noexcept {
     EmitBleDbg(source + ": " + text);
+    if (source == "DISTOCOM_TX" && fta_probe_pending_.exchange(false)) {
+      const bool is_err = text.empty() ||
+                          text.find("@E") != std::string::npos ||
+                          text.find("Err") != std::string::npos;
+      bool has_digit = false;
+      for (unsigned char c : text) {
+        if (c >= '0' && c <= '9') {
+          has_digit = true;
+          break;
+        }
+      }
+      if (!is_err && has_digit) {
+        dst360_attached_ = true;
+        EmitBleDbg("DST 360 détecté (FTA=" + text + ") -> activation Mode P2P (raiseEvent 100)");
+        auto self = shared_from_this();
+        std::thread([self]() {
+          SafeInitMta();
+          self->WriteDistocomSync("raiseEvent 100\r\n");
+        }).detach();
+      } else {
+        dst360_attached_ = false;
+        EmitBleDbg("DST 360 non détecté (réponse FTA négative) -> Mode DISTO X4 seul actif.");
+      }
+      EmitTelemetry();
+    }
     if (text.find("243") != std::string::npos) {
       EmitError(
           243,
@@ -702,7 +727,8 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
       }
 
       is_yeti_ = (imu_basic != nullptr || imu_p2p != nullptr || distocom_rx != nullptr);
-      dst360_attached_ = (imu_p2p != nullptr);
+      dst360_attached_ = false;
+      fta_probe_pending_ = false;
 
       // Read Battery Level if available
       if (bat_ch) {
@@ -837,7 +863,9 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                 self->last_v_deg_ = static_cast<double>(ve_rad) * kRadToDeg;
                 self->inclination_status_ = static_cast<int>(incl_status);
               }
-              self->dst360_attached_ = true;
+              if (std::isfinite(hz_rad) && std::abs(hz_rad) > 1e-4f) {
+                self->dst360_attached_ = true;
+              }
               self->EmitBleDbg("IMU_P2P: Hz=" + std::to_string(self->last_hz_deg_) +
                                "° V=" + std::to_string(self->last_v_deg_) +
                                "° InclStatus=" + std::to_string(incl_status) +
@@ -936,11 +964,9 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
       if (is_yeti_ && distocom_rx) {
         EmitBleDbg("Attente stabilisation HID (1.5s)...");
         std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-        EmitBleDbg("Vérification DST 360 (getSoftwareVersion fta)...");
+        EmitBleDbg("Vérification présence DST 360 (getSoftwareVersion fta)...");
+        fta_probe_pending_ = true;
         WriteDistocomSync("getSoftwareVersion fta\r\n");
-        std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        EmitBleDbg("Commande Mode P2P (raiseEvent 100) envoyée...");
-        WriteDistocomSync("raiseEvent 100\r\n");
       }
 
       flutter::EncodableMap ev;
@@ -1182,6 +1208,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   std::atomic<bool> laser_on_{false};
   std::atomic<bool> is_tracking_{false};
   std::atomic<bool> dst360_attached_{false};
+  std::atomic<bool> fta_probe_pending_{false};
 };
 
 std::shared_ptr<LeicaDistoBridge> g_bridge;

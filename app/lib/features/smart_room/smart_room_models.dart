@@ -57,6 +57,8 @@ class SmartRoomWallModel {
   double x2;
   double y2;
   double thicknessM;
+  String wallType; // porteur | cloison
+  String note;
   bool isMeasured;
   List<SmartRoomOpeningModel> openings;
 
@@ -67,6 +69,8 @@ class SmartRoomWallModel {
     required this.x2,
     required this.y2,
     this.thicknessM = 0.15,
+    this.wallType = 'porteur',
+    this.note = '',
     this.isMeasured = true,
     List<SmartRoomOpeningModel>? openings,
   }) : openings = openings ?? [];
@@ -80,6 +84,8 @@ class SmartRoomWallModel {
         'x2': x2,
         'y2': y2,
         'thickness_m': thicknessM,
+        'wall_type': wallType,
+        'note': note,
         'is_measured': isMeasured,
         'openings': openings.map((o) => o.toJson()).toList(),
       };
@@ -92,6 +98,8 @@ class SmartRoomWallModel {
         x2: (j['x2'] as num?)?.toDouble() ?? 0.0,
         y2: (j['y2'] as num?)?.toDouble() ?? 0.0,
         thicknessM: (j['thickness_m'] as num?)?.toDouble() ?? 0.15,
+        wallType: j['wall_type'] as String? ?? 'porteur',
+        note: j['note'] as String? ?? '',
         isMeasured: j['is_measured'] as bool? ?? true,
         openings: (j['openings'] as List<dynamic>? ?? [])
             .whereType<Map<String, dynamic>>()

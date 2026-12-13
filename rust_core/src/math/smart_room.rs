@@ -84,6 +84,28 @@ pub fn wall_length(w: &SmartRoomWall) -> f64 {
     ((w.x2 - w.x1).powi(2) + (w.y2 - w.y1).powi(2)).sqrt()
 }
 
+/// Returns true if a zenithal vertical angle `v_deg` (90° = horizontal)
+/// is steeper than `threshold_deg` from horizontal (default 70°), i.e., a ceiling/floor shot.
+pub fn is_vertical_ceiling_shot(v_deg: f64, threshold_deg: f64) -> bool {
+    if !v_deg.is_finite() {
+        return false;
+    }
+    (90.0 - v_deg).abs() >= threshold_deg
+}
+
+/// Signed horizontal turn angle in (-180°, +180°] from `prev_hz_deg` to `curr_hz_deg`.
+/// Positive = clockwise (right), Negative = counter-clockwise (left).
+pub fn signed_delta_hz_deg(prev_hz_deg: f64, curr_hz_deg: f64) -> f64 {
+    let mut d = (curr_hz_deg - prev_hz_deg) % 360.0;
+    if d > 180.0 {
+        d -= 360.0;
+    }
+    if d <= -180.0 {
+        d += 360.0;
+    }
+    d
+}
+
 /// Computes all architectural metrics for a room:
 /// floor area (shoelace), Loi Carrez area (height >= 1.80m), perimeter,
 /// gross & net wall areas (minus doors/windows), and volume.
@@ -538,5 +560,46 @@ mod tests {
         let m = compute_room_metrics(&room);
         assert!(approx(m.floor_area_m2, 18.0));
         assert!(approx(m.perimeter_m, 20.0));
+    }
+
+    #[test]
+    fn test_is_vertical_ceiling_shot_and_signed_delta_hz() {
+        assert!(is_vertical_ceiling_shot(5.0, 70.0));
+        assert!(is_vertical_ceiling_shot(175.0, 70.0));
+        assert!(!is_vertical_ceiling_shot(90.0, 70.0));
+        assert!(!is_vertical_ceiling_shot(45.0, 70.0));
+
+        assert!(approx(signed_delta_hz_deg(0.0, 90.0), 90.0));
+        assert!(approx(signed_delta_hz_deg(90.0, 0.0), -90.0));
+        assert!(approx(signed_delta_hz_deg(350.0, 10.0), 20.0));
+        assert!(approx(signed_delta_hz_deg(10.0, 350.0), -20.0));
+    }
+
+    #[test]
+    fn test_smart_room_l_shape_ignores_ceiling_shot_in_walls() {
+        // Simulate raw shots: 4 horizontal walls + 1 vertical ceiling shot (2.52m at v=3°)
+        let raw_shots = vec![
+            (6.0, 0.0, 90.0),
+            (2.0, 90.0, 90.0),
+            (3.0, 90.0, 90.0),
+            (2.52, 0.0, 3.0), // vertical ceiling shot -> should NOT become a wall
+            (2.0, -90.0, 90.0),
+            (3.0, 90.0, 90.0),
+            (4.0, 90.0, 90.0),
+        ];
+        let mut wall_turns = Vec::new();
+        let mut ceiling_h = 2.50;
+        for (dist, turn, v_deg) in raw_shots {
+            if is_vertical_ceiling_shot(v_deg, 70.0) {
+                ceiling_h = dist;
+            } else {
+                wall_turns.push((dist, turn));
+            }
+        }
+        assert_eq!(wall_turns.len(), 6);
+        assert!(approx(ceiling_h, 2.52));
+        let (walls, err_mm) = build_room_auto_turn(&wall_turns, 0.0, 0.0, true);
+        assert_eq!(walls.len(), 6);
+        assert!(err_mm < 1e-3);
     }
 }

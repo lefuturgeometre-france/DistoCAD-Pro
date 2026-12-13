@@ -14,6 +14,8 @@ import '../settings/settings_service.dart';
 import 'smart_room_models.dart';
 import 'smart_room_painter.dart';
 
+enum PlanSimpleTool { select, drawWall, addRoom, opening, note, eraser }
+
 class _GuidedWallEntry {
   double lengthM;
   double angleDeg;
@@ -40,10 +42,15 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
   bool _isPlanSimpleMode = false;
   bool _isSketching = false;
+  PlanSimpleTool _planTool = PlanSimpleTool.drawWall;
   final List<Offset> _sketchVertices = [];
+  Offset? _hoverSketchWorld;
 
   bool _clockwise = true;
   double _nextTurnDeg = 90.0;
+  double _pendingCeilingHeightM = 2.50;
+  double? _lastGuidedHz;
+  bool _waitingCeilingShot = false;
   final List<_GuidedWallEntry> _guidedEntries = [];
   int? _remeasureGuidedIndex;
   final _hidInputCtrl = TextEditingController();
@@ -153,8 +160,70 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     return (walls, errMm);
   }
 
+  double _computeNextPreviewHeading() {
+    double headingDeg = 90.0;
+    for (int i = 0; i < _guidedEntries.length; i++) {
+      if (i > 0) headingDeg += _guidedEntries[i].angleDeg;
+    }
+    if (_guidedEntries.isNotEmpty) {
+      headingDeg += _nextTurnDeg;
+    }
+    return headingDeg;
+  }
+
+  double _signedDeltaHz(double prevHz, double currHz) {
+    var d = (currHz - prevHz) % 360.0;
+    if (d > 180.0) d -= 360.0;
+    if (d <= -180.0) d += 360.0;
+    return d;
+  }
+
+  Future<void> _applyCeilingHeight(double heightM) async {
+    final prevH = _selectedRoom?.ceilingHeightM ?? _pendingCeilingHeightM;
+    setState(() {
+      _pendingCeilingHeightM = heightM;
+      if (_selectedRoom != null) {
+        _selectedRoom!.ceilingHeightM = heightM;
+      }
+    });
+    if (_selectedRoom != null) {
+      await _saveRoom(_selectedRoom!);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Hauteur sous plafond détectée : ${heightM.toStringAsFixed(2)} m — Appliquée',
+        ),
+        action: SnackBarAction(
+          label: 'Annuler',
+          onPressed: () async {
+            setState(() {
+              _pendingCeilingHeightM = prevH;
+              if (_selectedRoom != null) {
+                _selectedRoom!.ceilingHeightM = prevH;
+              }
+            });
+            if (_selectedRoom != null) {
+              await _saveRoom(_selectedRoom!);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _onDistoShot(RawDistoMeasurement m) async {
     if (!mounted || m.slopeDistM <= 0) return;
+
+    // 1. Vertical ceiling shot detection (elevation >= 70° from horizontal)
+    final isVertical = (90.0 - m.vDeg).abs() >= 70.0;
+    if (_waitingCeilingShot || isVertical) {
+      _waitingCeilingShot = false;
+      await _applyCeilingHeight(m.slopeDistM);
+      return;
+    }
+
     final dh = m.slopeDistM * math.sin(m.vDeg * math.pi / 180.0);
     final dist = dh > 0.01 ? dh : m.slopeDistM;
 
@@ -173,7 +242,16 @@ class _SmartRoomViewState extends State<SmartRoomView> {
           _guidedEntries[_remeasureGuidedIndex!].lengthM = dist;
           _remeasureGuidedIndex = null;
         } else {
-          final ang = _guidedEntries.isEmpty ? 0.0 : _nextTurnDeg;
+          double ang;
+          if (_guidedEntries.isEmpty) {
+            ang = 0.0;
+          } else if (widget.hardware.status.dst360Attached &&
+              _lastGuidedHz != null) {
+            ang = _signedDeltaHz(_lastGuidedHz!, m.hzDeg);
+          } else {
+            ang = _nextTurnDeg;
+          }
+          _lastGuidedHz = m.hzDeg;
           _guidedEntries.add(_GuidedWallEntry(lengthM: dist, angleDeg: ang));
           _nextTurnDeg = _clockwise ? 90.0 : -90.0;
         }
@@ -225,9 +303,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       surveyId: survey.id.toInt(),
       name: 'Pièce ${_rooms.length + 1}',
       layerType: 'smart_room',
-      ceilingHeightM: SettingsService.instance.defaultTargetHeight > 1.8
-          ? SettingsService.instance.defaultTargetHeight
-          : 2.50,
+      ceilingHeightM: _pendingCeilingHeightM,
       walls: closed,
       closureErrorMm: errMm,
     );
@@ -317,11 +393,26 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         }
       }
     }
-    if (bestRoom != null) {
+    if (bestRoom != null && bestWall != null) {
       setState(() {
         _selectedRoomId = bestRoom;
         _selectedWallIndex = bestWall;
       });
+      if (_isPlanSimpleMode) {
+        final room = _rooms.firstWhere((r) => r.id == bestRoom);
+        if (_planTool == PlanSimpleTool.opening) {
+          _showAddOpeningDialog('door_single');
+        } else if (_planTool == PlanSimpleTool.note) {
+          _showEditWallDialog(room, bestWall);
+        } else if (_planTool == PlanSimpleTool.eraser) {
+          room.walls.removeAt(bestWall);
+          _selectedWallIndex = room.walls.isEmpty
+              ? null
+              : math.min(bestWall, room.walls.length - 1);
+          setState(() {});
+          _saveRoom(room);
+        }
+      }
     }
   }
 
@@ -398,6 +489,126 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             child: const Text('Valider'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showEditWallDialog(SmartRoomModel room, int idx) async {
+    if (idx >= room.walls.length) return;
+    final w = room.walls[idx];
+    final lenCtrl = TextEditingController(text: w.lengthM.toStringAsFixed(3));
+    final thickCtrl =
+        TextEditingController(text: w.thicknessM.toStringAsFixed(2));
+    final noteCtrl = TextEditingController(text: w.note);
+    String wallType = w.wallType;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Éditer Mur W${idx + 1}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: lenCtrl,
+                  decoration: const InputDecoration(labelText: 'Longueur (m)'),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: thickCtrl,
+                  decoration: const InputDecoration(labelText: 'Épaisseur (m)'),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'porteur', label: Text('Porteur')),
+                    ButtonSegment(value: 'cloison', label: Text('Cloison')),
+                  ],
+                  selected: {wallType},
+                  onSelectionChanged: (s) => setS(() => wallType = s.first),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 2,
+                  decoration:
+                      const InputDecoration(labelText: 'Note sur le mur'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                final mx = (w.x1 + w.x2) / 2;
+                final my = (w.y1 + w.y2) / 2;
+                final w1 = SmartRoomWallModel(
+                  id: '${w.id}a',
+                  x1: w.x1,
+                  y1: w.y1,
+                  x2: mx,
+                  y2: my,
+                  thicknessM: w.thicknessM,
+                  wallType: w.wallType,
+                  note: w.note,
+                  isMeasured: w.isMeasured,
+                );
+                final w2 = SmartRoomWallModel(
+                  id: '${w.id}b',
+                  x1: mx,
+                  y1: my,
+                  x2: w.x2,
+                  y2: w.y2,
+                  thicknessM: w.thicknessM,
+                  wallType: w.wallType,
+                  isMeasured: w.isMeasured,
+                );
+                room.walls.replaceRange(idx, idx + 1, [w1, w2]);
+                await _saveRoom(room);
+              },
+              child: const Text('Scinder en 2'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              onPressed: room.walls.length <= 3
+                  ? null
+                  : () async {
+                      Navigator.pop(ctx);
+                      room.walls.removeAt(idx);
+                      _selectedWallIndex = null;
+                      await _saveRoom(room);
+                    },
+              child: const Text('Supprimer'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                w.thicknessM =
+                    double.tryParse(thickCtrl.text.replaceAll(',', '.')) ??
+                        w.thicknessM;
+                w.wallType = wallType;
+                w.note = noteCtrl.text.trim();
+                final newL =
+                    double.tryParse(lenCtrl.text.replaceAll(',', '.'));
+                Navigator.pop(ctx);
+                if (newL != null &&
+                    newL > 0 &&
+                    (newL - w.lengthM).abs() > 1e-4) {
+                  await _rescaleSelectedWall(newL);
+                } else {
+                  await _saveRoom(room);
+                }
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -979,6 +1190,63 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                 flex: 6,
                 child: Column(
                   children: [
+                    if (_isPlanSimpleMode)
+                      Material(
+                        color: Theme.of(context).colorScheme.surfaceContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              SegmentedButton<PlanSimpleTool>(
+                                showSelectedIcon: false,
+                                segments: const [
+                                  ButtonSegment(
+                                      value: PlanSimpleTool.select,
+                                      label: Text('Sélect.')),
+                                  ButtonSegment(
+                                      value: PlanSimpleTool.drawWall,
+                                      label: Text('Tracer Mur')),
+                                  ButtonSegment(
+                                      value: PlanSimpleTool.addRoom,
+                                      label: Text('+ Pièce')),
+                                  ButtonSegment(
+                                      value: PlanSimpleTool.opening,
+                                      label: Text('Porte/Fen.')),
+                                  ButtonSegment(
+                                      value: PlanSimpleTool.note,
+                                      label: Text('Cote/Note')),
+                                  ButtonSegment(
+                                      value: PlanSimpleTool.eraser,
+                                      label: Text('Gomme')),
+                                ],
+                                selected: {_planTool},
+                                onSelectionChanged: (s) => setState(() {
+                                  _planTool = s.first;
+                                  _isSketching = _planTool ==
+                                          PlanSimpleTool.drawWall ||
+                                      _planTool == PlanSimpleTool.addRoom;
+                                  if (_planTool == PlanSimpleTool.addRoom) {
+                                    _sketchVertices.clear();
+                                  }
+                                }),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => setState(() {
+                                  _pan = Offset.zero;
+                                  _scale = 50.0;
+                                }),
+                                icon: const Icon(Icons.center_focus_strong,
+                                    size: 15),
+                                label: const Text('Centrer'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     if (_isPlanSimpleMode &&
                         room != null &&
                         _selectedWallIndex != null &&
@@ -1012,6 +1280,12 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                               OutlinedButton(
                                 onPressed: _showManualWallLengthDialog,
                                 child: const Text('Saisir longueur'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _showEditWallDialog(
+                                    room, _selectedWallIndex!),
+                                icon: const Icon(Icons.edit, size: 15),
+                                label: const Text('Éditer mur'),
                               ),
                               SizedBox(
                                 width: 150,
@@ -1056,31 +1330,44 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                       ),
                     Expanded(
                       child: LayoutBuilder(
-                        builder: (ctx, box) => GestureDetector(
-                          onTapUp: (d) =>
-                              _handleCanvasTap(d.localPosition, box.biggest),
-                          onPanUpdate: (d) => setState(() => _pan += d.delta),
-                          child: Container(
-                            color: dark
-                                ? const Color(0xFF0B131E)
-                                : Colors.grey.shade100,
-                            child: CustomPaint(
-                              size: Size.infinite,
-                              painter: SmartRoomPainter(
-                                rooms: _rooms,
-                                metricsByRoom: _metrics,
-                                guidedPreviewWalls: guidedWalls,
-                                guidedClosureErrMm: guidedErrMm,
-                                activeSketchVertices: _sketchVertices,
-                                p2pOverlayPoints: widget.controller.points,
-                                showP2PLayer: _showP2P,
-                                showSmartRoomLayer: _showSmartRoom,
-                                showPlanSimpleLayer: _showPlanSimple,
-                                selectedRoomId: _selectedRoomId,
-                                selectedWallIndex: _selectedWallIndex,
-                                scale: _scale,
-                                pan: _pan,
-                                dark: dark,
+                        builder: (ctx, box) => MouseRegion(
+                          onHover: (ev) {
+                            if (_isPlanSimpleMode && _isSketching) {
+                              setState(() => _hoverSketchWorld =
+                                  _screenToWorld(ev.localPosition, box.biggest));
+                            }
+                          },
+                          child: GestureDetector(
+                            onTapUp: (d) =>
+                                _handleCanvasTap(d.localPosition, box.biggest),
+                            onPanUpdate: (d) =>
+                                setState(() => _pan += d.delta),
+                            child: Container(
+                              color: dark
+                                  ? const Color(0xFF0B131E)
+                                  : Colors.grey.shade100,
+                              child: CustomPaint(
+                                size: Size.infinite,
+                                painter: SmartRoomPainter(
+                                  rooms: _rooms,
+                                  metricsByRoom: _metrics,
+                                  guidedPreviewWalls: guidedWalls,
+                                  guidedClosureErrMm: guidedErrMm,
+                                  nextPreviewHeadingDeg: !_isPlanSimpleMode
+                                      ? _computeNextPreviewHeading()
+                                      : null,
+                                  activeSketchVertices: _sketchVertices,
+                                  hoverSketchWorld: _hoverSketchWorld,
+                                  p2pOverlayPoints: widget.controller.points,
+                                  showP2PLayer: _showP2P,
+                                  showSmartRoomLayer: _showSmartRoom,
+                                  showPlanSimpleLayer: _showPlanSimple,
+                                  selectedRoomId: _selectedRoomId,
+                                  selectedWallIndex: _selectedWallIndex,
+                                  scale: _scale,
+                                  pan: _pan,
+                                  dark: dark,
+                                ),
                               ),
                             ),
                           ),
@@ -1097,28 +1384,58 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   padding: const EdgeInsets.all(10),
                   children: [
                     if (!_isPlanSimpleMode) ...[
-                      Text('Smart Room — 90° Automatique',
+                      Text('Smart Room — Direction & Plafond',
                           style: Theme.of(context).textTheme.titleSmall),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
-                        runSpacing: 4,
+                        runSpacing: 6,
                         children: [
-                          ChoiceChip(
-                            label: Text(_clockwise
-                                ? 'Sens horaire (+90°)'
-                                : 'Anti-horaire (-90°)'),
-                            selected: true,
-                            onSelected: (_) => setState(() {
-                              _clockwise = !_clockwise;
-                              _nextTurnDeg = _clockwise ? 90.0 : -90.0;
+                          FilledButton.tonalIcon(
+                            onPressed: () => setState(() {
+                              _clockwise = false;
+                              _nextTurnDeg = -90.0;
                             }),
+                            icon: const Icon(Icons.turn_left, size: 16),
+                            label: Text(
+                              '↰ Gauche (-90°)',
+                              style: TextStyle(
+                                fontWeight: _nextTurnDeg < 0
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () => setState(() {
+                              _clockwise = true;
+                              _nextTurnDeg = 90.0;
+                            }),
+                            icon: const Icon(Icons.turn_right, size: 16),
+                            label: Text(
+                              '↱ Droite (+90°)',
+                              style: TextStyle(
+                                fontWeight: _nextTurnDeg > 0
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              setState(() => _waitingCeilingShot = true);
+                              try {
+                                await widget.hardware
+                                    .triggerSingleMeasurement();
+                              } catch (_) {}
+                            },
+                            icon: const Icon(Icons.vertical_align_top, size: 16),
+                            label: Text(
+                                '⭡ Plafond (${_pendingCeilingHeightM.toStringAsFixed(2)}m)'),
                           ),
                           ActionChip(
-                            avatar: const Icon(Icons.turn_left, size: 15),
-                            label: const Text('Angle rentrant (-90°)'),
-                            onPressed: () => setState(() =>
-                                _nextTurnDeg = _clockwise ? -90.0 : 90.0),
+                            label: const Text('Angle libre'),
+                            onPressed: () => _showAddOrEditGuidedWallDialog(),
                           ),
                         ],
                       ),

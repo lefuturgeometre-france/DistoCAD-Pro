@@ -369,12 +369,15 @@ class LeicaDistoPlugin(
         return gatt.writeCharacteristic(ch)
     }
 
-    /** DISTO X4 + DST 360 (Yeti) needs raiseEvent 10, classic BLE uses 'g'. */
     private fun triggerMeasurement(): Boolean {
-        return if (isYeti && distocomRxChar != null) {
+        return if (isYeti && dst360Attached && distocomRxChar != null) {
+            writeDistocom("raiseEvent 10\r\n")
+        } else if (cmdChar != null) {
+            writeCommandByte('g'.code.toByte())
+        } else if (distocomRxChar != null) {
             writeDistocom("raiseEvent 10\r\n")
         } else {
-            writeCommandByte('g'.code.toByte())
+            false
         }
     }
 
@@ -447,7 +450,7 @@ class LeicaDistoPlugin(
             if (cmdChar == null && distChar == null && imuBasicChar == null) return
 
             isYeti = imuBasicChar != null || imuP2pChar != null || distocomRxChar != null
-            dst360Attached = imuP2pChar != null
+            dst360Attached = false
 
             var delayMs = 150L
             distocomTx?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
@@ -464,7 +467,7 @@ class LeicaDistoPlugin(
             }
             if (distocomRxChar != null) {
                 mainHandler.postDelayed({
-                    writeDistocom("raiseEvent 100\r\n")
+                    writeDistocom("getSoftwareVersion fta\r\n")
                 }, delayMs + 1500L)
             }
 
@@ -586,7 +589,9 @@ class LeicaDistoPlugin(
                     if (bytes.size >= 10) {
                         inclinationStatus = bb.getShort(8).toInt()
                     }
-                    dst360Attached = true
+                    if (hzRad.isFinite() && kotlin.math.abs(hzRad) > 1e-4) {
+                        dst360Attached = true
+                    }
                     emitTelemetry()
                 }
 

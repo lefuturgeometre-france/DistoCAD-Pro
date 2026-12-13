@@ -451,6 +451,13 @@ class RealDistoService extends DistoHardwareService {
     if (!_status.isConnected) {
       throw StateError('Aucun DISTO réel connecté.');
     }
+    if (!_status.dst360Attached) {
+      DiagnosticsService.instance.log(
+        'BLE',
+        'DST 360 non détecté : mode P2P ignoré (DISTO X4 seul).',
+      );
+      return;
+    }
     DiagnosticsService.instance
         .log('BLE', 'Envoi commande officielle StartMeasurePlan (raiseEvent 100)...');
     await _methodChannel.invokeMethod('startP2PMode');

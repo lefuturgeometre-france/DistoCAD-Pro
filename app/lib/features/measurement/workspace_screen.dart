@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_theme.dart';
@@ -558,7 +559,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               onPressed: _quickMeasure,
               icon: const Icon(Icons.radar),
               label: Text(
-                widget.hardware.isSimulated
+                (!kReleaseMode && widget.hardware.isSimulated)
                     ? 'MESURER (Simulé)'
                     : 'MESURER (DISTO)',
                 style: const TextStyle(fontWeight: FontWeight.bold),
@@ -709,7 +710,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   onPressed: _quickMeasure,
                   icon: const Icon(Icons.radar),
                   label: Text(
-                    widget.hardware.isSimulated
+                    (!kReleaseMode && widget.hardware.isSimulated)
                         ? 'MESURER (Simulé)'
                         : 'MESURER (DISTO)',
                     style: const TextStyle(fontWeight: FontWeight.bold),

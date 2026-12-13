@@ -166,4 +166,13 @@ Accessible depuis le menu **Photo Cotée** :
 
 ### Détail des mesures Smart Room & Enregistrement continu en Levé
 - **Smart Room (90° Auto ou Angles réels DST 360)** : dès 3 murs mesurés, un aperçu pointillé de fermeture avec l'écart (mm) s'affiche sur le plan. Le panneau **Détail des mesures** permet de re-mesurer, modifier, inverser (`±90°` pour pièces en L) ou supprimer chaque mur individuellement.
+- **Virages Gauche / Droite & Hauteur sous plafond (Smart Room)** :
+  - *Avec DISTO X4 seul* : 3 gros boutons directionnels **`[↰ Gauche (-90°)]`**, **`[↱ Droite (+90°)]`**, **`[⭡ Plafond]`** (+ **`Angle libre`**) pilotent le prochain mur avec une **flèche d'aperçu en direct** sur le croquis.
+  - *Avec DST 360 détecté* : l'angle horizontal signé $\Delta Hz$ entre visées oriente automatiquement les murs à gauche ou à droite.
+  - *Tir vertical automatique* : si une visée est quasi verticale ($|90^\circ - V| \ge 70^\circ$), DistoCAD Pro ne crée pas de mur et met automatiquement à jour la **Hauteur sous plafond** de la pièce (avec notification et bouton *Annuler*).
+- **Édition complète des murs et des points** :
+  - *Murs* : cliquez sur un mur puis **Éditer mur** pour modifier la longueur, l'épaisseur, le type (`Porteur` / `Cloison`), ajouter une **note de chantier** (icône affichée sur le plan et reprise dans le PDF), scinder le mur en 2, ajouter des ouvertures ou le supprimer.
+  - *Points* : depuis le menu **Points**, modifiez le matricule, $X/Y/Z$, le code numérique, le libellé/note ou le statut **Point de repère**.
+- **Plan Simple amélioré** : barre d'outils dédiée (`Sélect. | Tracer Mur | + Pièce | Porte/Fen. | Cote/Note | Gomme | Centrer`) avec guide temps réel (longueur et angle au survol), accrochage magnétique/orthogonal et remise à l'échelle conservant la continuité des murs.
+- **Versions Release** : le simulateur DISTO X4 est réservé au développement et entièrement masqué dans les versions Release (Windows `.exe` et Android `.apk`).
 - **Enregistrement continu dans `Levé & Codes`** : le bouton **Mesure Continue (1 s)** active le suivi laser en direct sur la carte ; le toggle **Enreg. Continu** (`REC CONTINU`) enregistre automatiquement les points avec le code actif selon un critère de **temps** (`1s / 2s / 5s`) ou de **distance minimale** (`0.50 m / 1.00 m`).

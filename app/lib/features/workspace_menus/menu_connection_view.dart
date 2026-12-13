@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../diagnostics/diagnostics_service.dart';
@@ -92,7 +93,7 @@ class _MenuConnectionViewState extends State<MenuConnectionView> {
                               ),
                             ],
                           ),
-                          if (widget.onToggleHardwareMode != null)
+                          if (!kReleaseMode && widget.onToggleHardwareMode != null)
                             SizedBox(
                               width: 280,
                               child: SwitchListTile.adaptive(

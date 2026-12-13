@@ -12,7 +12,9 @@ class SmartRoomPainter extends CustomPainter {
   final Map<String, RoomMetricsDto> metricsByRoom;
   final List<SmartRoomWallModel> guidedPreviewWalls;
   final double guidedClosureErrMm;
+  final double? nextPreviewHeadingDeg;
   final List<Offset> activeSketchVertices;
+  final Offset? hoverSketchWorld;
   final List<MeasuredPointDto> p2pOverlayPoints;
   final bool showP2PLayer;
   final bool showSmartRoomLayer;
@@ -28,7 +30,9 @@ class SmartRoomPainter extends CustomPainter {
     required this.metricsByRoom,
     this.guidedPreviewWalls = const [],
     this.guidedClosureErrMm = 0.0,
+    this.nextPreviewHeadingDeg,
     required this.activeSketchVertices,
+    this.hoverSketchWorld,
     required this.p2pOverlayPoints,
     required this.showP2PLayer,
     required this.showSmartRoomLayer,
@@ -124,7 +128,7 @@ class SmartRoomPainter extends CustomPainter {
         final lenText = settings.formatLength(w.lengthM);
         _drawText(
           canvas,
-          lenText,
+          w.note.isNotEmpty ? '$lenText 📝' : lenText,
           mid + const Offset(0, -12),
           color: isSelWall
               ? Colors.amberAccent
@@ -294,7 +298,47 @@ class SmartRoomPainter extends CustomPainter {
       }
     }
 
-    // Active Plan Simple sketch vertices
+    // Live next-wall direction preview arrow (Smart Room)
+    if (nextPreviewHeadingDeg != null) {
+      final startW = guidedPreviewWalls.isNotEmpty
+          ? Offset(guidedPreviewWalls.last.x2, guidedPreviewWalls.last.y2)
+          : Offset.zero;
+      final rad = nextPreviewHeadingDeg! * math.pi / 180.0;
+      final endW = Offset(
+        startW.dx + 1.5 * math.sin(rad),
+        startW.dy + 1.5 * math.cos(rad),
+      );
+      final p1 = _toScreen(startW.dx, startW.dy, size);
+      final p2 = _toScreen(endW.dx, endW.dy, size);
+      _drawDashedLine(
+        canvas,
+        p1,
+        p2,
+        Paint()
+          ..color = Colors.lightGreenAccent
+          ..strokeWidth = 2.5,
+      );
+      final dir = (p2 - p1);
+      final dLen = dir.distance;
+      if (dLen > 8) {
+        final u = dir / dLen;
+        final perp = Offset(-u.dy, u.dx);
+        canvas.drawLine(p2, p2 - u * 10 + perp * 6,
+            Paint()..color = Colors.lightGreenAccent..strokeWidth = 2.5);
+        canvas.drawLine(p2, p2 - u * 10 - perp * 6,
+            Paint()..color = Colors.lightGreenAccent..strokeWidth = 2.5);
+      }
+      _drawText(
+        canvas,
+        'Prochain mur',
+        p2 + const Offset(6, -6),
+        color: Colors.lightGreenAccent,
+        fontSize: 10,
+        bold: true,
+      );
+    }
+
+    // Active Plan Simple sketch vertices + live hover guide
     if (activeSketchVertices.isNotEmpty) {
       final p = Paint()
         ..color = Colors.tealAccent
@@ -309,6 +353,35 @@ class SmartRoomPainter extends CustomPainter {
               activeSketchVertices[i - 1].dy, size);
           canvas.drawLine(prev, s, p);
         }
+      }
+      if (hoverSketchWorld != null) {
+        final lastW = activeSketchVertices.last;
+        final s1 = _toScreen(lastW.dx, lastW.dy, size);
+        final s2 = _toScreen(hoverSketchWorld!.dx, hoverSketchWorld!.dy, size);
+        _drawDashedLine(
+          canvas,
+          s1,
+          s2,
+          Paint()
+            ..color = Colors.tealAccent.withValues(alpha: 0.7)
+            ..strokeWidth = 1.8,
+        );
+        final segLen = (hoverSketchWorld! - lastW).distance;
+        final angDeg =
+            (math.atan2(hoverSketchWorld!.dx - lastW.dx,
+                    hoverSketchWorld!.dy - lastW.dy) *
+                180.0 /
+                math.pi) %
+                360.0;
+        _drawText(
+          canvas,
+          '${settings.formatLength(segLen)} (${angDeg.toStringAsFixed(0)}°)',
+          Offset((s1.dx + s2.dx) / 2, (s1.dy + s2.dy) / 2) +
+              const Offset(6, -12),
+          color: Colors.tealAccent,
+          fontSize: 11,
+          bold: true,
+        );
       }
     }
   }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_theme.dart';
@@ -28,7 +29,7 @@ class _DistoCadAppState extends State<DistoCadApp> {
   final SimulatedDistoService _simService = SimulatedDistoService();
   final RealDistoService _realService = RealDistoService();
   final SettingsService _settings = SettingsService.instance;
-  bool _useRealHardware = false;
+  bool _useRealHardware = kReleaseMode;
 
   void _cycleTheme() {
     final next = switch (_settings.themeStyle) {
@@ -78,9 +79,10 @@ class _DistoCadAppState extends State<DistoCadApp> {
           theme: activeTheme,
           home: ProjectDashboardScreen(
             controller: _controller,
-            hardware: _useRealHardware ? _realService : _simService,
-            onToggleHardwareMode: () =>
-                setState(() => _useRealHardware = !_useRealHardware),
+            hardware: (kReleaseMode || _useRealHardware) ? _realService : _simService,
+            onToggleHardwareMode: kReleaseMode
+                ? null
+                : () => setState(() => _useRealHardware = !_useRealHardware),
             themeStyle: _settings.themeStyle,
             onToggleTheme: _cycleTheme,
           ),
