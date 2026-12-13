@@ -14,6 +14,12 @@ import '../settings/settings_service.dart';
 import 'smart_room_models.dart';
 import 'smart_room_painter.dart';
 
+class _GuidedWallEntry {
+  double lengthM;
+  double angleDeg;
+  _GuidedWallEntry({required this.lengthM, required this.angleDeg});
+}
+
 class SmartRoomView extends StatefulWidget {
   final TopoProjectController controller;
   final DistoHardwareService hardware;
@@ -36,11 +42,12 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   bool _isSketching = false;
   final List<Offset> _sketchVertices = [];
 
-  // Smart Room guided shots: (lengthM, azimuthDeg)
-  final List<(double, double)> _guidedShots = [];
-  bool _orthogonalize = true;
+  bool _useRealAngles = false;
+  bool _clockwise = true;
+  double _nextTurnDeg = 90.0;
+  final List<_GuidedWallEntry> _guidedEntries = [];
+  int? _remeasureGuidedIndex;
 
-  // Layer mixing visibility
   bool _showP2P = true;
   bool _showSmartRoom = true;
   bool _showPlanSimple = true;
@@ -48,7 +55,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   String? _selectedRoomId;
   int? _selectedWallIndex;
 
-  double _scale = 50.0; // px per meter
+  double _scale = 50.0;
   Offset _pan = Offset.zero;
 
   StreamSubscription<RawDistoMeasurement>? _measSub;
@@ -112,19 +119,68 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     return null;
   }
 
+  (List<SmartRoomWallModel>, double) _computeGuidedPreview() {
+    if (_guidedEntries.isEmpty) return (const [], 0.0);
+    double ox = 0.0, oy = 0.0;
+    final walls = <SmartRoomWallModel>[];
+    double cx = ox, cy = oy;
+    double headingDeg = 90.0;
+
+    for (int i = 0; i < _guidedEntries.length; i++) {
+      final e = _guidedEntries[i];
+      if (_useRealAngles) {
+        headingDeg = e.angleDeg;
+      } else if (i > 0) {
+        headingDeg += e.angleDeg;
+      }
+      final rad = headingDeg * math.pi / 180.0;
+      final nx = cx + e.lengthM * math.sin(rad);
+      final ny = cy + e.lengthM * math.cos(rad);
+      walls.add(SmartRoomWallModel(
+        id: 'G${i + 1}',
+        x1: cx,
+        y1: cy,
+        x2: nx,
+        y2: ny,
+        isMeasured: true,
+      ));
+      cx = nx;
+      cy = ny;
+    }
+    final errMm =
+        math.sqrt((cx - ox) * (cx - ox) + (cy - oy) * (cy - oy)) * 1000.0;
+    return (walls, errMm);
+  }
+
   Future<void> _onDistoShot(RawDistoMeasurement m) async {
     if (!mounted || m.slopeDistM <= 0) return;
     final dh = m.slopeDistM * math.sin(m.vDeg * math.pi / 180.0);
+    final dist = dh > 0.01 ? dh : m.slopeDistM;
+
     if (_waitingDistoForWall &&
         _selectedRoom != null &&
         _selectedWallIndex != null) {
       _waitingDistoForWall = false;
-      await _rescaleSelectedWall(dh > 0.01 ? dh : m.slopeDistM);
+      await _rescaleSelectedWall(dist);
       return;
     }
+
     if (!_isPlanSimpleMode) {
       setState(() {
-        _guidedShots.add((dh > 0.01 ? dh : m.slopeDistM, m.hzDeg));
+        if (_remeasureGuidedIndex != null &&
+            _remeasureGuidedIndex! < _guidedEntries.length) {
+          _guidedEntries[_remeasureGuidedIndex!].lengthM = dist;
+          if (_useRealAngles) {
+            _guidedEntries[_remeasureGuidedIndex!].angleDeg = m.hzDeg;
+          }
+          _remeasureGuidedIndex = null;
+        } else {
+          final ang = _useRealAngles
+              ? m.hzDeg
+              : (_guidedEntries.isEmpty ? 0.0 : _nextTurnDeg);
+          _guidedEntries.add(_GuidedWallEntry(lengthM: dist, angleDeg: ang));
+          _nextTurnDeg = _clockwise ? 90.0 : -90.0;
+        }
       });
     }
   }
@@ -148,46 +204,41 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
   Future<void> _finalizeGuidedRoom() async {
     final survey = widget.controller.activeSurvey;
-    if (survey == null || _guidedShots.length < 3) return;
-    double ox = 0.0, oy = 0.0;
-    if (_selectedRoom != null &&
-        _selectedWallIndex != null &&
-        _selectedWallIndex! < _selectedRoom!.walls.length) {
-      // Snap new room adjacent to selected wall with default 0.15m offset
-      final w = _selectedRoom!.walls[_selectedWallIndex!];
-      final len = w.lengthM;
-      if (len > 1e-4) {
-        final nx = -(w.y2 - w.y1) / len;
-        final ny = (w.x2 - w.x1) / len;
-        ox = w.x1 + nx * (w.thicknessM + 0.02);
-        oy = w.y1 + ny * (w.thicknessM + 0.02);
-      }
-    }
-    final resJson = await rust_api.buildSmartRoomFromShots(
-      shotsJson: jsonEncode(_guidedShots.map((s) => [s.$1, s.$2]).toList()),
-      originX: ox,
-      originY: oy,
-      orthogonalize: _orthogonalize,
-    );
-    final decoded = jsonDecode(resJson) as Map<String, dynamic>;
-    final walls = (decoded['walls'] as List<dynamic>)
-        .whereType<Map<String, dynamic>>()
-        .map(SmartRoomWallModel.fromJson)
-        .toList();
-    final errMm = (decoded['closure_error_mm'] as num?)?.toDouble() ?? 0.0;
+    if (survey == null || _guidedEntries.length < 3) return;
+    final (previewWalls, errMm) = _computeGuidedPreview();
+    if (previewWalls.length < 3) return;
+
+    final closed = [
+      for (int i = 0; i < previewWalls.length; i++)
+        SmartRoomWallModel(
+          id: 'W${i + 1}',
+          x1: previewWalls[i].x1,
+          y1: previewWalls[i].y1,
+          x2: i + 1 == previewWalls.length
+              ? previewWalls.first.x1
+              : previewWalls[i].x2,
+          y2: i + 1 == previewWalls.length
+              ? previewWalls.first.y1
+              : previewWalls[i].y2,
+          isMeasured: true,
+        ),
+    ];
+
     final room = SmartRoomModel(
       id: 'SR_${DateTime.now().millisecondsSinceEpoch}',
       surveyId: survey.id.toInt(),
       name: 'Pièce ${_rooms.length + 1}',
       layerType: 'smart_room',
-      ceilingHeightM: 2.50,
-      walls: walls,
+      ceilingHeightM: SettingsService.instance.defaultTargetHeight > 1.8
+          ? SettingsService.instance.defaultTargetHeight
+          : 2.50,
+      walls: closed,
       closureErrorMm: errMm,
     );
     _rooms.add(room);
     _selectedRoomId = room.id;
     _selectedWallIndex = 0;
-    _guidedShots.clear();
+    _guidedEntries.clear();
     await _saveRoom(room);
   }
 
@@ -234,14 +285,12 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     final w = _screenToWorld(localPos, size);
     if (_isPlanSimpleMode && _isSketching) {
       Offset snapped = w;
-      // Magnetic snap to existing vertices (0.35m)
       for (final v in _sketchVertices) {
         if ((v - w).distance < 0.35) {
           snapped = v;
           break;
         }
       }
-      // Snap angle 45°/90° from previous vertex
       if (_sketchVertices.isNotEmpty && snapped == w) {
         final prev = _sketchVertices.last;
         final dx = w.dx - prev.dx;
@@ -249,21 +298,22 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         final len = math.sqrt(dx * dx + dy * dy);
         if (len > 0.1) {
           final a = snapAngle45Deg(dx, dy);
-          snapped = Offset(prev.dx + len * math.cos(a), prev.dy + len * math.sin(a));
+          snapped =
+              Offset(prev.dx + len * math.cos(a), prev.dy + len * math.sin(a));
         }
       }
       setState(() => _sketchVertices.add(snapped));
       return;
     }
 
-    // Hit-test nearest wall across visible rooms
     double bestDist = 0.45;
     String? bestRoom;
     int? bestWall;
     for (final room in _rooms) {
       for (int i = 0; i < room.walls.length; i++) {
         final wall = room.walls[i];
-        final d = _distPointToSeg(w, Offset(wall.x1, wall.y1), Offset(wall.x2, wall.y2));
+        final d = _distPointToSeg(
+            w, Offset(wall.x1, wall.y1), Offset(wall.x2, wall.y2));
         if (d < bestDist) {
           bestDist = d;
           bestRoom = room.id;
@@ -284,19 +334,27 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     final vy = b.dy - a.dy;
     final l2 = vx * vx + vy * vy;
     if (l2 < 1e-9) return (p - a).distance;
-    final t = (((p.dx - a.dx) * vx + (p.dy - a.dy) * vy) / l2).clamp(0.0, 1.0);
+    final t =
+        (((p.dx - a.dx) * vx + (p.dy - a.dy) * vy) / l2).clamp(0.0, 1.0);
     final proj = Offset(a.dx + t * vx, a.dy + t * vy);
     return (p - proj).distance;
   }
 
-  Future<void> _showAddShotDialog() async {
-    final lenCtrl = TextEditingController(text: '4.00');
-    final azCtrl = TextEditingController(
-        text: '${(_guidedShots.length * 90) % 360}');
+  Future<void> _showAddOrEditGuidedWallDialog({int? editIndex}) async {
+    final existing = editIndex != null ? _guidedEntries[editIndex] : null;
+    final lenCtrl = TextEditingController(
+        text: (existing?.lengthM ?? 4.0).toStringAsFixed(3));
+    final angCtrl = TextEditingController(
+      text: (existing?.angleDeg ??
+              (_guidedEntries.isEmpty ? 0.0 : _nextTurnDeg))
+          .toStringAsFixed(1),
+    );
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Ajouter un mur mesuré'),
+        title: Text(editIndex == null
+            ? 'Ajouter un mur'
+            : 'Modifier Mur ${editIndex + 1}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -308,26 +366,74 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             ),
             const SizedBox(height: 8),
             TextField(
-              controller: azCtrl,
-              decoration: const InputDecoration(labelText: 'Direction / Azimut (°)'),
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              controller: angCtrl,
+              decoration: InputDecoration(
+                labelText: _useRealAngles
+                    ? 'Azimut / Hz (°)'
+                    : 'Angle de rotation (+90° droite / -90° rentrant)',
+              ),
+              keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true, signed: true),
             ),
           ],
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler')),
           FilledButton(
             onPressed: () {
-              final l = double.tryParse(lenCtrl.text.replaceAll(',', '.')) ?? 0;
-              final a = double.tryParse(azCtrl.text.replaceAll(',', '.')) ?? 0;
+              final l =
+                  double.tryParse(lenCtrl.text.replaceAll(',', '.')) ?? 0;
+              final a =
+                  double.tryParse(angCtrl.text.replaceAll(',', '.')) ?? 0;
               if (l > 0) {
-                setState(() => _guidedShots.add((l, a)));
+                setState(() {
+                  if (editIndex != null) {
+                    _guidedEntries[editIndex].lengthM = l;
+                    _guidedEntries[editIndex].angleDeg = a;
+                  } else {
+                    _guidedEntries
+                        .add(_GuidedWallEntry(lengthM: l, angleDeg: a));
+                  }
+                });
               }
               Navigator.pop(ctx);
             },
-            child: const Text('Ajouter'),
+            child: const Text('Valider'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showManualWallLengthDialog() async {
+    final room = _selectedRoom;
+    final idx = _selectedWallIndex;
+    if (room == null || idx == null || idx >= room.walls.length) return;
+    final ctrl = TextEditingController(
+        text: room.walls[idx].lengthM.toStringAsFixed(3));
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Longueur Mur W${idx + 1}'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Longueur réelle (m)'),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () async {
+              final v = double.tryParse(ctrl.text.replaceAll(',', '.')) ?? 0;
+              Navigator.pop(ctx);
+              if (v > 0) await _rescaleSelectedWall(v);
+            },
+            child: const Text('Appliquer'),
           ),
         ],
       ),
@@ -349,8 +455,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         _ => 'Prise / Remarque',
       },
     );
-    final offCtrl = TextEditingController(
-        text: (wall.lengthM * 0.3).toStringAsFixed(2));
+    final offCtrl =
+        TextEditingController(text: (wall.lengthM * 0.3).toStringAsFixed(2));
     final wCtrl = TextEditingController(
         text: kind == 'bay_window'
             ? '2.40'
@@ -358,9 +464,11 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                 ? '1.60'
                 : (kind == 'remark' ? '0.20' : '0.90')));
     final hCtrl = TextEditingController(
-        text: kind.startsWith('door') ? '2.04' : (kind == 'remark' ? '0.00' : '1.20'));
-    final sillCtrl = TextEditingController(
-        text: kind == 'window' ? '0.90' : '0.00');
+        text: kind.startsWith('door')
+            ? '2.04'
+            : (kind == 'remark' ? '0.00' : '1.20'));
+    final sillCtrl =
+        TextEditingController(text: kind == 'window' ? '0.90' : '0.00');
     bool swingInward = true;
     bool hingeLeft = true;
 
@@ -445,7 +553,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   kind: kind,
                   label: labelCtrl.text.trim(),
                   offsetFromStartM:
-                      double.tryParse(offCtrl.text.replaceAll(',', '.')) ?? 0.5,
+                      double.tryParse(offCtrl.text.replaceAll(',', '.')) ??
+                          0.5,
                   widthM:
                       double.tryParse(wCtrl.text.replaceAll(',', '.')) ?? 0.9,
                   heightM:
@@ -567,7 +676,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   depthM:
                       double.tryParse(dCtrl.text.replaceAll(',', '.')) ?? 1.5,
                   heightLowM:
-                      double.tryParse(hLowCtrl.text.replaceAll(',', '.')) ?? 1.0,
+                      double.tryParse(hLowCtrl.text.replaceAll(',', '.')) ??
+                          1.0,
                   heightHighM:
                       double.tryParse(hHighCtrl.text.replaceAll(',', '.')) ??
                           2.5,
@@ -617,7 +727,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                     .toList(),
                 onChanged: (v) {
                   if (v != null) {
-                    setS(() => src = others.firstWhere((e) => e.id.toInt() == v));
+                    setS(
+                        () => src = others.firstWhere((e) => e.id.toInt() == v));
                   }
                 },
               ),
@@ -687,10 +798,10 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     final room = _selectedRoom;
     final metrics = room != null ? _metrics[room.id] : null;
     final settings = SettingsService.instance;
+    final (guidedWalls, guidedErrMm) = _computeGuidedPreview();
 
     return Column(
       children: [
-        // Top toolbar
         Material(
           color: Theme.of(context).colorScheme.surfaceContainerLow,
           child: Padding(
@@ -745,77 +856,233 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         Expanded(
           child: Row(
             children: [
-              // Interactive Canvas
               Expanded(
                 flex: 6,
-                child: LayoutBuilder(
-                  builder: (ctx, box) => GestureDetector(
-                    onTapUp: (d) =>
-                        _handleCanvasTap(d.localPosition, box.biggest),
-                    onPanUpdate: (d) => setState(() => _pan += d.delta),
-                    child: Container(
-                      color: dark ? const Color(0xFF0B131E) : Colors.grey.shade100,
-                      child: CustomPaint(
-                        size: Size.infinite,
-                        painter: SmartRoomPainter(
-                          rooms: _rooms,
-                          metricsByRoom: _metrics,
-                          activeSketchVertices: _sketchVertices,
-                          p2pOverlayPoints: widget.controller.points,
-                          showP2PLayer: _showP2P,
-                          showSmartRoomLayer: _showSmartRoom,
-                          showPlanSimpleLayer: _showPlanSimple,
-                          selectedRoomId: _selectedRoomId,
-                          selectedWallIndex: _selectedWallIndex,
-                          scale: _scale,
-                          pan: _pan,
-                          dark: dark,
+                child: Column(
+                  children: [
+                    if (_isPlanSimpleMode &&
+                        room != null &&
+                        _selectedWallIndex != null &&
+                        _selectedWallIndex! < room.walls.length)
+                      Material(
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Mur W${_selectedWallIndex! + 1} (${settings.formatLength(room.walls[_selectedWallIndex!].lengthM)})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 12),
+                              ),
+                              FilledButton.icon(
+                                onPressed: () async {
+                                  setState(() => _waitingDistoForWall = true);
+                                  try {
+                                    await widget.hardware
+                                        .triggerSingleMeasurement();
+                                  } catch (_) {}
+                                },
+                                icon: const Icon(Icons.radar, size: 15),
+                                label: const Text('Mesurer au DISTO'),
+                              ),
+                              OutlinedButton(
+                                onPressed: _showManualWallLengthDialog,
+                                child: const Text('Saisir longueur'),
+                              ),
+                              ActionChip(
+                                label: const Text('+ Porte'),
+                                onPressed: () =>
+                                    _showAddOpeningDialog('door_single'),
+                              ),
+                              ActionChip(
+                                label: const Text('+ Fenêtre'),
+                                onPressed: () =>
+                                    _showAddOpeningDialog('window'),
+                              ),
+                              ActionChip(
+                                label: const Text('+ Remarque'),
+                                onPressed: () =>
+                                    _showAddOpeningDialog('remark'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (ctx, box) => GestureDetector(
+                          onTapUp: (d) =>
+                              _handleCanvasTap(d.localPosition, box.biggest),
+                          onPanUpdate: (d) => setState(() => _pan += d.delta),
+                          child: Container(
+                            color: dark
+                                ? const Color(0xFF0B131E)
+                                : Colors.grey.shade100,
+                            child: CustomPaint(
+                              size: Size.infinite,
+                              painter: SmartRoomPainter(
+                                rooms: _rooms,
+                                metricsByRoom: _metrics,
+                                guidedPreviewWalls: guidedWalls,
+                                guidedClosureErrMm: guidedErrMm,
+                                activeSketchVertices: _sketchVertices,
+                                p2pOverlayPoints: widget.controller.points,
+                                showP2PLayer: _showP2P,
+                                showSmartRoomLayer: _showSmartRoom,
+                                showPlanSimpleLayer: _showPlanSimple,
+                                selectedRoomId: _selectedRoomId,
+                                selectedWallIndex: _selectedWallIndex,
+                                scale: _scale,
+                                pan: _pan,
+                                dark: dark,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
               const VerticalDivider(width: 1),
-              // Side controls
               SizedBox(
-                width: 310,
+                width: 330,
                 child: ListView(
                   padding: const EdgeInsets.all(10),
                   children: [
                     if (!_isPlanSimpleMode) ...[
-                      Text('Mesure guidée Smart Room',
+                      Text('Smart Room — Construction de pièce',
                           style: Theme.of(context).textTheme.titleSmall),
                       const SizedBox(height: 6),
-                      Text(
-                        'Murs saisis : ${_guidedShots.length}',
-                        style: const TextStyle(fontSize: 12),
+                      SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(
+                              value: false, label: Text('90° Auto')),
+                          ButtonSegment(
+                              value: true, label: Text('Angles Hz (DST360)')),
+                        ],
+                        selected: {_useRealAngles},
+                        onSelectionChanged: (s) =>
+                            setState(() => _useRealAngles = s.first),
                       ),
-                      SwitchListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Redresser à 90° (Orthogonal)'),
-                        value: _orthogonalize,
-                        onChanged: (v) => setState(() => _orthogonalize = v),
-                      ),
+                      if (!_useRealAngles) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            ChoiceChip(
+                              label: Text(_clockwise
+                                  ? 'Sens horaire (+90°)'
+                                  : 'Anti-horaire (-90°)'),
+                              selected: true,
+                              onSelected: (_) => setState(() {
+                                _clockwise = !_clockwise;
+                                _nextTurnDeg = _clockwise ? 90.0 : -90.0;
+                              }),
+                            ),
+                            ActionChip(
+                              avatar: const Icon(Icons.turn_left, size: 15),
+                              label: const Text('Angle rentrant (-90°)'),
+                              onPressed: () => setState(() =>
+                                  _nextTurnDeg = _clockwise ? -90.0 : 90.0),
+                            ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,
                         children: [
-                          FilledButton.tonalIcon(
-                            onPressed: _showAddShotDialog,
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text('Ajouter mur'),
-                          ),
                           FilledButton.icon(
-                            onPressed: _guidedShots.length >= 3
+                            onPressed: () async {
+                              try {
+                                await widget.hardware
+                                    .triggerSingleMeasurement();
+                              } catch (_) {}
+                            },
+                            icon: const Icon(Icons.radar, size: 16),
+                            label: const Text('Mesurer mur'),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () => _showAddOrEditGuidedWallDialog(),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Saisir mur'),
+                          ),
+                          FilledButton(
+                            onPressed: _guidedEntries.length >= 3
                                 ? _finalizeGuidedRoom
                                 : null,
-                            icon: const Icon(Icons.check, size: 16),
-                            label: const Text('Fermer pièce'),
+                            child: const Text('Fermer la pièce'),
                           ),
                         ],
                       ),
+                      const Divider(height: 16),
+                      Text(
+                        'Détail des mesures (${_guidedEntries.length} murs)',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      if (_guidedEntries.isEmpty)
+                        const Text(
+                          'Mesurez les murs dans l\'ordre pour construire la pièce.',
+                          style: TextStyle(fontSize: 12),
+                        )
+                      else
+                        ...List.generate(_guidedEntries.length, (i) {
+                          final e = _guidedEntries[i];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              'Mur ${i + 1} : ${settings.formatLength(e.lengthM)} (${e.angleDeg.toStringAsFixed(1)}°)',
+                              style: const TextStyle(
+                                  fontFamily: 'monospace', fontSize: 12),
+                            ),
+                            trailing: Wrap(
+                              spacing: 0,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Re-mesurer au DISTO',
+                                  icon: const Icon(Icons.radar, size: 16),
+                                  onPressed: () async {
+                                    setState(() => _remeasureGuidedIndex = i);
+                                    try {
+                                      await widget.hardware
+                                          .triggerSingleMeasurement();
+                                    } catch (_) {}
+                                  },
+                                ),
+                                IconButton(
+                                  tooltip: 'Inverser angle (±90°)',
+                                  icon: const Icon(Icons.swap_horiz, size: 16),
+                                  onPressed: () => setState(
+                                      () => e.angleDeg = -e.angleDeg),
+                                ),
+                                IconButton(
+                                  tooltip: 'Modifier',
+                                  icon: const Icon(Icons.edit, size: 16),
+                                  onPressed: () =>
+                                      _showAddOrEditGuidedWallDialog(
+                                          editIndex: i),
+                                ),
+                                IconButton(
+                                  tooltip: 'Supprimer',
+                                  icon: const Icon(Icons.delete_outline,
+                                      size: 16),
+                                  onPressed: () => setState(
+                                      () => _guidedEntries.removeAt(i)),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
                     ] else ...[
                       Text('Croquis Plan Simple',
                           style: Theme.of(context).textTheme.titleSmall),
@@ -823,7 +1090,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                       Text(
                         _isSketching
                             ? 'Touchez le plan pour placer les angles (${_sketchVertices.length} pts).'
-                            : 'Sélectionnez un mur pour affecter une mesure DISTO.',
+                            : 'Touchez un mur sur le plan pour le mesurer ou ajouter des ouvertures.',
                         style: const TextStyle(fontSize: 12),
                       ),
                       const SizedBox(height: 6),
@@ -838,33 +1105,35 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                             label: const Text('Fermer croquis'),
                           ),
                           OutlinedButton(
-                            onPressed: () =>
-                                setState(() => _sketchVertices.clear()),
-                            child: const Text('Effacer'),
+                            onPressed: () => setState(() {
+                              _sketchVertices.clear();
+                              _isSketching = true;
+                            }),
+                            child: const Text('Nouveau tracé'),
                           ),
                         ],
                       ),
                     ],
-                    const Divider(height: 18),
+                    const Divider(height: 16),
                     Row(
                       children: [
                         IconButton(
                           tooltip: 'Zoom +',
-                          onPressed: () =>
-                              setState(() => _scale = (_scale * 1.2).clamp(15, 250)),
+                          onPressed: () => setState(
+                              () => _scale = (_scale * 1.2).clamp(15, 250)),
                           icon: const Icon(Icons.zoom_in),
                         ),
                         IconButton(
                           tooltip: 'Zoom -',
-                          onPressed: () =>
-                              setState(() => _scale = (_scale / 1.2).clamp(15, 250)),
+                          onPressed: () => setState(
+                              () => _scale = (_scale / 1.2).clamp(15, 250)),
                           icon: const Icon(Icons.zoom_out),
                         ),
                       ],
                     ),
                     if (room != null) ...[
                       const Divider(),
-                      Text('Pièce : ${room.name}',
+                      Text('Pièce enregistrée : ${room.name}',
                           style: Theme.of(context).textTheme.titleSmall),
                       if (room.closureErrorMm > 0)
                         Text(
@@ -877,48 +1146,6 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                           ),
                         ),
                       const SizedBox(height: 6),
-                      if (_selectedWallIndex != null &&
-                          _selectedWallIndex! < room.walls.length) ...[
-                        Text(
-                          'Mur W${_selectedWallIndex! + 1} (${settings.formatLength(room.walls[_selectedWallIndex!].lengthM)})',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 6),
-                        FilledButton.tonalIcon(
-                          onPressed: () async {
-                            setState(() => _waitingDistoForWall = true);
-                            try {
-                              await widget.hardware.triggerSingleMeasurement();
-                            } catch (_) {}
-                          },
-                          icon: const Icon(Icons.radar, size: 16),
-                          label: const Text('Affecter mesure DISTO au mur'),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            ActionChip(
-                              avatar: const Icon(Icons.door_front_door, size: 15),
-                              label: const Text('Porte'),
-                              onPressed: () =>
-                                  _showAddOpeningDialog('door_single'),
-                            ),
-                            ActionChip(
-                              avatar: const Icon(Icons.window, size: 15),
-                              label: const Text('Fenêtre'),
-                              onPressed: () => _showAddOpeningDialog('window'),
-                            ),
-                            ActionChip(
-                              avatar: const Icon(Icons.push_pin, size: 15),
-                              label: const Text('Remarque'),
-                              onPressed: () => _showAddOpeningDialog('remark'),
-                            ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 10),
                       OutlinedButton.icon(
                         onPressed: _showCeilingZoneDialog,
                         icon: const Icon(Icons.roofing, size: 16),

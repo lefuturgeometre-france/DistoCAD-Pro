@@ -387,11 +387,72 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   void TriggerMeasureAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     laser_on_ = true;
     if (is_yeti_) {
+      if (!dst360_attached_) {
+        GattCharacteristic ds_cmd{nullptr};
+        {
+          std::lock_guard<std::mutex> lock(gatt_mutex_);
+          ds_cmd = ds_cmd_char_;
+        }
+        if (ds_cmd) {
+          WriteDsCommandAsync(static_cast<uint8_t>('g'), std::move(result));
+          return;
+        }
+      }
       // Official commands.json: Yeti DistanceDC = raiseEvent 10 via IMU_DISTOCOM_RECEIVE (3AB10120)
       WriteDistocomAsync("raiseEvent 10\r\n", std::move(result));
     } else {
       WriteDsCommandAsync(static_cast<uint8_t>('g'), std::move(result));
     }
+  }
+
+  void RefreshTiltAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+    auto self = shared_from_this();
+    std::thread([self, result]() {
+      SafeInitMta();
+      bool updated = false;
+      try {
+        GattCharacteristic qch{nullptr}, pch{nullptr};
+        {
+          std::lock_guard<std::mutex> lock(self->gatt_mutex_);
+          qch = self->imu_quat_char_;
+          pch = self->imu_p2p_char_;
+        }
+        if (qch && (qch.CharacteristicProperties() & GattCharacteristicProperties::Read) !=
+                       GattCharacteristicProperties::None) {
+          auto res = qch.ReadValueAsync(BluetoothCacheMode::Uncached).get();
+          if (res.Status() == GattCommunicationStatus::Success && res.Value().Length() >= 16) {
+            auto r = DataReader::FromBuffer(res.Value());
+            std::vector<uint8_t> buf(r.UnconsumedBufferLength());
+            r.ReadBytes(buf);
+            double roll_deg = 0.0, pitch_deg = 0.0;
+            if (DecodeQuaternionRollPitch(buf, roll_deg, pitch_deg)) {
+              self->SetTilt(roll_deg, pitch_deg, "quaternion");
+              updated = true;
+            }
+          }
+        }
+        if (pch && (pch.CharacteristicProperties() & GattCharacteristicProperties::Read) !=
+                       GattCharacteristicProperties::None) {
+          auto res = pch.ReadValueAsync(BluetoothCacheMode::Uncached).get();
+          if (res.Status() == GattCommunicationStatus::Success && res.Value().Length() >= 10) {
+            auto r = DataReader::FromBuffer(res.Value());
+            std::vector<uint8_t> buf(r.UnconsumedBufferLength());
+            r.ReadBytes(buf);
+            int16_t incl_status = 0;
+            std::memcpy(&incl_status, buf.data() + 8, 2);
+            std::lock_guard<std::mutex> lock(self->tel_mutex_);
+            self->inclination_status_ = static_cast<int>(incl_status);
+          }
+        }
+        if (updated) {
+          self->EmitTelemetry();
+        }
+      } catch (...) {
+      }
+      self->PostUiTask([result, updated]() {
+        result->Success(flutter::EncodableValue(updated));
+      });
+    }).detach();
   }
 
   void StartP2PAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
@@ -481,6 +542,12 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
 
   void HandleDistocomText(const std::string& source, const std::string& text) noexcept {
     EmitBleDbg(source + ": " + text);
+    if (text.find("243") != std::string::npos) {
+      EmitError(
+          243,
+          "Erreur 243 Leica : Mode de mesure incompatible (Distance simple demandée hors mode). "
+          "Laissez le DISTO X4 en mode P2P (raiseEvent 100) avec le DST 360, ou déclenchez la mesure sur le bouton du DISTO.");
+    }
     if (text.find("245") != std::string::npos) {
       EmitError(
           245,
@@ -1183,6 +1250,8 @@ void RegisterLeicaDistoPlugin(flutter::FlutterEngine* engine) {
             g_bridge->StopTrackingAsync(result);
           } else if (call.method_name() == "clearDevice") {
             g_bridge->ClearDeviceAsync(result);
+          } else if (call.method_name() == "refreshTilt") {
+            g_bridge->RefreshTiltAsync(result);
           } else if (call.method_name() == "setWakelock") {
             bool enabled = false;
             if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {

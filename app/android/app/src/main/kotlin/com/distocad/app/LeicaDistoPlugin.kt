@@ -238,6 +238,11 @@ class LeicaDistoPlugin(
                 emitTelemetry()
                 result.success(ok)
             }
+            "refreshTilt" -> {
+                val qChar = bluetoothGatt?.getService(DISTO_SERVICE_UUID)?.getCharacteristic(IMU_QUAT_UUID)
+                val ok = if (qChar != null) bluetoothGatt?.readCharacteristic(qChar) ?: false else false
+                result.success(ok)
+            }
             "setWakelock" -> {
                 val enabled = call.argument<Boolean>("enabled") ?: false
                 activity.runOnUiThread {

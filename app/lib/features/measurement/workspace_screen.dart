@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -75,6 +76,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   StreamSubscription<RawDistoMeasurement>? _measSub;
   StreamSubscription<DistoLiveTelemetry>? _telSub;
 
+  // Continuous measurement & auto-record in "Levé & Codes"
+  bool _autoRecordContinuous = false;
+  bool _autoRecordByDistance = false;
+  int _autoRecordIntervalSec = 2;
+  double _autoRecordDistStepM = 0.50;
+  int _autoRecordCount = 0;
+  DateTime? _lastAutoRecordAt;
+  ({double x, double y, double z})? _lastAutoRecordPt;
+
   static const _menuDefs = <(WorkspaceMenu menu, IconData icon, String label)>[
     (WorkspaceMenu.leve, Icons.edit_location_alt_outlined, 'Levé & Codes'),
     (WorkspaceMenu.smartRoom, Icons.meeting_room_outlined, 'Smart Room'),
@@ -136,7 +146,39 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     // Only "Levé & Codes" records automatically. Temps Réel, Implantation and
     // the other menus are display-only. The 1 s continuous loop never records.
     if (_activeMenu != WorkspaceMenu.leve) return;
-    if (widget.hardware.latestTelemetry.isTracking) return;
+
+    var codeToApply = '';
+    if (widget.hardware.latestTelemetry.isTracking) {
+      if (!_autoRecordContinuous) return;
+      final now = DateTime.now();
+      final livePt = widget.controller.computeLivePoint(
+        widget.hardware.latestTelemetry.copyWith(
+          distanceM: m.slopeDistM,
+          hzDeg: m.hzDeg,
+          vDeg: m.vDeg,
+        ),
+      );
+      if (_autoRecordByDistance) {
+        if (livePt != null && _lastAutoRecordPt != null) {
+          final dx = livePt.x - _lastAutoRecordPt!.x;
+          final dy = livePt.y - _lastAutoRecordPt!.y;
+          final dz = livePt.z - _lastAutoRecordPt!.z;
+          final d = math.sqrt(dx * dx + dy * dy + dz * dz);
+          if (d < _autoRecordDistStepM) return;
+        }
+      } else {
+        if (_lastAutoRecordAt != null &&
+            now.difference(_lastAutoRecordAt!).inMilliseconds <
+                _autoRecordIntervalSec * 1000) {
+          return;
+        }
+      }
+      _lastAutoRecordAt = now;
+      _lastAutoRecordPt = livePt;
+      _autoRecordCount++;
+      codeToApply = widget.controller.lastUsedCode ?? '';
+    }
+
     final ptNum = _pointCtrl.text.trim().isEmpty
         ? widget.controller.suggestNextPointNumber()
         : _pointCtrl.text.trim();
@@ -147,7 +189,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     await widget.controller.recordMeasurement(
       measurement: m,
       pointNumber: ptNum,
-      code: '',
+      code: codeToApply,
       label: '',
       targetHeight: _targetHeight,
     );
@@ -375,6 +417,132 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     };
   }
 
+  Widget _buildContinuousLeveBar({bool compact = false}) {
+    final isTracking = widget.hardware.latestTelemetry.isTracking;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.tonalIcon(
+                style: isTracking
+                    ? FilledButton.styleFrom(
+                        backgroundColor: Colors.red.shade700,
+                        foregroundColor: Colors.white,
+                        padding: EdgeInsets.symmetric(
+                            vertical: compact ? 8 : 10),
+                      )
+                    : FilledButton.styleFrom(
+                        padding: EdgeInsets.symmetric(
+                            vertical: compact ? 8 : 10),
+                      ),
+                onPressed: () async {
+                  if (isTracking) {
+                    setState(() => _autoRecordContinuous = false);
+                    await widget.hardware.stopContinuousMeasurement();
+                  } else {
+                    setState(() {
+                      _autoRecordCount = 0;
+                      _lastAutoRecordAt = null;
+                      _lastAutoRecordPt = null;
+                    });
+                    await widget.hardware.startContinuousMeasurement();
+                  }
+                },
+                icon: Icon(isTracking ? Icons.stop : Icons.sensors, size: 17),
+                label: Text(
+                  isTracking ? 'STOP' : 'Mesure Continue (1 s)',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            if (isTracking) ...[
+              const SizedBox(width: 6),
+              FilterChip(
+                avatar: Icon(
+                  Icons.fiber_manual_record,
+                  size: 13,
+                  color: _autoRecordContinuous ? Colors.red : Colors.grey,
+                ),
+                label: Text(
+                  _autoRecordContinuous
+                      ? 'REC CONTINU ($_autoRecordCount pts)'
+                      : 'Enreg. Continu',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: _autoRecordContinuous ? Colors.red.shade200 : null,
+                  ),
+                ),
+                selected: _autoRecordContinuous,
+                visualDensity: VisualDensity.compact,
+                onSelected: (v) => setState(() {
+                  _autoRecordContinuous = v;
+                  _lastAutoRecordAt = null;
+                  _lastAutoRecordPt = null;
+                  if (v) _autoRecordCount = 0;
+                }),
+              ),
+            ],
+          ],
+        ),
+        if (isTracking && _autoRecordContinuous) ...[
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ChoiceChip(
+                label: Text('Temps: ${_autoRecordIntervalSec}s',
+                    style: const TextStyle(fontSize: 11)),
+                selected: !_autoRecordByDistance,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) {
+                  setState(() {
+                    if (!_autoRecordByDistance) {
+                      _autoRecordIntervalSec =
+                          _autoRecordIntervalSec == 1
+                              ? 2
+                              : (_autoRecordIntervalSec == 2 ? 5 : 1);
+                    }
+                    _autoRecordByDistance = false;
+                  });
+                },
+              ),
+              ChoiceChip(
+                label: Text(
+                    'Dist: ${_autoRecordDistStepM.toStringAsFixed(2)}m',
+                    style: const TextStyle(fontSize: 11)),
+                selected: _autoRecordByDistance,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) {
+                  setState(() {
+                    if (_autoRecordByDistance) {
+                      _autoRecordDistStepM =
+                          _autoRecordDistStepM == 0.50 ? 1.00 : 0.50;
+                    }
+                    _autoRecordByDistance = true;
+                  });
+                },
+              ),
+              if ((widget.controller.lastUsedCode ?? '').isNotEmpty)
+                Text(
+                  'Code: ${widget.controller.lastUsedCode}',
+                  style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                      color: Colors.amber),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildLeveKeypadPanel({bool isCompact = false}) {
     final sel = widget.controller.selectedPoint;
     return SingleChildScrollView(
@@ -396,6 +564,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
+            const SizedBox(height: 6),
+            _buildContinuousLeveBar(),
             const SizedBox(height: 8),
           ],
           Card(
@@ -526,18 +696,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              onPressed: _quickMeasure,
-              icon: const Icon(Icons.radar),
-              label: Text(
-                widget.hardware.isSimulated
-                    ? 'MESURER (Simulé)'
-                    : 'MESURER (DISTO)',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildContinuousLeveBar(compact: true),
+                const SizedBox(height: 4),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: _quickMeasure,
+                  icon: const Icon(Icons.radar),
+                  label: Text(
+                    widget.hardware.isSimulated
+                        ? 'MESURER (Simulé)'
+                        : 'MESURER (DISTO)',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

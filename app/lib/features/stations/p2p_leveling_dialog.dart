@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../hardware/disto_hardware_service.dart';
@@ -25,16 +27,24 @@ class P2PLevelingDialog extends StatefulWidget {
 class _P2PLevelingDialogState extends State<P2PLevelingDialog> {
   late final TextEditingController _hiCtrl;
   bool _busy = false;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     final hi = widget.controller.activeStation?.instrumentHeight ?? 1.50;
     _hiCtrl = TextEditingController(text: hi.toStringAsFixed(2));
+    widget.hardware.refreshTilt().catchError((_) {});
+    _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      widget.hardware.refreshTilt().catchError((_) {});
+      setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     _hiCtrl.dispose();
     super.dispose();
   }

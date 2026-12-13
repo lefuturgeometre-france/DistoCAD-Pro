@@ -163,3 +163,7 @@ Accessible depuis le menu **Photo Cotée** :
 ### Réglages Persistants & Exports PDF Avancés
 - L'écran **Paramètres** sauvegarde automatiquement le thème (`Sombre`, `Clair`, `Plein Soleil`), les DISTO enregistrés + **Connexion automatique au démarrage**, les unités (`m/cm/mm/ft-in`, `m²/sq ft`, `°/gon`), les tolérances, le retour sonore/haptique et le **Wakelock** chantier.
 - Le menu **Export** propose désormais 4 formats PDF dédiés : **1. PDF Plan seul**, **2. PDF Photo cotée**, **3. PDF Rapport Technique** et **4. PDF Projet Entier**.
+
+### Détail des mesures Smart Room & Enregistrement continu en Levé
+- **Smart Room (90° Auto ou Angles réels DST 360)** : dès 3 murs mesurés, un aperçu pointillé de fermeture avec l'écart (mm) s'affiche sur le plan. Le panneau **Détail des mesures** permet de re-mesurer, modifier, inverser (`±90°` pour pièces en L) ou supprimer chaque mur individuellement.
+- **Enregistrement continu dans `Levé & Codes`** : le bouton **Mesure Continue (1 s)** active le suivi laser en direct sur la carte ; le toggle **Enreg. Continu** (`REC CONTINU`) enregistre automatiquement les points avec le code actif selon un critère de **temps** (`1s / 2s / 5s`) ou de **distance minimale** (`0.50 m / 1.00 m`).

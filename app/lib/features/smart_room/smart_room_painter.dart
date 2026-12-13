@@ -10,6 +10,8 @@ import 'smart_room_models.dart';
 class SmartRoomPainter extends CustomPainter {
   final List<SmartRoomModel> rooms;
   final Map<String, RoomMetricsDto> metricsByRoom;
+  final List<SmartRoomWallModel> guidedPreviewWalls;
+  final double guidedClosureErrMm;
   final List<Offset> activeSketchVertices;
   final List<MeasuredPointDto> p2pOverlayPoints;
   final bool showP2PLayer;
@@ -24,6 +26,8 @@ class SmartRoomPainter extends CustomPainter {
   SmartRoomPainter({
     required this.rooms,
     required this.metricsByRoom,
+    this.guidedPreviewWalls = const [],
+    this.guidedClosureErrMm = 0.0,
     required this.activeSketchVertices,
     required this.p2pOverlayPoints,
     required this.showP2PLayer,
@@ -210,6 +214,56 @@ class SmartRoomPainter extends CustomPainter {
       );
     }
 
+    // Active Smart Room guided preview walls + dashed closure line
+    if (guidedPreviewWalls.isNotEmpty) {
+      final gp = Paint()
+        ..color = Colors.cyanAccent
+        ..strokeWidth = 4.0
+        ..strokeCap = StrokeCap.round;
+      for (int i = 0; i < guidedPreviewWalls.length; i++) {
+        final w = guidedPreviewWalls[i];
+        final p1 = _toScreen(w.x1, w.y1, size);
+        final p2 = _toScreen(w.x2, w.y2, size);
+        canvas.drawLine(p1, p2, gp);
+        canvas.drawCircle(p1, 4.5, Paint()..color = Colors.white);
+        final mid = Offset((p1.dx + p2.dx) / 2, (p1.dy + p2.dy) / 2);
+        _drawText(
+          canvas,
+          'M${i + 1}: ${settings.formatLength(w.lengthM)}',
+          mid + const Offset(0, -14),
+          color: Colors.cyanAccent,
+          fontSize: 11,
+          bold: true,
+        );
+      }
+      final lastEnd = _toScreen(
+          guidedPreviewWalls.last.x2, guidedPreviewWalls.last.y2, size);
+      canvas.drawCircle(lastEnd, 5, Paint()..color = Colors.amberAccent);
+
+      if (guidedPreviewWalls.length >= 3) {
+        final firstStart = _toScreen(
+            guidedPreviewWalls.first.x1, guidedPreviewWalls.first.y1, size);
+        _drawDashedLine(
+          canvas,
+          lastEnd,
+          firstStart,
+          Paint()
+            ..color = Colors.amberAccent
+            ..strokeWidth = 2.0,
+        );
+        final midClose = Offset(
+            (lastEnd.dx + firstStart.dx) / 2, (lastEnd.dy + firstStart.dy) / 2);
+        _drawText(
+          canvas,
+          'Fermeture (${guidedClosureErrMm.toStringAsFixed(0)} mm)',
+          midClose + const Offset(0, 10),
+          color: Colors.amberAccent,
+          fontSize: 10.5,
+          bold: true,
+        );
+      }
+    }
+
     // Active Plan Simple sketch vertices
     if (activeSketchVertices.isNotEmpty) {
       final p = Paint()
@@ -254,6 +308,21 @@ class SmartRoomPainter extends CustomPainter {
         ? pos - Offset(tp.width / 2, tp.height / 2)
         : pos;
     tp.paint(canvas, drawAt);
+  }
+
+  void _drawDashedLine(Canvas canvas, Offset a, Offset b, Paint paint) {
+    final total = (b - a).distance;
+    if (total < 1e-3) return;
+    const dash = 7.0;
+    const gap = 5.0;
+    final dir = (b - a) / total;
+    double dist = 0.0;
+    while (dist < total) {
+      final p1 = a + dir * dist;
+      final p2 = a + dir * math.min(dist + dash, total);
+      canvas.drawLine(p1, p2, paint);
+      dist += dash + gap;
+    }
   }
 
   @override

@@ -467,9 +467,25 @@ class RealDistoService extends DistoHardwareService {
   @override
   Future<void> startBaseMode() async {
     if (!_status.isConnected) return;
+    if (_status.dst360Attached) {
+      // With DST 360 attached, stay in P2P mode to avoid Error 243 on DistanceDC
+      DiagnosticsService.instance.log(
+        'BLE',
+        'DST 360 actif : maintien du mode P2P pour éviter l\'erreur 243 (utilisation de la distance P2P).',
+      );
+      return;
+    }
     DiagnosticsService.instance
         .log('BLE', 'Activation Mode Normal / Plan Classique sur Leica (raiseEvent 300)...');
     await _methodChannel.invokeMethod('startBaseMode');
+  }
+
+  @override
+  Future<void> refreshTilt() async {
+    if (!_status.isConnected) return;
+    try {
+      await _methodChannel.invokeMethod('refreshTilt');
+    } catch (_) {}
   }
 
   @override

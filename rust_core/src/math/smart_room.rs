@@ -189,6 +189,56 @@ pub fn build_room_from_wall_shots(
     (walls, closure_err_mm)
 }
 
+/// Builds a room polygon from sequential (length_m, turn_deg) entries.
+/// In classic Smart Room mode, the first wall starts at heading 0° (or 90° East),
+/// and each subsequent wall turns by `turn_deg` (e.g. +90° clockwise, -90° re-entrant).
+/// If `close_room` is true and there are >= 3 walls, snaps the final endpoint to origin.
+pub fn build_room_auto_turn(
+    lengths_and_turns: &[(f64, f64)],
+    origin_x: f64,
+    origin_y: f64,
+    close_room: bool,
+) -> (Vec<SmartRoomWall>, f64) {
+    if lengths_and_turns.is_empty() {
+        return (Vec::new(), 0.0);
+    }
+    let mut heading_deg = 90.0; // start East (+X)
+    let mut shots = Vec::with_capacity(lengths_and_turns.len());
+    for (i, (len, turn_deg)) in lengths_and_turns.iter().enumerate() {
+        if i > 0 {
+            heading_deg += *turn_deg;
+        }
+        shots.push((*len, heading_deg));
+    }
+    if close_room && shots.len() >= 3 {
+        return build_room_from_wall_shots(&shots, origin_x, origin_y);
+    }
+    let mut pts = Vec::with_capacity(shots.len() + 1);
+    pts.push((origin_x, origin_y));
+    let mut cx = origin_x;
+    let mut cy = origin_y;
+    for (len, az_deg) in &shots {
+        let rad = az_deg.to_radians();
+        cx += len * rad.sin();
+        cy += len * rad.cos();
+        pts.push((cx, cy));
+    }
+    let err_mm = ((cx - origin_x).powi(2) + (cy - origin_y).powi(2)).sqrt() * 1000.0;
+    let walls = (0..(pts.len() - 1))
+        .map(|i| SmartRoomWall {
+            id: format!("W{}", i + 1),
+            x1: pts[i].0,
+            y1: pts[i].1,
+            x2: pts[i + 1].0,
+            y2: pts[i + 1].1,
+            thickness_m: 0.15,
+            is_measured: true,
+            openings: Vec::new(),
+        })
+        .collect();
+    (walls, err_mm)
+}
+
 /// Snaps each wall's direction to the nearest 90° orthogonal axis and closes the loop.
 pub fn orthogonalize_room_walls(walls: &[SmartRoomWall]) -> Vec<SmartRoomWall> {
     if walls.len() < 3 {
@@ -397,5 +447,56 @@ mod tests {
         assert!(approx(wall_length(&scaled[0]), 5.0));
         assert!(approx(wall_length(&scaled[1]), 5.0));
         assert!(scaled[0].is_measured);
+    }
+
+    #[test]
+    fn test_smart_room_rectangular_auto_turn_90() {
+        let shots = vec![(5.0, 0.0), (4.0, 90.0), (5.0, 90.0), (4.0, 90.0)];
+        let (walls, err_mm) = build_room_auto_turn(&shots, 0.0, 0.0, true);
+        assert_eq!(walls.len(), 4);
+        assert!(err_mm < 1e-3);
+        let room = SmartRoomDto {
+            id: "RECT".into(),
+            survey_id: 1,
+            name: "Rect".into(),
+            layer_type: "smart_room".into(),
+            ceiling_height_m: 2.5,
+            walls,
+            ceiling_zones: vec![],
+            closure_error_mm: err_mm,
+        };
+        let m = compute_room_metrics(&room);
+        assert!(approx(m.floor_area_m2, 20.0));
+        assert!(approx(m.perimeter_m, 18.0));
+    }
+
+    #[test]
+    fn test_smart_room_l_shaped_room_with_reentrant_angle() {
+        // L-shaped room: 6m East, 2m South, 3m West, 2m South (-90° re-entrant), 3m West, 4m North
+        // Area = 6*2 + 3*2 = 18 m², Perimeter = 20 m
+        let shots = vec![
+            (6.0, 0.0),
+            (2.0, 90.0),
+            (3.0, 90.0),
+            (2.0, -90.0),
+            (3.0, 90.0),
+            (4.0, 90.0),
+        ];
+        let (walls, err_mm) = build_room_auto_turn(&shots, 0.0, 0.0, true);
+        assert_eq!(walls.len(), 6);
+        assert!(err_mm < 1e-3);
+        let room = SmartRoomDto {
+            id: "LROOM".into(),
+            survey_id: 1,
+            name: "Pièce en L".into(),
+            layer_type: "smart_room".into(),
+            ceiling_height_m: 2.6,
+            walls,
+            ceiling_zones: vec![],
+            closure_error_mm: err_mm,
+        };
+        let m = compute_room_metrics(&room);
+        assert!(approx(m.floor_area_m2, 18.0));
+        assert!(approx(m.perimeter_m, 20.0));
     }
 }
