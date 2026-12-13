@@ -45,6 +45,7 @@ class LeicaDistoPlugin(
         val IMU_BASIC_UUID: UUID = UUID.fromString("3ab1010d-f831-4395-b29d-570977d5bf94")
         val IMU_P2P_UUID: UUID = UUID.fromString("3ab1010f-f831-4395-b29d-570977d5bf94")
         val IMU_QUAT_UUID: UUID = UUID.fromString("3ab10110-f831-4395-b29d-570977d5bf94")
+        val IMU_ACC_ROT_UUID: UUID = UUID.fromString("3ab10111-f831-4395-b29d-570977d5bf94")
         val DISTOCOM_RX_UUID: UUID = UUID.fromString("3ab10120-f831-4395-b29d-570977d5bf94")
         val DISTOCOM_TX_UUID: UUID = UUID.fromString("3ab10121-f831-4395-b29d-570977d5bf94")
         val DISTOCOM_EV_UUID: UUID = UUID.fromString("3ab10122-f831-4395-b29d-570977d5bf94")
@@ -69,6 +70,9 @@ class LeicaDistoPlugin(
     private var lastVDeg = 90.0
     private var lastTiltX = 0.0
     private var lastTiltY = 0.0
+    private var hasQuatYaw = false
+    private var imuYawDeg = 0.0
+    private var lastAccRotNs = 0L
     private var hasTilt = false
     private var tiltSource = "none"
     private var tiltAtMs = 0L
@@ -445,6 +449,7 @@ class LeicaDistoPlugin(
             val imuBasicChar = findChar(IMU_BASIC_UUID)
             val imuP2pChar = findChar(IMU_P2P_UUID)
             val imuQuatChar = findChar(IMU_QUAT_UUID)
+            val imuAccRotChar = findChar(IMU_ACC_ROT_UUID)
             val distocomTx = findChar(DISTOCOM_TX_UUID)
             val distocomEv = findChar(DISTOCOM_EV_UUID)
             if (cmdChar == null && distChar == null && imuBasicChar == null) return
@@ -459,6 +464,7 @@ class LeicaDistoPlugin(
             imuP2pChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             // DST 360 inertial unit: two-axis level, streamed continuously.
             imuQuatChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
+            imuAccRotChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             inclChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             dirChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             if (imuBasicChar == null && distChar != null) {
@@ -556,7 +562,7 @@ class LeicaDistoPlugin(
                         // IMU_BASIC inclination is 0°-centered elevation; convert to zenithal V (90° = horizontal).
                         lastVDeg = 90.0 - inclDeg
                     }
-                    if (dir.isFinite() && kotlin.math.abs(dir) < 1000.0) {
+                    if (dir.isFinite() && kotlin.math.abs(dir) < 1000.0 && kotlin.math.abs(dir) > 1e-4) {
                         lastHzDeg = if (dirUnit == 0) dir * RAD_TO_DEG else dir
                     }
                     // One-axis fallback only: never overwrite the DST 360 level.
@@ -599,6 +605,8 @@ class LeicaDistoPlugin(
                 }
 
                 IMU_QUAT_UUID -> handleQuaternion(bytes)
+
+                IMU_ACC_ROT_UUID -> handleAccRot(bytes)
 
                 DISTO_INCL_CHAR_UUID -> if (bytes.size >= 4) {
                     val vRad = ByteBuffer.wrap(bytes, 0, 4)
@@ -670,9 +678,40 @@ class LeicaDistoPlugin(
             val roll = atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)) * RAD_TO_DEG
             val sinPitch = (2.0 * (w * y - z * x)).coerceIn(-1.0, 1.0)
             val pitch = asin(sinPitch) * RAD_TO_DEG
+            val yawDeg = atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)) * RAD_TO_DEG
             // X = roll about the sighting axis, Y = pitch about the lateral axis.
             setTilt(roll, pitch, "quaternion")
+            if (!dst360Attached) {
+                var hzCw = (-yawDeg) % 360.0
+                if (hzCw < 0.0) hzCw += 360.0
+                lastHzDeg = hzCw
+                hasQuatYaw = true
+            }
             emitTelemetry()
+        }
+
+        private fun handleAccRot(bytes: ByteArray) {
+            if (bytes.size < 18) return
+            val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val rotSens = bb.getFloat(0)
+            val rotZ = bb.getShort(16).toDouble()
+            if (!rotSens.isFinite() || rotSens <= 0f) return
+            val nowNs = System.nanoTime()
+            if (lastAccRotNs > 0L && !dst360Attached && !hasQuatYaw) {
+                val dt = (nowNs - lastAccRotNs) / 1e9
+                if (dt > 0.0 && dt < 0.5) {
+                    var rateDegS = rotZ * rotSens.toDouble()
+                    if (rotSens < 0.01f) {
+                        rateDegS *= RAD_TO_DEG
+                    }
+                    if (kotlin.math.abs(rateDegS) > 1.5) {
+                        imuYawDeg = (imuYawDeg - rateDegS * dt) % 360.0
+                        if (imuYawDeg < 0.0) imuYawDeg += 360.0
+                        lastHzDeg = imuYawDeg
+                    }
+                }
+            }
+            lastAccRotNs = nowNs
         }
     }
 }

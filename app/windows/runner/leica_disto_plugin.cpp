@@ -59,9 +59,12 @@ const winrt::guid kImuBasicMeasurementsUuid{
     0x3ab1010d, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kImuP2PUuid{
     0x3ab1010f, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
-// DST 360 inertial unit: float qX, qY, qZ, qW (little-endian) + int16 flags.
+// DST 360 / X4 inertial unit: float qX, qY, qZ, qW (little-endian) + int16 flags.
 const winrt::guid kImuQuaternionUuid{
     0x3ab10110, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+// Yeti Acceleration & Rotation (gyroscope): float rotSens, 7*int16 (rotZ at [16..18]), int16 flags.
+const winrt::guid kImuAccRotUuid{
+    0x3ab10111, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kImuDistocomReceiveUuid{
     0x3ab10120, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kImuDistocomTransmitUuid{
@@ -424,9 +427,16 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
             auto r = DataReader::FromBuffer(res.Value());
             std::vector<uint8_t> buf(r.UnconsumedBufferLength());
             r.ReadBytes(buf);
-            double roll_deg = 0.0, pitch_deg = 0.0;
-            if (DecodeQuaternionRollPitch(buf, roll_deg, pitch_deg)) {
+            double roll_deg = 0.0, pitch_deg = 0.0, yaw_deg = 0.0;
+            if (DecodeQuaternionRollPitchYaw(buf, roll_deg, pitch_deg, yaw_deg)) {
               self->SetTilt(roll_deg, pitch_deg, "quaternion");
+              if (!self->dst360_attached_.load()) {
+                double hz_cw = std::fmod(-yaw_deg, 360.0);
+                if (hz_cw < 0.0) hz_cw += 360.0;
+                std::lock_guard<std::mutex> lock(self->tel_mutex_);
+                self->last_hz_deg_ = hz_cw;
+                self->has_quat_yaw_ = true;
+              }
               updated = true;
             }
           }
@@ -687,7 +697,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
       }
 
       GattCharacteristic ds_cmd{nullptr}, ds_dist{nullptr}, ds_incl{nullptr}, ds_dir{nullptr}, ds_resp{nullptr};
-      GattCharacteristic imu_basic{nullptr}, imu_p2p{nullptr}, imu_quat{nullptr};
+      GattCharacteristic imu_basic{nullptr}, imu_p2p{nullptr}, imu_quat{nullptr}, imu_acc_rot{nullptr};
       GattCharacteristic distocom_rx{nullptr}, distocom_tx{nullptr}, distocom_ev{nullptr};
       GattCharacteristic bat_ch{nullptr};
 
@@ -711,6 +721,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
           else if (cu == kImuBasicMeasurementsUuid) imu_basic = ch;
           else if (cu == kImuP2PUuid) imu_p2p = ch;
           else if (cu == kImuQuaternionUuid) imu_quat = ch;
+          else if (cu == kImuAccRotUuid) imu_acc_rot = ch;
           else if (cu == kImuDistocomReceiveUuid) distocom_rx = ch;
           else if (cu == kImuDistocomTransmitUuid) distocom_tx = ch;
           else if (cu == kImuDistocomEventUuid) distocom_ev = ch;
@@ -792,7 +803,9 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
               constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
               const bool valid_dist = std::isfinite(dist_m) && dist_m > 0.0f && dist_m < 1000.0f;
               const bool valid_incl = std::isfinite(incl_rad) && std::abs(incl_rad) < 1000.0f;
-              const bool valid_dir = std::isfinite(dir_rad) && std::abs(dir_rad) < 1000.0f;
+              const bool valid_dir = std::isfinite(dir_rad) &&
+                                     std::abs(dir_rad) < 1000.0f &&
+                                     std::abs(dir_rad) > 1e-4f;
               const double incl_deg = valid_incl
                   ? (incl_unit == 0 ? static_cast<double>(incl_rad) * kRadToDeg
                                     : static_cast<double>(incl_rad))
@@ -893,15 +906,60 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
       if (imu_quat) {
         SubscribeCharacteristic(imu_quat, "IMU_QUATERNION (3AB10110)",
             [self](const std::vector<uint8_t>& buf) {
-              double roll_deg = 0.0, pitch_deg = 0.0;
-              if (!DecodeQuaternionRollPitch(buf, roll_deg, pitch_deg)) return;
+              double roll_deg = 0.0, pitch_deg = 0.0, yaw_deg = 0.0;
+              if (!DecodeQuaternionRollPitchYaw(buf, roll_deg, pitch_deg, yaw_deg)) return;
               // X = roll about the sighting axis, Y = pitch about the lateral
-              // axis. This is the real physical level of the DST 360.
+              // axis. This is the real physical level of the DST 360 / X4 IMU.
               self->SetTilt(roll_deg, pitch_deg, "quaternion");
-              self->EmitBleDbg("IMU_QUATERNION: X(roll)=" +
-                               std::to_string(roll_deg) +
-                               "° Y(pitch)=" + std::to_string(pitch_deg) + "°");
+              if (!self->dst360_attached_.load()) {
+                double hz_cw = std::fmod(-yaw_deg, 360.0);
+                if (hz_cw < 0.0) hz_cw += 360.0;
+                std::lock_guard<std::mutex> lock(self->tel_mutex_);
+                self->last_hz_deg_ = hz_cw;
+                self->has_quat_yaw_ = true;
+              }
+              self->EmitBleDbg("IMU_QUATERNION: X=" + std::to_string(roll_deg) +
+                               "° Y=" + std::to_string(pitch_deg) +
+                               "° Yaw=" + std::to_string(yaw_deg) + "°");
               self->EmitTelemetry();
+            });
+      }
+
+      if (imu_acc_rot) {
+        SubscribeCharacteristic(imu_acc_rot, "IMU_ACC_ROT (3AB10111)",
+            [self](const std::vector<uint8_t>& buf) {
+              // YetiAccelerationAndRotation (Little-Endian, 20 bytes):
+              // [0..4] float rotationSensitivity, [4..12] accX/Y/Z/Sens,
+              // [12..14] rotX, [14..16] rotY, [16..18] rotZ, [18..20] flags
+              if (buf.size() < 18) return;
+              float rot_sens = 0.0f;
+              int16_t rot_z = 0;
+              std::memcpy(&rot_sens, buf.data(), 4);
+              std::memcpy(&rot_z, buf.data() + 16, 2);
+              if (!std::isfinite(rot_sens) || rot_sens <= 0.0f) return;
+
+              const auto now = std::chrono::steady_clock::now();
+              double dt = 0.0;
+              {
+                std::lock_guard<std::mutex> lock(self->tel_mutex_);
+                if (self->has_acc_rot_time_) {
+                  dt = std::chrono::duration<double>(now - self->acc_rot_at_).count();
+                }
+                self->acc_rot_at_ = now;
+                self->has_acc_rot_time_ = true;
+                if (dt > 0.0 && dt < 0.5 && !self->dst360_attached_.load() && !self->has_quat_yaw_) {
+                  double rate_deg_s = static_cast<double>(rot_z) * static_cast<double>(rot_sens);
+                  // Convert if sensitivity looks like rad/s (small < 0.01) vs deg/s
+                  if (rot_sens < 0.01f) {
+                    rate_deg_s *= 180.0 / 3.14159265358979323846;
+                  }
+                  if (std::abs(rate_deg_s) > 1.5) {
+                    self->imu_yaw_deg_ = std::fmod(self->imu_yaw_deg_ - rate_deg_s * dt, 360.0);
+                    if (self->imu_yaw_deg_ < 0.0) self->imu_yaw_deg_ += 360.0;
+                    self->last_hz_deg_ = self->imu_yaw_deg_;
+                  }
+                }
+              }
             });
       }
 
@@ -1024,9 +1082,10 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   // YetiQuaternion packet (little-endian, from ReceivedYetiDataPacket):
   // [0..4] float qX  [4..8] float qY  [8..12] float qZ  [12..16] float qW
   // [16..18] int16 timestampAndFlags
-  static bool DecodeQuaternionRollPitch(const std::vector<uint8_t>& buf,
-                                        double& roll_deg,
-                                        double& pitch_deg) {
+  static bool DecodeQuaternionRollPitchYaw(const std::vector<uint8_t>& buf,
+                                           double& roll_deg,
+                                           double& pitch_deg,
+                                           double& yaw_deg) {
     if (buf.size() < 16) return false;
     float q[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     std::memcpy(q, buf.data(), 16);
@@ -1049,6 +1108,8 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     double sin_pitch = 2.0 * (w * y - z * x);
     sin_pitch = std::max(-1.0, std::min(1.0, sin_pitch));
     pitch_deg = NormalizeTiltAxisDeg(std::asin(sin_pitch) * kRadToDeg);
+    yaw_deg = std::atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)) *
+              kRadToDeg;
     return true;
   }
 
@@ -1217,6 +1278,10 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   double last_tilt_x_ = 0.0;
   double last_tilt_y_ = 0.0;
   bool has_tilt_ = false;
+  bool has_quat_yaw_ = false;
+  bool has_acc_rot_time_ = false;
+  double imu_yaw_deg_ = 0.0;
+  std::chrono::steady_clock::time_point acc_rot_at_{};
   int inclination_status_ = 0;
   std::string tilt_source_ = "none";
   std::chrono::steady_clock::time_point tilt_at_{};
