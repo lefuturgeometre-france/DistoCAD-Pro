@@ -14,6 +14,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Storage.Streams.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -58,6 +59,9 @@ const winrt::guid kImuBasicMeasurementsUuid{
     0x3ab1010d, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kImuP2PUuid{
     0x3ab1010f, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+// DST 360 inertial unit: float qX, qY, qZ, qW (little-endian) + int16 flags.
+const winrt::guid kImuQuaternionUuid{
+    0x3ab10110, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kImuDistocomReceiveUuid{
     0x3ab10120, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kImuDistocomTransmitUuid{
@@ -335,6 +339,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
         ds_cmd_char_ = nullptr;
         imu_basic_char_ = nullptr;
         imu_p2p_char_ = nullptr;
+        imu_quat_char_ = nullptr;
         distocom_rx_char_ = nullptr;
         distocom_tx_char_ = nullptr;
         distocom_ev_char_ = nullptr;
@@ -580,7 +585,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
       }
 
       GattCharacteristic ds_cmd{nullptr}, ds_dist{nullptr}, ds_incl{nullptr}, ds_dir{nullptr}, ds_resp{nullptr};
-      GattCharacteristic imu_basic{nullptr}, imu_p2p{nullptr};
+      GattCharacteristic imu_basic{nullptr}, imu_p2p{nullptr}, imu_quat{nullptr};
       GattCharacteristic distocom_rx{nullptr}, distocom_tx{nullptr}, distocom_ev{nullptr};
       GattCharacteristic bat_ch{nullptr};
 
@@ -603,6 +608,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
           else if (cu == kDsResponseUuid) ds_resp = ch;
           else if (cu == kImuBasicMeasurementsUuid) imu_basic = ch;
           else if (cu == kImuP2PUuid) imu_p2p = ch;
+          else if (cu == kImuQuaternionUuid) imu_quat = ch;
           else if (cu == kImuDistocomReceiveUuid) distocom_rx = ch;
           else if (cu == kImuDistocomTransmitUuid) distocom_tx = ch;
           else if (cu == kImuDistocomEventUuid) distocom_ev = ch;
@@ -692,9 +698,27 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                                ") incl=" + std::to_string(incl_rad) +
                                " dir=" + std::to_string(dir_rad) +
                                " flags=" + std::to_string(flags));
+
+              // The X4 alone sends no continuous tilt: the inclination belongs
+              // to the last measurement. Used only as a labelled fallback and
+              // never over the DST 360 quaternion level.
+              bool allow_fallback = true;
+              {
+                std::lock_guard<std::mutex> lock(self->tel_mutex_);
+                allow_fallback =
+                    !self->has_tilt_ || self->tilt_source_ != "quaternion";
+              }
+              if (allow_fallback && std::isfinite(incl_rad) && valid_dist) {
+                const double incl_deg =
+                    incl_unit == 0
+                        ? static_cast<double>(incl_rad) * 180.0 /
+                              3.14159265358979323846
+                        : static_cast<double>(incl_rad);
+                self->SetTilt(0.0, incl_deg - 90.0, "inclination");
+              }
               self->EmitTelemetry();
 
-              if (!self->is_tracking_ && valid_dist) {
+              if (valid_dist) {
                 double hz = 0.0, v = 90.0, d = 0.0;
                 {
                   std::lock_guard<std::mutex> lock(self->tel_mutex_);
@@ -734,12 +758,28 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
                 self->last_hz_deg_ = static_cast<double>(hz_rad) * kRadToDeg;
                 self->last_v_deg_ = static_cast<double>(ve_rad) * kRadToDeg;
+                self->inclination_status_ = static_cast<int>(incl_status);
               }
               self->dst360_attached_ = true;
               self->EmitBleDbg("IMU_P2P: Hz=" + std::to_string(self->last_hz_deg_) +
                                "° V=" + std::to_string(self->last_v_deg_) +
                                "° InclStatus=" + std::to_string(incl_status) +
                                " flags=" + std::to_string(flags));
+              self->EmitTelemetry();
+            });
+      }
+
+      if (imu_quat) {
+        SubscribeCharacteristic(imu_quat, "IMU_QUATERNION (3AB10110)",
+            [self](const std::vector<uint8_t>& buf) {
+              double roll_deg = 0.0, pitch_deg = 0.0;
+              if (!DecodeQuaternionRollPitch(buf, roll_deg, pitch_deg)) return;
+              // X = roll about the sighting axis, Y = pitch about the lateral
+              // axis. This is the real physical level of the DST 360.
+              self->SetTilt(roll_deg, pitch_deg, "quaternion");
+              self->EmitBleDbg("IMU_QUATERNION: X(roll)=" +
+                               std::to_string(roll_deg) +
+                               "° Y(pitch)=" + std::to_string(pitch_deg) + "°");
               self->EmitTelemetry();
             });
       }
@@ -756,7 +796,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                 self->last_dist_m_ = static_cast<double>(dist_m);
               }
               self->EmitTelemetry();
-              if (!self->is_yeti_ && !self->is_tracking_) {
+              {
                 flutter::EncodableMap ev;
                 ev[flutter::EncodableValue("type")] = flutter::EncodableValue("measurement");
                 ev[flutter::EncodableValue("hzDeg")] = flutter::EncodableValue(self->last_hz_deg_);
@@ -775,8 +815,14 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
               float v_rad = 0.0f;
               std::memcpy(&v_rad, buf.data(), 4);
               if (std::isfinite(v_rad)) {
-                std::lock_guard<std::mutex> lock(self->tel_mutex_);
-                self->last_v_deg_ = static_cast<double>(v_rad) * 180.0 / 3.14159265358979323846;
+                const double v_deg =
+                    static_cast<double>(v_rad) * 180.0 / 3.14159265358979323846;
+                {
+                  std::lock_guard<std::mutex> lock(self->tel_mutex_);
+                  self->last_v_deg_ = v_deg;
+                }
+                // One-axis inclination of the X4 (last measured value).
+                self->SetTilt(0.0, v_deg - 90.0, "inclination");
               }
               self->EmitTelemetry();
             });
@@ -803,6 +849,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
         ds_dist_char_ = ds_dist;
         imu_basic_char_ = imu_basic;
         imu_p2p_char_ = imu_p2p;
+        imu_quat_char_ = imu_quat;
         distocom_rx_char_ = distocom_rx;
         distocom_tx_char_ = distocom_tx;
         distocom_ev_char_ = distocom_ev;
@@ -843,9 +890,57 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     }
   }
 
+  // YetiQuaternion packet (little-endian, from ReceivedYetiDataPacket):
+  // [0..4] float qX  [4..8] float qY  [8..12] float qZ  [12..16] float qW
+  // [16..18] int16 timestampAndFlags
+  static bool DecodeQuaternionRollPitch(const std::vector<uint8_t>& buf,
+                                        double& roll_deg,
+                                        double& pitch_deg) {
+    if (buf.size() < 16) return false;
+    float q[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    std::memcpy(q, buf.data(), 16);
+    double x = q[0], y = q[1], z = q[2], w = q[3];
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        !std::isfinite(w)) {
+      return false;
+    }
+    const double norm = std::sqrt(x * x + y * y + z * z + w * w);
+    if (norm < 1e-6) return false;
+    x /= norm;
+    y /= norm;
+    z /= norm;
+    w /= norm;
+
+    constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+    roll_deg = std::atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)) *
+               kRadToDeg;
+    double sin_pitch = 2.0 * (w * y - z * x);
+    sin_pitch = std::max(-1.0, std::min(1.0, sin_pitch));
+    pitch_deg = std::asin(sin_pitch) * kRadToDeg;
+    return true;
+  }
+
+  void SetTilt(double tilt_x_deg, double tilt_y_deg,
+               const char* source) noexcept {
+    if (!std::isfinite(tilt_x_deg) || !std::isfinite(tilt_y_deg)) return;
+    try {
+      std::lock_guard<std::mutex> lock(tel_mutex_);
+      last_tilt_x_ = tilt_x_deg;
+      last_tilt_y_ = tilt_y_deg;
+      tilt_source_ = source == nullptr ? "none" : source;
+      has_tilt_ = true;
+      tilt_at_ = std::chrono::steady_clock::now();
+    } catch (...) {
+    }
+  }
+
   void EmitTelemetry() noexcept {
     try {
       double d, hz, v, tx, ty;
+      bool has_tilt;
+      int64_t tilt_age_ms;
+      std::string tilt_source;
+      int incl_status;
       {
         std::lock_guard<std::mutex> lock(tel_mutex_);
         d = last_dist_m_;
@@ -853,6 +948,14 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
         v = last_v_deg_;
         tx = last_tilt_x_;
         ty = last_tilt_y_;
+        has_tilt = has_tilt_;
+        tilt_source = tilt_source_;
+        incl_status = inclination_status_;
+        tilt_age_ms = has_tilt_
+            ? std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now() - tilt_at_)
+                  .count()
+            : -1;
       }
       flutter::EncodableMap ev;
       ev[flutter::EncodableValue("type")] = flutter::EncodableValue("telemetry");
@@ -861,6 +964,10 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
       ev[flutter::EncodableValue("v")] = flutter::EncodableValue(v);
       ev[flutter::EncodableValue("tiltX")] = flutter::EncodableValue(tx);
       ev[flutter::EncodableValue("tiltY")] = flutter::EncodableValue(ty);
+      ev[flutter::EncodableValue("tiltValid")] = flutter::EncodableValue(has_tilt);
+      ev[flutter::EncodableValue("tiltAgeMs")] = flutter::EncodableValue(tilt_age_ms);
+      ev[flutter::EncodableValue("tiltSource")] = flutter::EncodableValue(tilt_source);
+      ev[flutter::EncodableValue("inclinationStatus")] = flutter::EncodableValue(incl_status);
       ev[flutter::EncodableValue("batteryPercent")] = flutter::EncodableValue(battery_percent_.load());
       ev[flutter::EncodableValue("laserOn")] = flutter::EncodableValue(laser_on_.load());
       ev[flutter::EncodableValue("isTracking")] = flutter::EncodableValue(is_tracking_.load());
@@ -964,6 +1071,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   GattCharacteristic ds_cmd_char_{nullptr};
   GattCharacteristic imu_basic_char_{nullptr};
   GattCharacteristic imu_p2p_char_{nullptr};
+  GattCharacteristic imu_quat_char_{nullptr};
   GattCharacteristic distocom_rx_char_{nullptr};
   GattCharacteristic distocom_tx_char_{nullptr};
   GattCharacteristic distocom_ev_char_{nullptr};
@@ -976,6 +1084,10 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   double last_v_deg_ = 90.0;
   double last_tilt_x_ = 0.0;
   double last_tilt_y_ = 0.0;
+  bool has_tilt_ = false;
+  int inclination_status_ = 0;
+  std::string tilt_source_ = "none";
+  std::chrono::steady_clock::time_point tilt_at_{};
   std::atomic<int> battery_percent_{100};
   std::atomic<bool> laser_on_{false};
   std::atomic<bool> is_tracking_{false};

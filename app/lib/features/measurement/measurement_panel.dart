@@ -116,6 +116,7 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
   }
 
   Future<void> _applyCodeToSelected(String code) async {
+    widget.controller.setLastUsedCode(code);
     final sel = widget.controller.selectedPoint;
     if (sel == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -131,6 +132,7 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
       label: _labelCtrl.text,
       isReferencePoint: sel.isReferencePoint,
     );
+    widget.controller.setLastUsedCode(code);
   }
 
   @override
@@ -239,6 +241,7 @@ class _MeasurementPanelState extends State<MeasurementPanel> {
                 const SizedBox(height: 8),
                 TachymeterKeypad(
                   currentCode: selected?.code ?? '',
+                  lastUsedCode: widget.controller.lastUsedCode,
                   onApplyCode: _applyCodeToSelected,
                 ),
               ],

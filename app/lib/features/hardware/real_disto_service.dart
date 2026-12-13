@@ -93,6 +93,17 @@ class RealDistoService extends DistoHardwareService {
         batteryPercent: battery,
         dst360Attached: dst360,
       );
+      if (!connected) {
+        _trackingTimer?.cancel();
+        _trackingTimer = null;
+        _isMeasurementInFlight = false;
+        _measurementRequestedByLoop = false;
+        _telemetry = _telemetry.copyWith(
+          isTracking: false,
+          tiltValid: false,
+          tiltSource: DistoTiltSource.none,
+        );
+      }
       _connStateCtrl.add(state);
       _telemetryCtrl.add(_telemetry);
       DiagnosticsService.instance.log(
@@ -101,9 +112,12 @@ class RealDistoService extends DistoHardwareService {
       );
       notifyListeners();
     } else if (type == 'telemetry') {
+      final tiltValid =
+          event['tiltValid'] as bool? ?? _telemetry.tiltValid;
+      final tiltSource =
+          event['tiltSource'] as String? ?? _telemetry.tiltSource;
       final tiltX = (event['tiltX'] as num?)?.toDouble() ?? _telemetry.tiltXDeg;
       final tiltY = (event['tiltY'] as num?)?.toDouble() ?? _telemetry.tiltYDeg;
-      final levelOk = tiltX.abs() <= 1.5 && tiltY.abs() <= 1.5;
 
       _telemetry = _telemetry.copyWith(
         distanceM: (event['distance'] as num?)?.toDouble() ?? _telemetry.distanceM,
@@ -111,23 +125,40 @@ class RealDistoService extends DistoHardwareService {
         vDeg: (event['v'] as num?)?.toDouble() ?? _telemetry.vDeg,
         tiltXDeg: tiltX,
         tiltYDeg: tiltY,
+        tiltValid: tiltValid,
+        // Use the device-side age: a repeated telemetry frame does not make an
+        // old inclination sample fresh again.
+        tiltAtMs: tiltValid
+            ? DateTime.now().millisecondsSinceEpoch -
+                ((event['tiltAgeMs'] as num?)?.toInt() ?? 0)
+                    .clamp(0, 600000)
+                    .toInt()
+            : _telemetry.tiltAtMs,
+        tiltSource: tiltSource,
+        inclinationStatus: (event['inclinationStatus'] as num?)?.toInt() ??
+            _telemetry.inclinationStatus,
         batteryPercent:
             (event['batteryPercent'] as num?)?.toInt() ?? _telemetry.batteryPercent,
         laserOn: event['laserOn'] as bool? ?? _telemetry.laserOn,
-        isTracking: event['isTracking'] as bool? ?? _telemetry.isTracking,
+        // The 1 s loop is owned by Dart. Native frames must not overwrite
+        // `isTracking` (the native tracking command is not used here).
         dst360Attached:
             event['dst360Attached'] as bool? ?? _telemetry.dst360Attached,
         errorCode: (event['errorCode'] as num?)?.toInt() ?? 0,
       );
       _status = _status.copyWith(
         batteryPercent: _telemetry.batteryPercent,
-        bubbleLevelOk: levelOk,
+        bubbleLevelOk: _telemetry.bubbleInTolerance,
         dst360Attached: _telemetry.dst360Attached,
       );
       _telemetryCtrl.add(_telemetry);
-      notifyListeners();
+      // Quaternion frames can arrive tens of times per second: the UI only
+      // needs a smooth 6-7 Hz refresh.
+      _notifyTelemetry();
     } else if (type == 'measurement') {
       _isMeasurementInFlight = false;
+      final fromLoop = _measurementRequestedByLoop;
+      _measurementRequestedByLoop = false;
       final dist =
           (event['slopeDistM'] ?? event['distance'] as num?)?.toDouble() ?? 0.0;
       final hz = (event['hzDeg'] ?? event['hz'] as num?)?.toDouble() ?? 0.0;
@@ -144,10 +175,15 @@ class RealDistoService extends DistoHardwareService {
         vDeg: v,
       );
       _telemetryCtrl.add(_telemetry);
-      _measurementCtrl.add(m);
+      // While the continuous (1 s) loop runs, the samples are used for live
+      // guidance only. They are never forwarded as points to record. A frame
+      // requested by the loop and answered after "Stop" is also discarded.
+      if (!_telemetry.isTracking && !fromLoop) {
+        _measurementCtrl.add(m);
+      }
       DiagnosticsService.instance.log(
         'DISTO',
-        'Mesure validée: Di=${dist.toStringAsFixed(4)}m Hz=${hz.toStringAsFixed(3)}° V=${v.toStringAsFixed(3)}°',
+        'Mesure ${_telemetry.isTracking ? "continue" : "validée"}: Di=${dist.toStringAsFixed(4)}m Hz=${hz.toStringAsFixed(3)}° V=${v.toStringAsFixed(3)}°',
       );
       notifyListeners();
     } else if (type == 'bleDbg') {
@@ -167,6 +203,18 @@ class RealDistoService extends DistoHardwareService {
   Timer? _trackingTimer;
   bool _isMeasurementInFlight = false;
   DateTime? _inFlightStartedAt;
+  bool _measurementRequestedByLoop = false;
+  DateTime _lastTelemetryNotify = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _notifyTelemetry() {
+    final now = DateTime.now();
+    if (now.difference(_lastTelemetryNotify) <
+        const Duration(milliseconds: 150)) {
+      return;
+    }
+    _lastTelemetryNotify = now;
+    notifyListeners();
+  }
 
   @override
   DistoStatus get status => _status;
@@ -273,7 +321,14 @@ class RealDistoService extends DistoHardwareService {
     _trackingTimer?.cancel();
     _trackingTimer = null;
     _isMeasurementInFlight = false;
+    _telemetry = _telemetry.copyWith(
+      isTracking: false,
+      tiltValid: false,
+      tiltSource: DistoTiltSource.none,
+    );
+    _telemetryCtrl.add(_telemetry);
     await _methodChannel.invokeMethod('disconnect');
+    notifyListeners();
   }
 
   @override
@@ -282,31 +337,46 @@ class RealDistoService extends DistoHardwareService {
     notifyListeners();
   }
 
+  /// Safety window for the anti-overlap lock. The DISTO X4 never gets a new
+  /// request while one is still pending, but a lost answer cannot block the
+  /// continuous loop forever.
+  static const Duration inFlightTimeout = Duration(milliseconds: 2500);
+
   @override
   Future<void> triggerSingleMeasurement() async {
     if (!_status.isConnected) {
       throw StateError('Aucun DISTO réel connecté.');
     }
-    await _methodChannel.invokeMethod('triggerSingleMeasurement');
+    await _sendMeasurementRequest();
+  }
+
+  Future<void> _sendMeasurementRequest({bool fromLoop = false}) async {
+    _measurementRequestedByLoop = fromLoop;
+    _isMeasurementInFlight = true;
+    _inFlightStartedAt = DateTime.now();
+    try {
+      await _methodChannel.invokeMethod('triggerSingleMeasurement');
+    } catch (_) {
+      _isMeasurementInFlight = false;
+      rethrow;
+    }
   }
 
   Future<void> _pollSingleMeasurementForTracking() async {
     if (!_telemetry.isTracking || !_status.isConnected) return;
     if (_isMeasurementInFlight) {
-      if (_inFlightStartedAt != null &&
-          DateTime.now().difference(_inFlightStartedAt!) >
-              const Duration(seconds: 2)) {
+      final started = _inFlightStartedAt;
+      if (started != null && DateTime.now().difference(started) > inFlightTimeout) {
         _isMeasurementInFlight = false;
       } else {
         return;
       }
     }
-    _isMeasurementInFlight = true;
-    _inFlightStartedAt = DateTime.now();
     try {
-      await triggerSingleMeasurement();
-    } catch (_) {
+      await _sendMeasurementRequest(fromLoop: true);
+    } catch (e) {
       _isMeasurementInFlight = false;
+      DiagnosticsService.instance.log('DISTO_ERR', 'Mesure continue: $e');
     }
   }
 
@@ -316,13 +386,16 @@ class RealDistoService extends DistoHardwareService {
       throw StateError('Aucun DISTO réel connecté.');
     }
     _trackingTimer?.cancel();
+    _trackingTimer = null;
     _isMeasurementInFlight = false;
-    _telemetry = _telemetry.copyWith(isTracking: true);
+    _telemetry = _telemetry.copyWith(isTracking: true, laserOn: true);
     _telemetryCtrl.add(_telemetry);
     notifyListeners();
 
+    // One simple measurement per second. The lock + 2.5 s timeout keep the
+    // DISTO X4 from being flooded (error 245) when a frame is slow.
     _trackingTimer = Timer.periodic(
-      const Duration(milliseconds: 500),
+      const Duration(seconds: 1),
       (_) => _pollSingleMeasurementForTracking(),
     );
     unawaited(_pollSingleMeasurementForTracking());
@@ -333,6 +406,8 @@ class RealDistoService extends DistoHardwareService {
     _trackingTimer?.cancel();
     _trackingTimer = null;
     _isMeasurementInFlight = false;
+    // Do not reset `_measurementRequestedByLoop`: a frame already requested by
+    // the loop must still be recognised as "not a point" when it arrives.
     _telemetry = _telemetry.copyWith(isTracking: false);
     _telemetryCtrl.add(_telemetry);
     notifyListeners();
@@ -365,10 +440,11 @@ class RealDistoService extends DistoHardwareService {
     required double vDeg,
     required double slopeDistM,
   }) async {
+    // Subscribe before triggering so a fast answer cannot be missed.
+    final answer =
+        _measurementCtrl.stream.first.timeout(const Duration(seconds: 10));
     await triggerSingleMeasurement();
-    return _measurementCtrl.stream.first.timeout(
-      const Duration(seconds: 10),
-    );
+    return answer;
   }
 
   @override

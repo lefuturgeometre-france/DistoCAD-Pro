@@ -24,7 +24,23 @@ enum DistoConnectionState {
   reconnecting,
 }
 
+/// Where the last bubble (tilt) sample comes from.
+///
+/// * [quaternion] : IMU quaternion of the DST 360 (continuous stream).
+/// * [inclination] : inclination sensor of the DISTO X4 (sent with a
+///   measurement only, so it is a **last measured** value).
+/// * [simulated] : simulator.
+/// * [none] : no tilt sample received yet.
+class DistoTiltSource {
+  static const none = 'none';
+  static const quaternion = 'quaternion';
+  static const inclination = 'inclination';
+  static const simulated = 'simulated';
+}
+
 class DistoLiveTelemetry {
+  static const double tiltToleranceDeg = 0.5;
+
   final double distanceM;
   final double hzDeg;
   final double vDeg;
@@ -35,6 +51,18 @@ class DistoLiveTelemetry {
   final bool isTracking;
   final bool dst360Attached;
   final int errorCode;
+
+  /// True when the device really sent a tilt sample.
+  final bool tiltValid;
+
+  /// Arrival time of the last tilt sample (epoch ms, 0 = never).
+  final int tiltAtMs;
+
+  /// One of [DistoTiltSource].
+  final String tiltSource;
+
+  /// Leica DST 360 inclination status code (0 = measured / valid).
+  final int inclinationStatus;
 
   const DistoLiveTelemetry({
     this.distanceM = 0.0,
@@ -47,11 +75,41 @@ class DistoLiveTelemetry {
     this.isTracking = false,
     this.dst360Attached = false,
     this.errorCode = 0,
+    this.tiltValid = false,
+    this.tiltAtMs = 0,
+    this.tiltSource = DistoTiltSource.none,
+    this.inclinationStatus = 0,
   });
 
   double get hzRad => hzDeg * math.pi / 180.0;
   double get vRad => vDeg * math.pi / 180.0;
   double get horizontalDistM => distanceM * math.sin(vRad).abs();
+
+  /// Horizontal bubble offset: tilt about the sighting axis (degrees).
+  double get bubbleXDeg => tiltXDeg;
+
+  /// Vertical bubble offset: tilt about the lateral axis (degrees).
+  double get bubbleYDeg => tiltYDeg;
+
+  double get tiltTotalDeg =>
+      math.sqrt(tiltXDeg * tiltXDeg + tiltYDeg * tiltYDeg);
+
+  /// Only a quaternion (DST 360) or the simulator gives both axes. A single
+  /// inclination value is a last-measured fallback, not a real bubble.
+  bool get tiltIsTwoAxis =>
+      tiltSource == DistoTiltSource.quaternion ||
+      tiltSource == DistoTiltSource.simulated;
+
+  bool get bubbleInTolerance =>
+      tiltValid && tiltIsTwoAxis && tiltTotalDeg <= tiltToleranceDeg;
+
+  int get tiltAgeMs => tiltAtMs <= 0
+      ? -1
+      : DateTime.now().millisecondsSinceEpoch - tiltAtMs;
+
+  /// A two-axis sample younger than 3 s means the device is streaming its level.
+  bool get tiltIsLive =>
+      tiltValid && tiltIsTwoAxis && tiltAgeMs >= 0 && tiltAgeMs < 3000;
 
   DistoLiveTelemetry copyWith({
     double? distanceM,
@@ -64,6 +122,10 @@ class DistoLiveTelemetry {
     bool? isTracking,
     bool? dst360Attached,
     int? errorCode,
+    bool? tiltValid,
+    int? tiltAtMs,
+    String? tiltSource,
+    int? inclinationStatus,
   }) {
     return DistoLiveTelemetry(
       distanceM: distanceM ?? this.distanceM,
@@ -76,6 +138,10 @@ class DistoLiveTelemetry {
       isTracking: isTracking ?? this.isTracking,
       dst360Attached: dst360Attached ?? this.dst360Attached,
       errorCode: errorCode ?? this.errorCode,
+      tiltValid: tiltValid ?? this.tiltValid,
+      tiltAtMs: tiltAtMs ?? this.tiltAtMs,
+      tiltSource: tiltSource ?? this.tiltSource,
+      inclinationStatus: inclinationStatus ?? this.inclinationStatus,
     );
   }
 }

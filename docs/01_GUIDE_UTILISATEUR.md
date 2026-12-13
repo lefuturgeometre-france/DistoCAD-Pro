@@ -30,7 +30,13 @@ Dans le panneau latéral droit de l'espace de travail :
 - **Mode Réel & Mise à niveau P2P** :
   1. Activez le Bluetooth et lancez le scan depuis le panneau matériel.
   2. Sélectionnez votre **Leica DISTO X4**.
-  3. Ouvrez l'**Assistant Mise en Station P2P (DST 360)** pour vérifier l'inclinaison du trépied (voyant vert dans la tolérance), renseigner la hauteur d'appareil $h_i$ et déclencher la visée laser à distance.
+  3. Ouvrez l'**Assistant Mise en Station P2P (DST 360)** : la bulle affiche l'inclinaison **réellement envoyée** par l'appareil (X et Y en degrés), avec l'écart total et la tolérance de $0.5°$.
+  4. Renseignez la hauteur d'appareil $h_i$ et déclenchez la visée laser à distance.
+
+> **Bulle P2P — ce que l'appareil envoie réellement**
+> - Avec le **DST 360**, la centrale inertielle transmet un quaternion en continu : la bulle est un vrai niveau 2 axes (mention « Niveau en direct »).
+> - Avec le **DISTO X4 seul**, aucune inclinaison continue n'est transmise hors mesure. La bulle affiche alors la **dernière inclinaison mesurée** (une mesure est nécessaire pour la rafraîchir) et l'écrit explicitement.
+> - Le niveau ne bloque jamais une mesure. L'assistant n'enregistre aucun point.
 
 ---
 
@@ -71,6 +77,7 @@ DistoCAD Pro suit le workflow strict **« Mesure d'abord, Codification ensuite �
    - **Navigation tactile ou clavier (`1`–`9`)** : parcourez les 4 niveaux (`Catégorie → Objet → Action → Géométrie`).
    - **Saisie rapide experte** : tapez directement les 4 chiffres (ex: `2112` pour *Bâti > Mur > Intermédiaire > Ligne droite*) au clavier physique ou tactile : les 4 niveaux sont traversés et le code est appliqué immédiatement.
    - **Touches utiles** : `0` (hors niveau Action) ou `⌫` (`Backspace`) pour remonter d'un niveau, `Entrée` pour valider, barre des **4 derniers codes** en haut pour répéter en 1 clic.
+   - **Bouton `↺ Rappel dernier code`** : en haut du clavier, il réapplique en 1 clic le dernier code utilisé dans la session (ex: `↺ 2112`), sur mobile comme sur PC.
    - *(Voir la référence complète dans [02 — Table de Codification](02_TABLE_CODIFICATION.md)).*
 
 ### Édition manuelle & Calques
@@ -90,13 +97,20 @@ Sur le Canvas 2D, la barre supérieure gauche permet de compléter le plan sans 
 L'espace de travail s'organise autour d'une barre de navigation latérale (`NavigationRail` sur PC/tablette, `Drawer` sur mobile) à **9 menus dédiés** afin de garder l'écran **Levé & Codes** 100 % dégagé :
 1. **Levé & Codes** : croquis interactif, bouton **MESURER** et menu tachéomètre hiérarchique.
 2. **Connexion** : scan Bluetooth, appairage DISTO X4, bascule Réel/Simulateur, niveau P2P, Transfer PC.
-3. **Temps Réel** : LCD virtuel ($D_i, D_h, Hz, V, X, Y, Z$), pilotage Laser/Tracking, épinglage mini-bandeau.
+3. **Temps Réel** : LCD virtuel ($D_i, D_h, Hz, V, X, Y, Z$), bulle P2P réelle, pilotage Laser/Tracking et épinglage mini-bandeau. **Aucun enregistrement automatique** : les trames s'affichent seulement. Le bouton **Enregistrer le point** écrit la dernière mesure affichée dans le relevé actif, avec numérotation automatique (`N° P12`) et le dernier code utilisé.
 4. **Stations** : liste des stations, création, retour sur station, recalage Helmert, gestion des repères.
 5. **Points** : tableau complet filtrable/recherchable, édition et centrage sur le croquis.
 6. **Façades** : gestion **Multi-Façades** (`Façade Nord`, `Façade Sud`, etc.) avec création à 2 ou $N$ points, renommage, suppression et réglage de la **tolérance de profondeur $\pm W$** (ex: $\pm 1.5\text{ m}$).
 7. **Contrôle** : Rapport des écarts de stations, mesure 2 pts, surface, COGO, calques et fonds DXF/CSV.
-8. **Implantation** : sélection de cible et guidage visuel temps réel ($\Delta Hz, \Delta D_h, \Delta Z$).
+8. **Implantation** : carte 2D en direct à côté des indicateurs $\Delta Hz, \Delta D_h, \Delta Z$. La carte affiche la station active, la cible avec son cercle de tolérance, la visée courante du DISTO, la ligne de visée et le **vecteur de guidage** (orange, puis vert dès que la tolérance est atteinte). Le bouton **Suivi 1 s** guide l'opérateur en continu depuis cet écran.
 9. **Export** : DXF (Plan / Façade spécifique / **toutes les façades en lot** / 3D), DWG 1-clic, CSV, LandXML, PDF et `.distocad`.
+
+### Vue Mobile (Android / iOS)
+Sur un écran de smartphone, l'espace de travail passe automatiquement en **vue mobile épurée** :
+- **Bandeau de menus horizontal** : les 9 menus restent accessibles en 1 clic (le `Drawer` reste disponible via l'icône ☰).
+- **Bandeau compact temps réel** : $D_i$, $Hz$, $V$ et l'écart de bulle, toujours visibles sous la barre de titre. Touchez-le pour ouvrir **Temps Réel**.
+- **Sélecteur 3 états `[Carte] | [Clavier] | [Les deux]`** : version libellée dans le menu **Levé & Codes**, et 3 icônes toujours visibles dans le bandeau compact (elles basculent sur Levé et appliquent le mode choisi). Travaillez uniquement sur la carte, uniquement au clavier de codification, ou en écran partagé.
+- Menu **⋮** : Annuler/Rétablir, choix de vue (Plan 2D / Façade / 3D) et Paramètres.
 
 En haut du Canvas :
 - **Plan 2D (Dessus)** : vue en plan classique $(X, Y)$ avec grille métrique, zoom molette/pincement et pan.
@@ -110,7 +124,8 @@ En haut du Canvas :
 ## 6. Outils Avancés (Fonds de plan, Implantation, COGO, Transfer PC)
 
 - **Import Fond de plan DXF & Points CSV/TXT** (icône *Importer* dans la barre supérieure) : importez un semis de points en tant que repères ou un DXF en fond de plan verrouillé (opacité et niveaux de gris réglables, accrochage **OSNAP**).
-- **Mode Implantation** : cliquez sur l'icône **Implanter** (`navigation`) sur un point sélectionné ou dans la liste des points. L'écran de guidage affiche en direct $\Delta Hz$ (degrés et grades), $\Delta D_h$ (avancer/reculer) et $\Delta Z$ (monter/descendre), passant au vert sous la tolérance définie.
+- **Mode Implantation** : cliquez sur l'icône **Implanter** (`navigation`) sur un point sélectionné ou dans la liste des points. L'écran de guidage affiche en direct $\Delta Hz$ (degrés et grades), $\Delta D_h$ (avancer/reculer) et $\Delta Z$ (monter/descendre), passant au vert sous la tolérance définie. La **carte de guidage** (zoom molette/pincement, pan, bouton **Recadrer**) montre la station, la cible, le cercle de tolérance et la visée laser en direct.
+- **Mesure continue 1 s** : le mode continu redemande une mesure simple chaque seconde (verrou anti-chevauchement de 2,5 s). Il alimente l'affichage temps réel, la bulle et le curseur laser, sans jamais créer de point tout seul.
 - **Calculs COGO** (icône calculatrice) :
   - *Intersection de 2 droites* (4 points → création du point d'intersection)
   - *Projection orthogonale* (abscisse et déport sur segment)

@@ -55,10 +55,15 @@ class TachymeterKeypad extends StatefulWidget {
   final String currentCode;
   final void Function(String code) onApplyCode;
 
+  /// Last code applied in the session (shown on the "Rappel dernier code"
+  /// button).
+  final String? lastUsedCode;
+
   const TachymeterKeypad({
     super.key,
     required this.currentCode,
     required this.onApplyCode,
+    this.lastUsedCode,
   });
 
   @override
@@ -299,6 +304,27 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // One-click recall of the last code used (mobile and desktop).
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              onPressed: widget.lastUsedCode == null
+                  ? null
+                  : () => widget.onApplyCode(widget.lastUsedCode!),
+              icon: const Icon(Icons.replay, size: 18),
+              label: Text(
+                widget.lastUsedCode == null
+                    ? 'Rappel dernier code (aucun)'
+                    : 'Rappel dernier code  ↺ ${widget.lastUsedCode}',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+
           // Recent 4 codes bar
           if (_recentCodes.isNotEmpty) ...[
             Wrap(

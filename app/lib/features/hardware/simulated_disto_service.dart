@@ -112,6 +112,9 @@ class SimulatedDistoService extends DistoHardwareService {
     _telemetry = _telemetry.copyWith(
       tiltXDeg: ok ? 0.08 : 2.85,
       tiltYDeg: ok ? -0.05 : -2.40,
+      tiltValid: true,
+      tiltAtMs: _nowMs,
+      tiltSource: DistoTiltSource.simulated,
     );
     _telemetryCtrl.add(_telemetry);
     notifyListeners();
@@ -126,10 +129,17 @@ class SimulatedDistoService extends DistoHardwareService {
     }
   }
 
+  int get _nowMs => DateTime.now().millisecondsSinceEpoch;
+
   @override
   Future<void> triggerSingleMeasurement() async {
     _ensureReady();
-    _telemetry = _telemetry.copyWith(laserOn: true);
+    _telemetry = _telemetry.copyWith(
+      laserOn: true,
+      tiltValid: true,
+      tiltAtMs: _nowMs,
+      tiltSource: DistoTiltSource.simulated,
+    );
     _telemetryCtrl.add(_telemetry);
     final m = RawDistoMeasurement(
       hzDeg: _telemetry.hzDeg,
@@ -145,16 +155,27 @@ class SimulatedDistoService extends DistoHardwareService {
   Future<void> startContinuousMeasurement() async {
     _ensureReady();
     _trackingTimer?.cancel();
-    _telemetry = _telemetry.copyWith(laserOn: true, isTracking: true);
+    _trackingTimer = null;
+    _telemetry = _telemetry.copyWith(
+      laserOn: true,
+      isTracking: true,
+      tiltValid: true,
+      tiltAtMs: _nowMs,
+      tiltSource: DistoTiltSource.simulated,
+    );
     _telemetryCtrl.add(_telemetry);
     notifyListeners();
 
-    // 5 Hz simulated laser sweep (every 200 ms)
-    _trackingTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
-      _sweepPhase += 0.14;
+    // Same 1 s cadence as the real DISTO: every tick asks for a simple
+    // measurement, after moving the simulated laser.
+    _trackingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_telemetry.isTracking) return;
+      _sweepPhase += 0.35;
       final hz = (_sweepPhase * 18.0) % 360.0;
       final v = 90.0 + math.sin(_sweepPhase * 0.7) * 6.0;
-      final dist = 6.5 + math.sin(_sweepPhase) * 2.2 + math.cos(_sweepPhase * 0.4) * 0.8;
+      final dist = 6.5 +
+          math.sin(_sweepPhase) * 2.2 +
+          math.cos(_sweepPhase * 0.4) * 0.8;
 
       _telemetry = _telemetry.copyWith(
         distanceM: double.parse(dist.toStringAsFixed(4)),
@@ -164,10 +185,13 @@ class SimulatedDistoService extends DistoHardwareService {
         tiltYDeg: -0.04 + math.cos(_sweepPhase * 0.3) * 0.03,
         laserOn: true,
         isTracking: true,
+        tiltValid: true,
+        tiltAtMs: _nowMs,
+        tiltSource: DistoTiltSource.simulated,
       );
-      _telemetryCtrl.add(_telemetry);
-      notifyListeners();
+      unawaited(triggerSingleMeasurement().catchError((Object _) {}));
     });
+    unawaited(triggerSingleMeasurement().catchError((Object _) {}));
   }
 
   @override

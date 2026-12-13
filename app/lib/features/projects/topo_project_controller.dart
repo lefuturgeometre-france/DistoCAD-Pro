@@ -66,6 +66,17 @@ class TopoProjectController extends ChangeNotifier {
   String suggestNextPointNumber() => 'P${_points.length + 1}';
 
   void setLiveLaserPoint(({double x, double y, double z})? pt) {
+    final prev = _liveLaserPoint;
+    if (pt == null && prev == null) return;
+    // Tilt-only frames arrive much faster than distances: do not rebuild the
+    // whole workspace when the laser point did not move.
+    if (pt != null &&
+        prev != null &&
+        (pt.x - prev.x).abs() < 0.0005 &&
+        (pt.y - prev.y).abs() < 0.0005 &&
+        (pt.z - prev.z).abs() < 0.0005) {
+      return;
+    }
     _liveLaserPoint = pt;
     notifyListeners();
   }
@@ -119,6 +130,7 @@ class TopoProjectController extends ChangeNotifier {
 
   String _nextPointNumber = 'P1';
   String _mode = 'plan';
+  String? _lastUsedCode;
 
   bool get initialized => _initialized;
   bool get loading => _loading;
@@ -258,6 +270,17 @@ class TopoProjectController extends ChangeNotifier {
   }
   String get nextPointNumber => _nextPointNumber;
   String get mode => _mode;
+
+  /// Last numeric code applied on the keypad. Used by the "Rappel dernier
+  /// code" button and by the manual save from the Temps Réel menu.
+  String? get lastUsedCode => _lastUsedCode;
+
+  void setLastUsedCode(String code) {
+    final clean = code.trim();
+    if (clean.isEmpty || clean == _lastUsedCode) return;
+    _lastUsedCode = clean;
+    notifyListeners();
+  }
 
   List<DxfVertex> get osnapVertices {
     if (!_osnapEnabled || _underlays.isEmpty) return const [];
@@ -567,6 +590,7 @@ class TopoProjectController extends ChangeNotifier {
   Future<void> openSurvey(SurveyDto survey) async {
     _activeSurvey = survey;
     _selectedPointId = null;
+    _liveLaserPoint = null;
     _facadePlane = null;
     _facadePoints = [];
     _manualTool = ManualEditTool.none;

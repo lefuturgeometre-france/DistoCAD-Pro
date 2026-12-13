@@ -34,6 +34,9 @@ enum WorkspaceMenu {
   export,
 }
 
+/// Small-screen layout of the "Levé & Codes" menu.
+enum MobilePaneLayout { map, keypad, both }
+
 class WorkspaceScreen extends StatefulWidget {
   final TopoProjectController controller;
   final DistoHardwareService hardware;
@@ -56,6 +59,7 @@ class WorkspaceScreen extends StatefulWidget {
 
 class _WorkspaceScreenState extends State<WorkspaceScreen> {
   WorkspaceMenu _activeMenu = WorkspaceMenu.leve;
+  MobilePaneLayout _mobilePane = MobilePaneLayout.both;
   final _pointCtrl = TextEditingController();
   final _labelCtrl = TextEditingController();
   final _htCtrl = TextEditingController(
@@ -102,7 +106,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _onHardwareTelemetry(DistoLiveTelemetry t) {
     if (!mounted) return;
-    if (t.isTracking && t.distanceM > 0) {
+    // Keep the laser cursor on the map for the live stream and for the last
+    // measurement (handy right after a single shot).
+    if (t.distanceM > 0) {
       widget.controller.setLiveLaserPoint(widget.controller.computeLivePoint(t));
     } else {
       widget.controller.setLiveLaserPoint(null);
@@ -119,6 +125,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         !m.vDeg.isFinite) {
       return;
     }
+    // Only "Levé & Codes" records automatically. Temps Réel, Implantation and
+    // the other menus are display-only. The 1 s continuous loop never records.
+    if (_activeMenu != WorkspaceMenu.leve) return;
+    if (widget.hardware.latestTelemetry.isTracking) return;
     final ptNum = _pointCtrl.text.trim().isEmpty
         ? widget.controller.suggestNextPointNumber()
         : _pointCtrl.text.trim();
@@ -203,6 +213,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> _applyCodeToSelected(String code) async {
+    // Remember the code even when no point is selected yet (the operator often
+    // picks the code before measuring).
+    widget.controller.setLastUsedCode(code);
     final sel = widget.controller.selectedPoint;
     if (sel == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -438,6 +451,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   const SizedBox(height: 8),
                   TachymeterKeypad(
                     currentCode: sel?.code ?? '',
+                    lastUsedCode: widget.controller.lastUsedCode,
                     onApplyCode: _applyCodeToSelected,
                   ),
                 ],
@@ -474,11 +488,216 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(flex: 6, child: canvas),
-        const Divider(height: 1),
-        Expanded(flex: 5, child: _buildLeveKeypadPanel()),
+        _buildMobilePaneSelector(),
+        const SizedBox(height: 4),
+        if (_mobilePane == MobilePaneLayout.both) ...[
+          Expanded(flex: 5, child: canvas),
+          const Divider(height: 1),
+          Expanded(flex: 6, child: _buildLeveKeypadPanel()),
+        ] else if (_mobilePane == MobilePaneLayout.map)
+          Expanded(child: canvas)
+        else
+          Expanded(child: _buildLeveKeypadPanel()),
       ],
+    );
+  }
+
+  /// Always-visible 3-state selector: map only / keypad only / both.
+  Widget _buildMobilePaneSelector() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: SegmentedButton<MobilePaneLayout>(
+              showSelectedIcon: false,
+              style: const ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 6),
+                ),
+              ),
+              segments: const [
+                ButtonSegment(
+                  value: MobilePaneLayout.map,
+                  label: Text('Carte', style: TextStyle(fontSize: 11)),
+                  tooltip: 'Carte seule',
+                ),
+                ButtonSegment(
+                  value: MobilePaneLayout.keypad,
+                  label: Text('Clavier', style: TextStyle(fontSize: 11)),
+                  tooltip: 'Clavier de codification seul',
+                ),
+                ButtonSegment(
+                  value: MobilePaneLayout.both,
+                  label: Text('Les deux', style: TextStyle(fontSize: 11)),
+                  tooltip: 'Carte et clavier partagés',
+                ),
+              ],
+              selected: {_mobilePane},
+              onSelectionChanged: (s) =>
+                  setState(() => _mobilePane = s.first),
+            ),
+          ),
+          PopupMenuButton<WorkspaceViewMode>(
+            tooltip: 'Type de vue',
+            icon: const Icon(Icons.view_in_ar, size: 20),
+            onSelected: widget.controller.setViewMode,
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: WorkspaceViewMode.plan2d,
+                child: Text('Plan 2D'),
+              ),
+              PopupMenuItem(
+                value: WorkspaceViewMode.facade,
+                child: Text('Façade'),
+              ),
+              PopupMenuItem(
+                value: WorkspaceViewMode.view3d,
+                child: Text('3D'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One-tap access to the 9 menus on a phone (the drawer stays available).
+  Widget _buildCompactMenuStrip() {
+    return SizedBox(
+      height: 52,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        itemCount: _menuDefs.length + 1,
+        separatorBuilder: (_, _) => const SizedBox(width: 4),
+        itemBuilder: (context, i) {
+          if (i == _menuDefs.length) {
+            return IconButton(
+              tooltip: 'Paramètres & Outils',
+              visualDensity: VisualDensity.compact,
+              onPressed: _showSettingsSheet,
+              icon: const Icon(Icons.settings_outlined, size: 19),
+            );
+          }
+          final (menu, icon, label) = _menuDefs[i];
+          return ChoiceChip(
+            avatar: Icon(icon, size: 15),
+            label: Text(label, style: const TextStyle(fontSize: 11)),
+            selected: _activeMenu == menu,
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            onSelected: (_) => setState(() => _activeMenu = menu),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Compact live banner for phones.
+  Widget _buildCompactTelemetryBanner() {
+    final t = widget.hardware.latestTelemetry;
+    return Material(
+      color: const Color(0xFF101923),
+      child: InkWell(
+        onTap: () => setState(() => _activeMenu = WorkspaceMenu.tempsReel),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            children: [
+              Icon(
+                t.isTracking ? Icons.sensors : Icons.straighten,
+                size: 14,
+                color: t.isTracking ? const Color(0xFF2ECC71) : Colors.cyanAccent,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _bannerValue(
+                          'Di', '${t.distanceM.toStringAsFixed(3)} m'),
+                      _bannerValue(
+                          'Hz', '${t.hzDeg.toStringAsFixed(2)}°'),
+                      _bannerValue('V', '${t.vDeg.toStringAsFixed(2)}°'),
+                      _bannerValue(
+                        'Bulle',
+                        t.tiltValid
+                            ? '${t.tiltTotalDeg.toStringAsFixed(2)}°'
+                            : '--',
+                        color: t.bubbleInTolerance
+                            ? const Color(0xFF2ECC71)
+                            : Colors.amberAccent,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Always-visible 3-state selector, even outside "Levé & Codes".
+              _compactPaneButton(
+                icon: Icons.map_outlined,
+                tooltip: 'Carte seule',
+                mode: MobilePaneLayout.map,
+              ),
+              _compactPaneButton(
+                icon: Icons.dialpad,
+                tooltip: 'Clavier seul',
+                mode: MobilePaneLayout.keypad,
+              ),
+              _compactPaneButton(
+                icon: Icons.vertical_split_outlined,
+                tooltip: 'Carte et clavier',
+                mode: MobilePaneLayout.both,
+              ),
+              const Icon(Icons.chevron_right, size: 16, color: Colors.white54),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _compactPaneButton({
+    required IconData icon,
+    required String tooltip,
+    required MobilePaneLayout mode,
+  }) {
+    final selected = _mobilePane == mode;
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+      onPressed: () => setState(() {
+        _mobilePane = mode;
+        _activeMenu = WorkspaceMenu.leve;
+      }),
+      icon: Icon(
+        icon,
+        size: 17,
+        color: selected ? Colors.cyanAccent : Colors.white54,
+      ),
+    );
+  }
+
+  Widget _bannerValue(String label, String value, {Color? color}) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 14),
+      child: Text(
+        '$label $value',
+        style: TextStyle(
+          color: color ?? Colors.white,
+          fontFamily: 'monospace',
+          fontSize: 11.5,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
     );
   }
 
@@ -540,6 +759,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         return LayoutBuilder(
           builder: (context, constraints) {
             final isWide = constraints.maxWidth >= 900;
+            final isNarrow = constraints.maxWidth < 700;
 
             return Scaffold(
               drawer: isWide
@@ -585,25 +805,107 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ),
                     ),
               appBar: AppBar(
-                titleSpacing: 8,
-                title: Row(
-                  children: [
-                    Flexible(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                titleSpacing: isNarrow ? 4 : 8,
+                title: isNarrow
+                    ? Text(
+                        surveyName,
+                        style: const TextStyle(fontSize: 14),
+                        overflow: TextOverflow.ellipsis,
+                      )
+                    : Row(
                         children: [
-                          Text(surveyName,
-                              style: const TextStyle(fontSize: 15),
-                              overflow: TextOverflow.ellipsis),
-                          Text(projectName,
-                              style: Theme.of(context).textTheme.bodySmall,
-                              overflow: TextOverflow.ellipsis),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(surveyName,
+                                    style: const TextStyle(fontSize: 15),
+                                    overflow: TextOverflow.ellipsis),
+                                Text(projectName,
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall,
+                                    overflow: TextOverflow.ellipsis),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-                actions: [
+                actions: isNarrow
+                    ? [
+                        IconButton(
+                          tooltip: disto.isConnected
+                              ? 'DISTO connecté'
+                              : 'Connecter le DISTO',
+                          onPressed: () => setState(
+                              () => _activeMenu = WorkspaceMenu.connexion),
+                          icon: Icon(
+                            disto.isConnected
+                                ? Icons.bluetooth_connected
+                                : Icons.bluetooth_disabled,
+                            color: disto.isConnected ? Colors.green : Colors.red,
+                            size: 20,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Thème',
+                          onPressed: widget.onToggleTheme,
+                          icon: Icon(
+                            switch (widget.themeStyle) {
+                              AppThemeStyle.dark => Icons.light_mode,
+                              AppThemeStyle.light => Icons.wb_sunny,
+                              AppThemeStyle.sunlight => Icons.dark_mode,
+                            },
+                            size: 20,
+                          ),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'Outils',
+                          icon: const Icon(Icons.more_vert, size: 20),
+                          onSelected: (v) {
+                            if (v == 'undo') {
+                              widget.controller.undo();
+                            } else if (v == 'redo') {
+                              widget.controller.redo();
+                            } else if (v == 'plan') {
+                              widget.controller
+                                  .setViewMode(WorkspaceViewMode.plan2d);
+                            } else if (v == 'facade') {
+                              widget.controller
+                                  .setViewMode(WorkspaceViewMode.facade);
+                            } else if (v == '3d') {
+                              widget.controller
+                                  .setViewMode(WorkspaceViewMode.view3d);
+                            } else if (v == 'settings') {
+                              _showSettingsSheet();
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'undo',
+                              enabled: widget.controller.canUndo,
+                              child: const Text('Annuler (Undo)'),
+                            ),
+                            PopupMenuItem(
+                              value: 'redo',
+                              enabled: widget.controller.canRedo,
+                              child: const Text('Rétablir (Redo)'),
+                            ),
+                            const PopupMenuDivider(),
+                            const PopupMenuItem(
+                                value: 'plan', child: Text('Vue Plan 2D')),
+                            const PopupMenuItem(
+                                value: 'facade', child: Text('Vue Façade')),
+                            const PopupMenuItem(
+                                value: '3d', child: Text('Vue 3D')),
+                            const PopupMenuDivider(),
+                            const PopupMenuItem(
+                              value: 'settings',
+                              child: Text('Paramètres & Outils'),
+                            ),
+                          ],
+                        ),
+                      ]
+                    : [
                   if (_activeMenu == WorkspaceMenu.leve) ...[
                     SegmentedButton<WorkspaceViewMode>(
                       segments: [
@@ -716,7 +1018,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       AppThemeStyle.sunlight => Icons.dark_mode,
                     }),
                   ),
-                ],
+                      ],
               ),
               body: Row(
                 children: [
@@ -749,7 +1051,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ],
                     ),
                   if (isWide) const VerticalDivider(width: 1),
-                  Expanded(child: _buildActiveMenuBody(isWide)),
+                  Expanded(
+                    child: isNarrow
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildCompactMenuStrip(),
+                              _buildCompactTelemetryBanner(),
+                              Expanded(child: _buildActiveMenuBody(false)),
+                            ],
+                          )
+                        : _buildActiveMenuBody(isWide),
+                  ),
                 ],
               ),
             );

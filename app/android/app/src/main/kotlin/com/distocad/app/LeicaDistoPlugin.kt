@@ -20,6 +20,9 @@ import io.flutter.plugin.common.MethodChannel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.sqrt
 
 class LeicaDistoPlugin(
     private val activity: Activity
@@ -29,12 +32,16 @@ class LeicaDistoPlugin(
         const val METHOD_CHANNEL = "distocad/hardware_cmd"
         const val EVENT_CHANNEL = "distocad/hardware_stream"
         private const val REQ_PERMS = 4041
+        private const val RAD_TO_DEG = 180.0 / Math.PI
 
         val DISTO_SERVICE_UUID: UUID = UUID.fromString("3ab10100-f831-4395-b29d-570977d5bf94")
         val DISTO_DIST_CHAR_UUID: UUID = UUID.fromString("3ab10101-f831-4395-b29d-570977d5bf94")
+        val DISTO_INCL_CHAR_UUID: UUID = UUID.fromString("3ab10103-f831-4395-b29d-570977d5bf94")
+        val DISTO_DIR_CHAR_UUID: UUID = UUID.fromString("3ab10105-f831-4395-b29d-570977d5bf94")
         val DISTO_CMD_CHAR_UUID: UUID = UUID.fromString("3ab10109-f831-4395-b29d-570977d5bf94")
         val IMU_BASIC_UUID: UUID = UUID.fromString("3ab1010d-f831-4395-b29d-570977d5bf94")
         val IMU_P2P_UUID: UUID = UUID.fromString("3ab1010f-f831-4395-b29d-570977d5bf94")
+        val IMU_QUAT_UUID: UUID = UUID.fromString("3ab10110-f831-4395-b29d-570977d5bf94")
         val DISTOCOM_RX_UUID: UUID = UUID.fromString("3ab10120-f831-4395-b29d-570977d5bf94")
         val DISTOCOM_TX_UUID: UUID = UUID.fromString("3ab10121-f831-4395-b29d-570977d5bf94")
         val DISTOCOM_EV_UUID: UUID = UUID.fromString("3ab10122-f831-4395-b29d-570977d5bf94")
@@ -47,6 +54,8 @@ class LeicaDistoPlugin(
     private var eventSink: EventChannel.EventSink? = null
     private var bluetoothGatt: BluetoothGatt? = null
     private var cmdChar: BluetoothGattCharacteristic? = null
+    private var distocomRxChar: BluetoothGattCharacteristic? = null
+    private var isYeti = false
     private var isScanning = false
     private var userRequestedDisconnect = false
     private var lastConnectedAddress: String? = null
@@ -57,6 +66,10 @@ class LeicaDistoPlugin(
     private var lastVDeg = 90.0
     private var lastTiltX = 0.0
     private var lastTiltY = 0.0
+    private var hasTilt = false
+    private var tiltSource = "none"
+    private var tiltAtMs = 0L
+    private var inclinationStatus = 0
     private var batteryPercent = 100
     private var laserOn = false
     private var isTracking = false
@@ -90,6 +103,10 @@ class LeicaDistoPlugin(
                 "v" to lastVDeg,
                 "tiltX" to lastTiltX,
                 "tiltY" to lastTiltY,
+                "tiltValid" to hasTilt,
+                "tiltAgeMs" to if (hasTilt) System.currentTimeMillis() - tiltAtMs else -1L,
+                "tiltSource" to tiltSource,
+                "inclinationStatus" to inclinationStatus,
                 "batteryPercent" to batteryPercent,
                 "laserOn" to laserOn,
                 "isTracking" to isTracking,
@@ -97,6 +114,24 @@ class LeicaDistoPlugin(
                 "errorCode" to 0
             )
         )
+    }
+
+    private fun resetTilt() {
+        lastTiltX = 0.0
+        lastTiltY = 0.0
+        hasTilt = false
+        tiltSource = "none"
+        tiltAtMs = 0L
+        inclinationStatus = 0
+    }
+
+    private fun setTilt(xDeg: Double, yDeg: Double, source: String) {
+        if (!xDeg.isFinite() || !yDeg.isFinite()) return
+        lastTiltX = xDeg
+        lastTiltY = yDeg
+        tiltSource = source
+        hasTilt = true
+        tiltAtMs = System.currentTimeMillis()
     }
 
     private fun requiredPermissions(): Array<String> {
@@ -154,7 +189,10 @@ class LeicaDistoPlugin(
             }
             "triggerSingleMeasurement", "triggerMeasure" -> {
                 laserOn = true
-                val ok = writeCommandByte('g'.code.toByte())
+                result.success(triggerMeasurement())
+            }
+            "startP2PMode" -> {
+                val ok = writeDistocom("raiseEvent 100\r\n")
                 result.success(ok)
             }
             "startContinuousMeasurement" -> {
@@ -239,6 +277,7 @@ class LeicaDistoPlugin(
             return
         }
         lastConnectedAddress = address
+        resetTilt()
         bluetoothGatt?.close()
         bluetoothGatt = dev.connectGatt(activity, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         result?.success(true)
@@ -248,10 +287,14 @@ class LeicaDistoPlugin(
     private fun disconnectDevice() {
         isTracking = false
         laserOn = false
+        isYeti = false
+        dst360Attached = false
+        resetTilt()
         bluetoothGatt?.disconnect()
         bluetoothGatt?.close()
         bluetoothGatt = null
         cmdChar = null
+        distocomRxChar = null
         emitEvent(
             mapOf(
                 "type" to "status",
@@ -272,6 +315,23 @@ class LeicaDistoPlugin(
         return gatt.writeCharacteristic(ch)
     }
 
+    @SuppressLint("MissingPermission")
+    private fun writeDistocom(command: String): Boolean {
+        val gatt = bluetoothGatt ?: return false
+        val ch = distocomRxChar ?: return false
+        ch.value = command.toByteArray(Charsets.UTF_8)
+        return gatt.writeCharacteristic(ch)
+    }
+
+    /** DISTO X4 + DST 360 (Yeti) needs raiseEvent 10, classic BLE uses 'g'. */
+    private fun triggerMeasurement(): Boolean {
+        return if (isYeti && distocomRxChar != null) {
+            writeDistocom("raiseEvent 10\r\n")
+        } else {
+            writeCommandByte('g'.code.toByte())
+        }
+    }
+
     private val gattCallback = object : BluetoothGattCallback() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -288,6 +348,7 @@ class LeicaDistoPlugin(
                 )
                 gatt.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                resetTilt()
                 if (!userRequestedDisconnect && lastConnectedAddress != null) {
                     emitEvent(
                         mapOf(
@@ -322,28 +383,42 @@ class LeicaDistoPlugin(
         @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) return
-            val service = gatt.getService(DISTO_SERVICE_UUID) ?: return
-            cmdChar = service.getCharacteristic(DISTO_CMD_CHAR_UUID)
-            val distChar = service.getCharacteristic(DISTO_DIST_CHAR_UUID)
-            val imuBasicChar = service.getCharacteristic(IMU_BASIC_UUID)
-            val imuP2pChar = service.getCharacteristic(IMU_P2P_UUID)
-            val distocomTx = service.getCharacteristic(DISTOCOM_TX_UUID)
-            val distocomEv = service.getCharacteristic(DISTOCOM_EV_UUID)
-            val distocomRx = service.getCharacteristic(DISTOCOM_RX_UUID)
+            // Look the characteristics up in every service: some firmware
+            // revisions expose the IMU stream outside the main DISTO service.
+            fun findChar(uuid: UUID): BluetoothGattCharacteristic? =
+                gatt.services.firstNotNullOfOrNull { it.getCharacteristic(uuid) }
+
+            cmdChar = findChar(DISTO_CMD_CHAR_UUID)
+            distocomRxChar = findChar(DISTOCOM_RX_UUID)
+            val distChar = findChar(DISTO_DIST_CHAR_UUID)
+            val inclChar = findChar(DISTO_INCL_CHAR_UUID)
+            val dirChar = findChar(DISTO_DIR_CHAR_UUID)
+            val imuBasicChar = findChar(IMU_BASIC_UUID)
+            val imuP2pChar = findChar(IMU_P2P_UUID)
+            val imuQuatChar = findChar(IMU_QUAT_UUID)
+            val distocomTx = findChar(DISTOCOM_TX_UUID)
+            val distocomEv = findChar(DISTOCOM_EV_UUID)
+            if (cmdChar == null && distChar == null && imuBasicChar == null) return
+
+            isYeti = imuBasicChar != null || imuP2pChar != null || distocomRxChar != null
+            dst360Attached = imuP2pChar != null
 
             var delayMs = 150L
             distocomTx?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             distocomEv?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             imuBasicChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             imuP2pChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
+            // DST 360 inertial unit: two-axis level, streamed continuously.
+            imuQuatChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
+            inclChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
+            dirChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             if (imuBasicChar == null && distChar != null) {
                 mainHandler.postDelayed({ enableNotify(gatt, distChar) }, delayMs)
                 delayMs += 200L
             }
-            if (distocomRx != null) {
+            if (distocomRxChar != null) {
                 mainHandler.postDelayed({
-                    distocomRx.value = "raiseEvent 100\r\n".toByteArray(Charsets.UTF_8)
-                    gatt.writeCharacteristic(distocomRx)
+                    writeDistocom("raiseEvent 100\r\n")
                 }, delayMs + 1500L)
             }
 
@@ -358,7 +433,13 @@ class LeicaDistoPlugin(
         private fun enableNotify(gatt: BluetoothGatt, ch: BluetoothGattCharacteristic) {
             gatt.setCharacteristicNotification(ch, true)
             val desc = ch.getDescriptor(CCCD_UUID) ?: return
-            desc.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            val indicate =
+                (ch.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+            desc.value = if (indicate) {
+                BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+            } else {
+                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            }
             gatt.writeDescriptor(desc)
         }
 
@@ -378,9 +459,25 @@ class LeicaDistoPlugin(
 
         override fun onCharacteristicChanged(
             gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray
+        ) {
+            handleCharacteristicChanged(characteristic, value)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic
         ) {
             val bytes = characteristic.value ?: return
+            handleCharacteristicChanged(characteristic, bytes)
+        }
+
+        private fun handleCharacteristicChanged(
+            characteristic: BluetoothGattCharacteristic,
+            bytes: ByteArray
+        ) {
             when (characteristic.uuid) {
                 DISTOCOM_TX_UUID, DISTOCOM_EV_UUID -> {
                     val txt = String(bytes, Charsets.UTF_8)
@@ -394,34 +491,86 @@ class LeicaDistoPlugin(
                         )
                     }
                 }
-                IMU_BASIC_UUID -> if (bytes.size >= 16) {
+
+                IMU_BASIC_UUID -> if (bytes.size >= 12) {
                     val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
                     val dist = bb.getFloat(0).toDouble()
-                    if (dist > 0.0) {
+                    val incl = bb.getFloat(4).toDouble()
+                    val dir = bb.getFloat(8).toDouble()
+                    val inclUnit = if (bytes.size >= 16) bb.getShort(14).toInt() else 0
+                    if (dist.isFinite() && dist > 0.0) {
                         lastDistM = dist
-                        emitTelemetry()
-                        if (!isTracking) {
-                            emitEvent(
-                                mapOf(
-                                    "type" to "measurement",
-                                    "hzDeg" to lastHzDeg,
-                                    "vDeg" to lastVDeg,
-                                    "slopeDistM" to lastDistM,
-                                    "fromDeviceButton" to true
-                                )
+                    }
+                    if (incl.isFinite()) {
+                        lastVDeg = if (inclUnit == 0) incl * RAD_TO_DEG else incl
+                    }
+                    if (dir.isFinite()) {
+                        lastHzDeg = dir * RAD_TO_DEG
+                    }
+                    // One-axis fallback only: never overwrite the DST 360 level.
+                    if (incl.isFinite() && dist > 0.0 && lastVDeg.isFinite() &&
+                        (!hasTilt || tiltSource != "quaternion")
+                    ) {
+                        setTilt(0.0, lastVDeg - 90.0, "inclination")
+                    }
+                    emitTelemetry()
+                    if (dist > 0.0 && dist.isFinite()) {
+                        // Always announced, including during the 1 s loop: the
+                        // Dart side uses it to release its in-flight lock.
+                        emitEvent(
+                            mapOf(
+                                "type" to "measurement",
+                                "hzDeg" to lastHzDeg,
+                                "vDeg" to lastVDeg,
+                                "slopeDistM" to lastDistM,
+                                "fromDeviceButton" to true
                             )
-                        }
+                        )
                     }
                 }
+
                 IMU_P2P_UUID -> if (bytes.size >= 8) {
                     val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
                     val hzRad = bb.getFloat(0).toDouble()
                     val vRad = bb.getFloat(4).toDouble()
-                    lastHzDeg = Math.toDegrees(hzRad)
-                    lastVDeg = Math.toDegrees(vRad)
+                    if (hzRad.isFinite() && vRad.isFinite()) {
+                        lastHzDeg = hzRad * RAD_TO_DEG
+                        lastVDeg = vRad * RAD_TO_DEG
+                    }
+                    if (bytes.size >= 10) {
+                        inclinationStatus = bb.getShort(8).toInt()
+                    }
                     dst360Attached = true
                     emitTelemetry()
                 }
+
+                IMU_QUAT_UUID -> handleQuaternion(bytes)
+
+                DISTO_INCL_CHAR_UUID -> if (bytes.size >= 4) {
+                    val vRad = ByteBuffer.wrap(bytes, 0, 4)
+                        .order(ByteOrder.LITTLE_ENDIAN)
+                        .float
+                        .toDouble()
+                    if (vRad.isFinite()) {
+                        lastVDeg = vRad * RAD_TO_DEG
+                        if (!hasTilt || tiltSource != "quaternion") {
+                            setTilt(0.0, lastVDeg - 90.0, "inclination")
+                        }
+                        emitTelemetry()
+                    }
+                }
+
+                DISTO_DIR_CHAR_UUID -> if (bytes.size >= 4) {
+                    val hzRad = ByteBuffer.wrap(bytes, 0, 4)
+                        .order(ByteOrder.LITTLE_ENDIAN)
+                        .float
+                        .toDouble()
+                    if (hzRad.isFinite()) {
+                        lastHzDeg = hzRad * RAD_TO_DEG
+                        emitTelemetry()
+                    }
+                }
+
                 DISTO_DIST_CHAR_UUID -> if (bytes.size >= 4) {
                     val dist = ByteBuffer.wrap(bytes, 0, 4)
                         .order(ByteOrder.LITTLE_ENDIAN)
@@ -429,7 +578,7 @@ class LeicaDistoPlugin(
                         .toDouble()
                     lastDistM = dist
                     emitTelemetry()
-                    if (!isTracking) {
+                    if (dist.isFinite() && dist > 0.0) {
                         emitEvent(
                             mapOf(
                                 "type" to "measurement",
@@ -442,6 +591,34 @@ class LeicaDistoPlugin(
                     }
                 }
             }
+        }
+
+        /**
+         * YetiQuaternion packet: float qX, qY, qZ, qW (little-endian) then
+         * int16 timestampAndFlags. The quaternion is unitless, so the two axis
+         * angles are computed in degrees here.
+         */
+        private fun handleQuaternion(bytes: ByteArray) {
+            if (bytes.size < 16) return
+            val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            var x = bb.getFloat(0).toDouble()
+            var y = bb.getFloat(4).toDouble()
+            var z = bb.getFloat(8).toDouble()
+            var w = bb.getFloat(12).toDouble()
+            if (!x.isFinite() || !y.isFinite() || !z.isFinite() || !w.isFinite()) return
+            val norm = sqrt(x * x + y * y + z * z + w * w)
+            if (norm < 1e-6) return
+            x /= norm
+            y /= norm
+            z /= norm
+            w /= norm
+
+            val roll = atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)) * RAD_TO_DEG
+            val sinPitch = (2.0 * (w * y - z * x)).coerceIn(-1.0, 1.0)
+            val pitch = asin(sinPitch) * RAD_TO_DEG
+            // X = roll about the sighting axis, Y = pitch about the lateral axis.
+            setTilt(roll, pitch, "quaternion")
+            emitTelemetry()
         }
     }
 }
