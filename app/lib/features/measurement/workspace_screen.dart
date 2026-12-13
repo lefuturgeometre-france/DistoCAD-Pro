@@ -977,32 +977,42 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               body: Row(
                 children: [
                   if (isWide)
-                    NavigationRail(
-                      selectedIndex: _activeMenu.index,
-                      labelType: NavigationRailLabelType.all,
-                      onDestinationSelected: (idx) =>
-                          setState(() => _activeMenu = WorkspaceMenu.values[idx]),
-                      trailing: Expanded(
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: IconButton(
-                              tooltip: 'Paramètres & Outils',
-                              icon: const Icon(Icons.settings_outlined),
-                              onPressed: _showSettingsSheet,
+                    LayoutBuilder(
+                      builder: (ctx, railBox) => SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints:
+                              BoxConstraints(minHeight: railBox.maxHeight),
+                          child: IntrinsicHeight(
+                            child: NavigationRail(
+                              selectedIndex: _activeMenu.index,
+                              labelType: NavigationRailLabelType.all,
+                              onDestinationSelected: (idx) {
+                                final m = WorkspaceMenu.values[idx];
+                                setState(() => _activeMenu = m);
+                                if (m == WorkspaceMenu.leve) {
+                                  widget.hardware.startP2PMode().catchError((_) {});
+                                }
+                              },
+                              trailing: Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: IconButton(
+                                  tooltip: 'Paramètres & Outils',
+                                  icon: const Icon(Icons.settings_outlined),
+                                  onPressed: _showSettingsSheet,
+                                ),
+                              ),
+                              destinations: [
+                                for (final (_, icon, label) in _menuDefs)
+                                  NavigationRailDestination(
+                                    icon: Icon(icon),
+                                    label: Text(label,
+                                        style: const TextStyle(fontSize: 10)),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
                       ),
-                      destinations: [
-                        for (final (_, icon, label) in _menuDefs)
-                          NavigationRailDestination(
-                            icon: Icon(icon),
-                            label: Text(label,
-                                style: const TextStyle(fontSize: 10)),
-                          ),
-                      ],
                     ),
                   if (isWide) const VerticalDivider(width: 1),
                   Expanded(

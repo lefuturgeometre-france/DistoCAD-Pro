@@ -59,6 +59,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     super.initState();
     _loadRooms();
     _measSub = widget.hardware.measurementStream.listen(_onDistoShot);
+    widget.hardware.startSmartRoomMode().catchError((_) {});
   }
 
   @override
@@ -705,10 +706,17 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                     ButtonSegment(value: true, label: Text('Plan Simple')),
                   ],
                   selected: {_isPlanSimpleMode},
-                  onSelectionChanged: (s) => setState(() {
-                    _isPlanSimpleMode = s.first;
-                    _isSketching = s.first;
-                  }),
+                  onSelectionChanged: (s) {
+                    setState(() {
+                      _isPlanSimpleMode = s.first;
+                      _isSketching = s.first;
+                    });
+                    if (s.first) {
+                      widget.hardware.startBaseMode().catchError((_) {});
+                    } else {
+                      widget.hardware.startSmartRoomMode().catchError((_) {});
+                    }
+                  },
                 ),
                 FilterChip(
                   label: const Text('P2P'),

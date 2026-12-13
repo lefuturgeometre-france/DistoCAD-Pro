@@ -210,6 +210,14 @@ class LeicaDistoPlugin(
                 val ok = writeDistocom("raiseEvent 100\r\n")
                 result.success(ok)
             }
+            "startSmartRoomMode" -> {
+                val ok = writeDistocom("raiseEvent 200\r\n")
+                result.success(ok)
+            }
+            "startBaseMode" -> {
+                val ok = writeDistocom("raiseEvent 300\r\n")
+                result.success(ok)
+            }
             "startContinuousMeasurement" -> {
                 laserOn = true
                 isTracking = true

@@ -399,6 +399,16 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     WriteDistocomAsync("raiseEvent 100\r\n", std::move(result));
   }
 
+  void StartSmartRoomAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+    // Official commands.json: StartSmartRoom = raiseEvent 200
+    WriteDistocomAsync("raiseEvent 200\r\n", std::move(result));
+  }
+
+  void StartBaseModeAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+    // Official commands.json: StartBaseMode = raiseEvent 300
+    WriteDistocomAsync("raiseEvent 300\r\n", std::move(result));
+  }
+
   void StartTrackingAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     laser_on_ = true;
     is_tracking_ = true;
@@ -1163,6 +1173,10 @@ void RegisterLeicaDistoPlugin(flutter::FlutterEngine* engine) {
             g_bridge->TriggerMeasureAsync(result);
           } else if (call.method_name() == "startP2PMode") {
             g_bridge->StartP2PAsync(result);
+          } else if (call.method_name() == "startSmartRoomMode") {
+            g_bridge->StartSmartRoomAsync(result);
+          } else if (call.method_name() == "startBaseMode") {
+            g_bridge->StartBaseModeAsync(result);
           } else if (call.method_name() == "startContinuousMeasurement") {
             g_bridge->StartTrackingAsync(result);
           } else if (call.method_name() == "stopContinuousMeasurement") {

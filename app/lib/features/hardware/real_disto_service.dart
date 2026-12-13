@@ -457,6 +457,22 @@ class RealDistoService extends DistoHardwareService {
   }
 
   @override
+  Future<void> startSmartRoomMode() async {
+    if (!_status.isConnected) return;
+    DiagnosticsService.instance
+        .log('BLE', 'Activation Smart Room sur Leica (raiseEvent 200)...');
+    await _methodChannel.invokeMethod('startSmartRoomMode');
+  }
+
+  @override
+  Future<void> startBaseMode() async {
+    if (!_status.isConnected) return;
+    DiagnosticsService.instance
+        .log('BLE', 'Activation Mode Normal / Plan Classique sur Leica (raiseEvent 300)...');
+    await _methodChannel.invokeMethod('startBaseMode');
+  }
+
+  @override
   Future<RawDistoMeasurement> measureManual({
     required double hzDeg,
     required double vDeg,
