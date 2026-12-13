@@ -552,7 +552,9 @@ class LeicaDistoPlugin(
                         lastDistM = dist
                     }
                     if (incl.isFinite() && kotlin.math.abs(incl) < 1000.0) {
-                        lastVDeg = if (inclUnit == 0) incl * RAD_TO_DEG else incl
+                        val inclDeg = if (inclUnit == 0) incl * RAD_TO_DEG else incl
+                        // IMU_BASIC inclination is 0°-centered elevation; convert to zenithal V (90° = horizontal).
+                        lastVDeg = 90.0 - inclDeg
                     }
                     if (dir.isFinite() && kotlin.math.abs(dir) < 1000.0) {
                         lastHzDeg = if (dirUnit == 0) dir * RAD_TO_DEG else dir

@@ -796,7 +796,11 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
               const double incl_deg = valid_incl
                   ? (incl_unit == 0 ? static_cast<double>(incl_rad) * kRadToDeg
                                     : static_cast<double>(incl_rad))
-                  : 90.0;
+                  : 0.0;
+              // IMU_BASIC inclination is elevation relative to horizontal (0° = flat,
+              // +90° = straight up, -90° = straight down), whereas DistoCAD Pro and
+              // IMU_P2P use zenithal angle V (90° = horizontal, 0° = up, 180° = down).
+              const double zenith_v_deg = 90.0 - incl_deg;
               const double dir_deg = valid_dir
                   ? (dir_unit == 0 ? static_cast<double>(dir_rad) * kRadToDeg
                                    : static_cast<double>(dir_rad))
@@ -807,7 +811,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                   self->last_dist_m_ = static_cast<double>(dist_m);
                 }
                 if (valid_incl) {
-                  self->last_v_deg_ = incl_deg;
+                  self->last_v_deg_ = zenith_v_deg;
                 }
                 if (valid_dir) {
                   self->last_hz_deg_ = dir_deg;

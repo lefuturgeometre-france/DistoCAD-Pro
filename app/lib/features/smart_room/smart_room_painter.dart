@@ -7,6 +7,18 @@ import '../../src/rust/math/smart_room.dart';
 import '../settings/settings_service.dart';
 import 'smart_room_models.dart';
 
+class SnapGuide {
+  final Offset fromWorld;
+  final Offset toWorld;
+  final Offset? snapPointWorld;
+
+  const SnapGuide({
+    required this.fromWorld,
+    required this.toWorld,
+    this.snapPointWorld,
+  });
+}
+
 class SmartRoomPainter extends CustomPainter {
   final List<SmartRoomModel> rooms;
   final Map<String, RoomMetricsDto> metricsByRoom;
@@ -15,6 +27,7 @@ class SmartRoomPainter extends CustomPainter {
   final double? nextPreviewHeadingDeg;
   final List<Offset> activeSketchVertices;
   final Offset? hoverSketchWorld;
+  final List<SnapGuide> snapGuides;
   final List<MeasuredPointDto> p2pOverlayPoints;
   final bool showP2PLayer;
   final bool showSmartRoomLayer;
@@ -33,6 +46,7 @@ class SmartRoomPainter extends CustomPainter {
     this.nextPreviewHeadingDeg,
     required this.activeSketchVertices,
     this.hoverSketchWorld,
+    this.snapGuides = const [],
     required this.p2pOverlayPoints,
     required this.showP2PLayer,
     required this.showSmartRoomLayer,
@@ -105,92 +119,159 @@ class SmartRoomPainter extends CustomPainter {
           ..style = PaintingStyle.fill,
       );
 
-      // Draw walls & openings
+      // Draw architectural walls & openings
+      final bgColor = dark ? const Color(0xFF0B131E) : Colors.grey.shade100;
       for (int i = 0; i < room.walls.length; i++) {
         final w = room.walls[i];
         final p1 = _toScreen(w.x1, w.y1, size);
         final p2 = _toScreen(w.x2, w.y2, size);
         final isSelWall = isSelectedRoom && selectedWallIndex == i;
+        final seg = p2 - p1;
+        final segPx = seg.distance;
+        final thickPx = (w.thicknessM * scale).clamp(4.0, 24.0);
 
-        final wallPaint = Paint()
-          ..color = isSelWall
-              ? Colors.amberAccent
-              : (w.isMeasured
-                  ? (dark ? Colors.white : Colors.black87)
-                  : Colors.orangeAccent)
-          ..strokeWidth = (w.thicknessM * scale).clamp(3.0, 14.0)
-          ..strokeCap = StrokeCap.round;
+        if (segPx > 1e-2) {
+          final u = seg / segPx;
+          final n = Offset(-u.dy, u.dx);
+          final halfT = thickPx / 2.0;
 
-        canvas.drawLine(p1, p2, wallPaint);
+          final wallQuad = Path()
+            ..moveTo(p1.dx + n.dx * halfT, p1.dy + n.dy * halfT)
+            ..lineTo(p2.dx + n.dx * halfT, p2.dy + n.dy * halfT)
+            ..lineTo(p2.dx - n.dx * halfT, p2.dy - n.dy * halfT)
+            ..lineTo(p1.dx - n.dx * halfT, p1.dy - n.dy * halfT)
+            ..close();
 
-        // Wall length label
-        final mid = Offset((p1.dx + p2.dx) / 2, (p1.dy + p2.dy) / 2);
-        final lenText = settings.formatLength(w.lengthM);
-        _drawText(
-          canvas,
-          w.note.isNotEmpty ? '$lenText 📝' : lenText,
-          mid + const Offset(0, -12),
-          color: isSelWall
-              ? Colors.amberAccent
-              : (dark ? Colors.cyanAccent : Colors.blue.shade900),
-          fontSize: 11,
-          bold: true,
-        );
+          final fillCol = isSelWall
+              ? Colors.amber.withValues(alpha: 0.45)
+              : (w.wallType == 'cloison'
+                  ? (dark
+                      ? Colors.blueGrey.shade400
+                      : Colors.blueGrey.shade300)
+                  : (dark ? const Color(0xFFCBD5E1) : const Color(0xFF1E293B)));
+          canvas.drawPath(
+              wallQuad,
+              Paint()
+                ..color = fillCol
+                ..style = PaintingStyle.fill);
+          canvas.drawPath(
+            wallQuad,
+            Paint()
+              ..color = isSelWall
+                  ? Colors.amberAccent
+                  : (w.isMeasured
+                      ? (dark ? Colors.white : Colors.black87)
+                      : Colors.orangeAccent)
+              ..strokeWidth = isSelWall ? 2.0 : 1.2
+              ..style = PaintingStyle.stroke,
+          );
 
-        // Openings (doors, windows, remarks)
-        final wallLen = w.lengthM;
-        if (wallLen > 1e-4) {
-          final ux = (p2.dx - p1.dx) / wallLen;
-          final uy = (p2.dy - p1.dy) / wallLen;
-          final nx = -uy;
-          final ny = ux;
-          for (final op in w.openings) {
-            final t0 = op.offsetFromStartM.clamp(0.0, wallLen);
-            final t1 = (op.offsetFromStartM + op.widthM).clamp(0.0, wallLen);
-            final o1 = Offset(p1.dx + ux * t0, p1.dy + uy * t0);
-            final o2 = Offset(p1.dx + ux * t1, p1.dy + uy * t1);
+          // Architectural exterior dimension line with tick marks
+          final dimOffset = n * (halfT + 14.0);
+          final d1 = p1 + dimOffset;
+          final d2 = p2 + dimOffset;
+          final dimPaint = Paint()
+            ..color = (isSelWall
+                    ? Colors.amberAccent
+                    : (dark ? Colors.cyanAccent : Colors.blue.shade800))
+                .withValues(alpha: 0.75)
+            ..strokeWidth = 1.0;
+          canvas.drawLine(d1, d2, dimPaint);
+          canvas.drawLine(d1 - n * 4, d1 + n * 4, dimPaint);
+          canvas.drawLine(d2 - n * 4, d2 + n * 4, dimPaint);
 
-            if (op.kind.startsWith('door')) {
-              canvas.drawLine(
-                o1,
-                o2,
-                Paint()
-                  ..color = dark ? const Color(0xFF0F172A) : Colors.white
-                  ..strokeWidth = 6,
-              );
-              final rPx = (op.widthM * scale).clamp(8.0, 120.0);
-              final sign = op.swingInward ? 1.0 : -1.0;
-              final hinge = op.hingeLeft ? o1 : o2;
-              final leafEnd = Offset(
-                hinge.dx + (nx / scale) * sign * rPx,
-                hinge.dy + (ny / scale) * sign * rPx,
-              );
-              canvas.drawLine(
-                hinge,
-                leafEnd,
-                Paint()
-                  ..color = Colors.lightGreenAccent
-                  ..strokeWidth = 2,
-              );
-            } else if (op.kind == 'window' || op.kind == 'bay_window') {
-              canvas.drawLine(
-                o1,
-                o2,
-                Paint()
-                  ..color = Colors.lightBlueAccent
-                  ..strokeWidth = 5,
-              );
-            } else {
-              // Remark pin
-              canvas.drawCircle(
-                o1,
-                5,
-                Paint()..color = Colors.pinkAccent,
-              );
-              _drawText(canvas, op.label, o1 + const Offset(6, -6),
-                  color: Colors.pinkAccent, fontSize: 10);
+          final lenText = settings.formatLength(w.lengthM);
+          _drawText(
+            canvas,
+            w.note.isNotEmpty ? '$lenText 📝' : lenText,
+            Offset((d1.dx + d2.dx) / 2, (d1.dy + d2.dy) / 2) + n * 10.0,
+            color: isSelWall
+                ? Colors.amberAccent
+                : (dark ? Colors.cyanAccent : Colors.blue.shade900),
+            fontSize: 10.5,
+            bold: true,
+            alignCenter: true,
+          );
+
+          // Openings (architectural door swing arcs, double-pane windows, remarks)
+          final wallLen = w.lengthM;
+          if (wallLen > 1e-4) {
+            for (final op in w.openings) {
+              final t0 = op.offsetFromStartM.clamp(0.0, wallLen);
+              final t1 = (op.offsetFromStartM + op.widthM).clamp(0.0, wallLen);
+              final o1 = p1 + u * (t0 * scale);
+              final o2 = p1 + u * (t1 * scale);
+
+              if (op.kind.startsWith('door')) {
+                // Cut wall gap
+                canvas.drawLine(
+                  o1,
+                  o2,
+                  Paint()
+                    ..color = bgColor
+                    ..strokeWidth = thickPx + 2.0,
+                );
+                final rPx = ((t1 - t0) * scale).clamp(8.0, 140.0);
+                final sign = op.swingInward ? 1.0 : -1.0;
+                final doorPaint = Paint()
+                  ..color = dark ? Colors.lightGreenAccent : Colors.green.shade800
+                  ..strokeWidth = 1.8
+                  ..style = PaintingStyle.stroke;
+
+                if (op.kind == 'door_sliding') {
+                  canvas.drawLine(
+                    o1 + n * (halfT * 0.4),
+                    o2 + n * (halfT * 0.4),
+                    doorPaint..strokeWidth = 2.5,
+                  );
+                } else if (op.kind == 'door_double') {
+                  final halfR = rPx / 2.0;
+                  final midO = Offset((o1.dx + o2.dx) / 2, (o1.dy + o2.dy) / 2);
+                  _drawDoorSwing(canvas, o1, midO, n * sign, halfR, doorPaint);
+                  _drawDoorSwing(canvas, o2, midO, n * sign, halfR, doorPaint);
+                } else {
+                  final hinge = op.hingeLeft ? o1 : o2;
+                  final latch = op.hingeLeft ? o2 : o1;
+                  _drawDoorSwing(canvas, hinge, latch, n * sign, rPx, doorPaint);
+                }
+              } else if (op.kind == 'window' || op.kind == 'bay_window') {
+                canvas.drawLine(
+                  o1,
+                  o2,
+                  Paint()
+                    ..color = bgColor
+                    ..strokeWidth = thickPx + 1.5,
+                );
+                final winPaint = Paint()
+                  ..color = dark ? Colors.lightBlueAccent : Colors.blue.shade700
+                  ..strokeWidth = 1.5;
+                canvas.drawLine(o1 + n * (halfT * 0.45), o2 + n * (halfT * 0.45), winPaint);
+                canvas.drawLine(o1 - n * (halfT * 0.45), o2 - n * (halfT * 0.45), winPaint);
+                canvas.drawLine(o1 + n * halfT, o1 - n * halfT, winPaint);
+                canvas.drawLine(o2 + n * halfT, o2 - n * halfT, winPaint);
+              } else {
+                canvas.drawCircle(o1, 5, Paint()..color = Colors.pinkAccent);
+                _drawText(canvas, op.label, o1 + const Offset(6, -6),
+                    color: Colors.pinkAccent, fontSize: 10);
+              }
             }
           }
+        }
+      }
+
+      // Corner handles on selected room (for dragging vertices)
+      if (isSelectedRoom) {
+        for (final w in room.walls) {
+          final c = _toScreen(w.x1, w.y1, size);
+          canvas.drawCircle(c, 5.5, Paint()..color = Colors.amberAccent);
+          canvas.drawCircle(
+            c,
+            5.5,
+            Paint()
+              ..color = Colors.black87
+              ..strokeWidth = 1.5
+              ..style = PaintingStyle.stroke,
+          );
         }
       }
 
@@ -384,6 +465,59 @@ class SmartRoomPainter extends CustomPainter {
         );
       }
     }
+
+    // Magnetic snap alignment guides
+    for (final g in snapGuides) {
+      final s1 = _toScreen(g.fromWorld.dx, g.fromWorld.dy, size);
+      final s2 = _toScreen(g.toWorld.dx, g.toWorld.dy, size);
+      _drawDashedLine(
+        canvas,
+        s1,
+        s2,
+        Paint()
+          ..color = Colors.cyanAccent
+          ..strokeWidth = 1.6,
+      );
+      if (g.snapPointWorld != null) {
+        final sp = _toScreen(g.snapPointWorld!.dx, g.snapPointWorld!.dy, size);
+        canvas.drawCircle(
+          sp,
+          8.0,
+          Paint()
+            ..color = Colors.amberAccent
+            ..strokeWidth = 2.0
+            ..style = PaintingStyle.stroke,
+        );
+      }
+    }
+  }
+
+  void _drawDoorSwing(
+    Canvas canvas,
+    Offset hinge,
+    Offset latch,
+    Offset normalDir,
+    double radiusPx,
+    Paint paint,
+  ) {
+    final openEnd = hinge + normalDir * radiusPx;
+    canvas.drawLine(hinge, openEnd, paint);
+    final aStart = math.atan2(latch.dy - hinge.dy, latch.dx - hinge.dx);
+    final aEnd = math.atan2(openEnd.dy - hinge.dy, openEnd.dx - hinge.dx);
+    var sweep = aEnd - aStart;
+    while (sweep > math.pi) {
+      sweep -= 2 * math.pi;
+    }
+    while (sweep < -math.pi) {
+      sweep += 2 * math.pi;
+    }
+    canvas.drawArc(
+      Rect.fromCircle(center: hinge, radius: radiusPx),
+      aStart,
+      sweep,
+      false,
+      paint..strokeWidth = 1.2,
+    );
   }
 
   void _drawText(

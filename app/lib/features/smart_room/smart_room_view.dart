@@ -14,7 +14,15 @@ import '../settings/settings_service.dart';
 import 'smart_room_models.dart';
 import 'smart_room_painter.dart';
 
-enum PlanSimpleTool { select, drawWall, addRoom, opening, note, eraser }
+enum PlanSimpleTool {
+  select,
+  moveRoom,
+  drawWall,
+  addRoom,
+  opening,
+  note,
+  eraser,
+}
 
 class _GuidedWallEntry {
   double lengthM;
@@ -43,8 +51,14 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   bool _isPlanSimpleMode = false;
   bool _isSketching = false;
   PlanSimpleTool _planTool = PlanSimpleTool.drawWall;
+  bool _magneticSnap = true;
   final List<Offset> _sketchVertices = [];
   Offset? _hoverSketchWorld;
+  List<SnapGuide> _snapGuides = [];
+  String? _draggingRoomId;
+  int? _draggingVertexIndex;
+  List<(double, double, double, double)>? _dragOrigWallCoords;
+  Offset _dragAccumDelta = Offset.zero;
 
   double _pendingCeilingHeightM = 2.50;
   double? _lastGuidedHz;
@@ -410,7 +424,269 @@ class _SmartRoomViewState extends State<SmartRoomView> {
           _saveRoom(room);
         }
       }
+      return;
     }
+
+    // Also allow clicking inside a room polygon to select it
+    for (final room in _rooms) {
+      if (room.walls.length < 3) continue;
+      if (_pointInRoom(w, room)) {
+        setState(() {
+          _selectedRoomId = room.id;
+          _selectedWallIndex = null;
+        });
+        return;
+      }
+    }
+  }
+
+  bool _pointInRoom(Offset p, SmartRoomModel room) {
+    bool inside = false;
+    for (final wall in room.walls) {
+      final xi = wall.x1, yi = wall.y1;
+      final xj = wall.x2, yj = wall.y2;
+      final intersect = ((yi > p.dy) != (yj > p.dy)) &&
+          (p.dx < (xj - xi) * (p.dy - yi) / ((yj - yi) == 0 ? 1e-9 : (yj - yi)) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  void _handlePanStart(Offset localPos, Size size) {
+    final w = _screenToWorld(localPos, size);
+    _dragOrigWallCoords = null;
+    _draggingRoomId = null;
+    _draggingVertexIndex = null;
+    _dragAccumDelta = Offset.zero;
+
+    // 1. Check corner handle drag on selected room (in select mode)
+    if (_planTool == PlanSimpleTool.select && _selectedRoom != null) {
+      final r = _selectedRoom!;
+      for (int i = 0; i < r.walls.length; i++) {
+        final corner = Offset(r.walls[i].x1, r.walls[i].y1);
+        if ((corner - w).distance < 0.35) {
+          _draggingRoomId = r.id;
+          _draggingVertexIndex = i;
+          return;
+        }
+      }
+    }
+
+    // 2. Check room drag (always in moveRoom tool, or inside selected room in select mode)
+    if (_planTool == PlanSimpleTool.moveRoom || _planTool == PlanSimpleTool.select) {
+      for (final room in _rooms.reversed) {
+        if (room.layerType == 'smart_room' && !_showSmartRoom) continue;
+        if (room.layerType == 'plan_simple' && !_showPlanSimple) continue;
+        if (room.walls.length < 3) continue;
+        final canDrag = _planTool == PlanSimpleTool.moveRoom ||
+            room.id == _selectedRoomId;
+        if (canDrag && _pointInRoom(w, room)) {
+          setState(() {
+            _selectedRoomId = room.id;
+            _draggingRoomId = room.id;
+            _dragOrigWallCoords = room.walls
+                .map((wl) => (wl.x1, wl.y1, wl.x2, wl.y2))
+                .toList();
+          });
+          return;
+        }
+      }
+    }
+  }
+
+  void _handlePanUpdate(DragUpdateDetails d) {
+    final deltaWorld = Offset(d.delta.dx / _scale, -d.delta.dy / _scale);
+
+    // Dragging a vertex corner handle
+    if (_draggingRoomId != null && _draggingVertexIndex != null) {
+      final rIdx = _rooms.indexWhere((r) => r.id == _draggingRoomId);
+      if (rIdx >= 0) {
+        final room = _rooms[rIdx];
+        final vIdx = _draggingVertexIndex!;
+        final prevIdx = (vIdx - 1 + room.walls.length) % room.walls.length;
+        var nextPos = Offset(room.walls[vIdx].x1, room.walls[vIdx].y1) + deltaWorld;
+        final guides = <SnapGuide>[];
+
+        if (_magneticSnap) {
+          // Snap to other corners (within 0.28m)
+          for (final other in _rooms) {
+            for (int j = 0; j < other.walls.length; j++) {
+              if (other.id == room.id && j == vIdx) continue;
+              final oc = Offset(other.walls[j].x1, other.walls[j].y1);
+              if ((oc - nextPos).distance < 0.28) {
+                nextPos = oc;
+                guides.add(SnapGuide(fromWorld: oc, toWorld: oc, snapPointWorld: oc));
+                break;
+              }
+            }
+          }
+          // Snap orthogonal X/Y to adjacent vertices
+          final adjA = Offset(room.walls[prevIdx].x1, room.walls[prevIdx].y1);
+          final adjB = Offset(room.walls[vIdx].x2, room.walls[vIdx].y2);
+          for (final adj in [adjA, adjB]) {
+            if ((nextPos.dx - adj.dx).abs() < 0.12) {
+              nextPos = Offset(adj.dx, nextPos.dy);
+              guides.add(SnapGuide(fromWorld: adj, toWorld: nextPos));
+            }
+            if ((nextPos.dy - adj.dy).abs() < 0.12) {
+              nextPos = Offset(nextPos.dx, adj.dy);
+              guides.add(SnapGuide(fromWorld: adj, toWorld: nextPos));
+            }
+          }
+        }
+
+        setState(() {
+          room.walls[vIdx].x1 = nextPos.dx;
+          room.walls[vIdx].y1 = nextPos.dy;
+          room.walls[prevIdx].x2 = nextPos.dx;
+          room.walls[prevIdx].y2 = nextPos.dy;
+          _snapGuides = guides;
+        });
+        return;
+      }
+    }
+
+    // Dragging an entire room with magnetic snapping
+    if (_draggingRoomId != null && _dragOrigWallCoords != null) {
+      final rIdx = _rooms.indexWhere((r) => r.id == _draggingRoomId);
+      if (rIdx >= 0) {
+        final room = _rooms[rIdx];
+        _dragAccumDelta += deltaWorld;
+        var applied = _dragAccumDelta;
+        final guides = <SnapGuide>[];
+
+        if (_magneticSnap) {
+          double bestCornerDist = 0.35;
+          Offset? cornerSnapDelta;
+          Offset? cornerSnapTarget;
+
+          for (final ow in _dragOrigWallCoords!) {
+            final c = Offset(ow.$1 + _dragAccumDelta.dx, ow.$2 + _dragAccumDelta.dy);
+            for (final other in _rooms) {
+              if (other.id == room.id) continue;
+              for (final ew in other.walls) {
+                final tc = Offset(ew.x1, ew.y1);
+                final dist = (tc - c).distance;
+                if (dist < bestCornerDist) {
+                  bestCornerDist = dist;
+                  cornerSnapDelta = tc - Offset(ow.$1, ow.$2);
+                  cornerSnapTarget = tc;
+                }
+              }
+            }
+          }
+
+          if (cornerSnapDelta != null && cornerSnapTarget != null) {
+            applied = cornerSnapDelta;
+            guides.add(SnapGuide(
+              fromWorld: cornerSnapTarget,
+              toWorld: cornerSnapTarget,
+              snapPointWorld: cornerSnapTarget,
+            ));
+          } else {
+            // Axis X / Y alignment snap to other rooms
+            double? snapDx;
+            double? snapDy;
+            double bestX = 0.22;
+            double bestY = 0.22;
+            Offset? gx1, gx2, gy1, gy2;
+            for (final ow in _dragOrigWallCoords!) {
+              final cx = ow.$1 + _dragAccumDelta.dx;
+              final cy = ow.$2 + _dragAccumDelta.dy;
+              for (final other in _rooms) {
+                if (other.id == room.id) continue;
+                for (final ew in other.walls) {
+                  if ((ew.x1 - cx).abs() < bestX) {
+                    bestX = (ew.x1 - cx).abs();
+                    snapDx = ew.x1 - ow.$1;
+                    gx1 = Offset(ew.x1, ew.y1);
+                    gx2 = Offset(ew.x1, cy);
+                  }
+                  if ((ew.y1 - cy).abs() < bestY) {
+                    bestY = (ew.y1 - cy).abs();
+                    snapDy = ew.y1 - ow.$2;
+                    gy1 = Offset(ew.x1, ew.y1);
+                    gy2 = Offset(cx, ew.y1);
+                  }
+                }
+              }
+            }
+            if (snapDx != null && gx1 != null && gx2 != null) {
+              applied = Offset(snapDx, applied.dy);
+              guides.add(SnapGuide(fromWorld: gx1, toWorld: gx2));
+            }
+            if (snapDy != null && gy1 != null && gy2 != null) {
+              applied = Offset(applied.dx, snapDy);
+              guides.add(SnapGuide(fromWorld: gy1, toWorld: gy2));
+            }
+          }
+        }
+
+        setState(() {
+          for (int i = 0; i < room.walls.length; i++) {
+            final ow = _dragOrigWallCoords![i];
+            room.walls[i].x1 = ow.$1 + applied.dx;
+            room.walls[i].y1 = ow.$2 + applied.dy;
+            room.walls[i].x2 = ow.$3 + applied.dx;
+            room.walls[i].y2 = ow.$4 + applied.dy;
+          }
+          _snapGuides = guides;
+        });
+        return;
+      }
+    }
+
+    // Default: pan canvas
+    setState(() => _pan += d.delta);
+  }
+
+  Future<void> _handlePanEnd() async {
+    final movedRoomId = _draggingRoomId;
+    setState(() {
+      _draggingRoomId = null;
+      _draggingVertexIndex = null;
+      _dragOrigWallCoords = null;
+      _dragAccumDelta = Offset.zero;
+      _snapGuides = [];
+    });
+    if (movedRoomId != null) {
+      final idx = _rooms.indexWhere((r) => r.id == movedRoomId);
+      if (idx >= 0) {
+        await _saveRoom(_rooms[idx]);
+      }
+    }
+  }
+
+  Future<void> _rotateSelectedRoom(double angleDeg) async {
+    final room = _selectedRoom;
+    if (room == null || room.walls.isEmpty) return;
+    double cx = 0, cy = 0;
+    for (final w in room.walls) {
+      cx += w.x1;
+      cy += w.y1;
+    }
+    cx /= room.walls.length;
+    cy /= room.walls.length;
+    final rad = angleDeg * math.pi / 180.0;
+    final cosA = math.cos(rad);
+    final sinA = math.sin(rad);
+    (double, double) rot(double x, double y) {
+      final dx = x - cx;
+      final dy = y - cy;
+      return (cx + dx * cosA - dy * sinA, cy + dx * sinA + dy * cosA);
+    }
+
+    setState(() {
+      for (final w in room.walls) {
+        final p1 = rot(w.x1, w.y1);
+        final p2 = rot(w.x2, w.y2);
+        w.x1 = p1.$1;
+        w.y1 = p1.$2;
+        w.x2 = p2.$1;
+        w.y2 = p2.$2;
+      }
+    });
+    await _saveRoom(room);
   }
 
   double _distPointToSeg(Offset p, Offset a, Offset b) {
@@ -1147,6 +1423,9 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                     setState(() {
                       _isPlanSimpleMode = s.first;
                       _isSketching = s.first;
+                      if (!s.first) {
+                        _planTool = PlanSimpleTool.select;
+                      }
                     });
                     if (s.first) {
                       widget.hardware.startBaseMode().catchError((_) {});
@@ -1204,6 +1483,9 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                                       value: PlanSimpleTool.select,
                                       label: Text('Sélect.')),
                                   ButtonSegment(
+                                      value: PlanSimpleTool.moveRoom,
+                                      label: Text('Déplacer')),
+                                  ButtonSegment(
                                       value: PlanSimpleTool.drawWall,
                                       label: Text('Tracer Mur')),
                                   ButtonSegment(
@@ -1230,6 +1512,26 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                                   }
                                 }),
                               ),
+                              FilterChip(
+                                label: const Text('Aimant'),
+                                avatar: const Icon(Icons.attractions, size: 15),
+                                selected: _magneticSnap,
+                                onSelected: (v) =>
+                                    setState(() => _magneticSnap = v),
+                              ),
+                              if (room != null) ...[
+                                IconButton(
+                                  tooltip: 'Pivoter pièce -90°',
+                                  onPressed: () => _rotateSelectedRoom(90),
+                                  icon: const Icon(Icons.rotate_left, size: 18),
+                                ),
+                                IconButton(
+                                  tooltip: 'Pivoter pièce +90°',
+                                  onPressed: () => _rotateSelectedRoom(-90),
+                                  icon:
+                                      const Icon(Icons.rotate_right, size: 18),
+                                ),
+                              ],
                               OutlinedButton.icon(
                                 onPressed: () => setState(() {
                                   _pan = Offset.zero;
@@ -1336,8 +1638,10 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                           child: GestureDetector(
                             onTapUp: (d) =>
                                 _handleCanvasTap(d.localPosition, box.biggest),
-                            onPanUpdate: (d) =>
-                                setState(() => _pan += d.delta),
+                            onPanStart: (d) =>
+                                _handlePanStart(d.localPosition, box.biggest),
+                            onPanUpdate: _handlePanUpdate,
+                            onPanEnd: (_) => _handlePanEnd(),
                             child: Container(
                               color: dark
                                   ? const Color(0xFF0B131E)
@@ -1354,6 +1658,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                                       : null,
                                   activeSketchVertices: _sketchVertices,
                                   hoverSketchWorld: _hoverSketchWorld,
+                                  snapGuides: _snapGuides,
                                   p2pOverlayPoints: widget.controller.points,
                                   showP2PLayer: _showP2P,
                                   showSmartRoomLayer: _showSmartRoom,
