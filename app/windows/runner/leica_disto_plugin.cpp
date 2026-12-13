@@ -789,11 +789,28 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
               if (buf.size() >= 18) std::memcpy(&dir_unit, buf.data() + 16, 2);
               if (buf.size() >= 20) std::memcpy(&flags, buf.data() + 18, 2);
 
+              constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
               const bool valid_dist = std::isfinite(dist_m) && dist_m > 0.0f && dist_m < 1000.0f;
+              const bool valid_incl = std::isfinite(incl_rad) && std::abs(incl_rad) < 1000.0f;
+              const bool valid_dir = std::isfinite(dir_rad) && std::abs(dir_rad) < 1000.0f;
+              const double incl_deg = valid_incl
+                  ? (incl_unit == 0 ? static_cast<double>(incl_rad) * kRadToDeg
+                                    : static_cast<double>(incl_rad))
+                  : 90.0;
+              const double dir_deg = valid_dir
+                  ? (dir_unit == 0 ? static_cast<double>(dir_rad) * kRadToDeg
+                                   : static_cast<double>(dir_rad))
+                  : 0.0;
               {
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
                 if (valid_dist) {
                   self->last_dist_m_ = static_cast<double>(dist_m);
+                }
+                if (valid_incl) {
+                  self->last_v_deg_ = incl_deg;
+                }
+                if (valid_dir) {
+                  self->last_hz_deg_ = dir_deg;
                 }
               }
               self->EmitBleDbg("IMU_BASIC: Di=" + std::to_string(dist_m) +
@@ -811,12 +828,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                 allow_fallback =
                     !self->has_tilt_ || self->tilt_source_ != "quaternion";
               }
-              if (allow_fallback && std::isfinite(incl_rad) && valid_dist) {
-                const double incl_deg =
-                    incl_unit == 0
-                        ? static_cast<double>(incl_rad) * 180.0 /
-                              3.14159265358979323846
-                        : static_cast<double>(incl_rad);
+              if (allow_fallback && valid_incl && valid_dist) {
                 self->SetTilt(0.0, NormalizeTiltAxisDeg(incl_deg), "inclination");
               }
               self->EmitTelemetry();

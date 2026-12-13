@@ -547,14 +547,15 @@ class LeicaDistoPlugin(
                     val incl = bb.getFloat(4).toDouble()
                     val dir = bb.getFloat(8).toDouble()
                     val inclUnit = if (bytes.size >= 16) bb.getShort(14).toInt() else 0
-                    if (dist.isFinite() && dist > 0.0) {
+                    val dirUnit = if (bytes.size >= 18) bb.getShort(16).toInt() else 0
+                    if (dist.isFinite() && dist > 0.0 && dist < 1000.0) {
                         lastDistM = dist
                     }
-                    if (incl.isFinite()) {
+                    if (incl.isFinite() && kotlin.math.abs(incl) < 1000.0) {
                         lastVDeg = if (inclUnit == 0) incl * RAD_TO_DEG else incl
                     }
-                    if (dir.isFinite()) {
-                        lastHzDeg = dir * RAD_TO_DEG
+                    if (dir.isFinite() && kotlin.math.abs(dir) < 1000.0) {
+                        lastHzDeg = if (dirUnit == 0) dir * RAD_TO_DEG else dir
                     }
                     // One-axis fallback only: never overwrite the DST 360 level.
                     if (incl.isFinite() && dist > 0.0 && lastVDeg.isFinite() &&

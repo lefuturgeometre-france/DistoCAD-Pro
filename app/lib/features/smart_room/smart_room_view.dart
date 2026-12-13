@@ -46,11 +46,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   final List<Offset> _sketchVertices = [];
   Offset? _hoverSketchWorld;
 
-  bool _clockwise = true;
-  double _nextTurnDeg = 90.0;
   double _pendingCeilingHeightM = 2.50;
   double? _lastGuidedHz;
-  bool _waitingCeilingShot = false;
   final List<_GuidedWallEntry> _guidedEntries = [];
   int? _remeasureGuidedIndex;
   final _hidInputCtrl = TextEditingController();
@@ -165,8 +162,11 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     for (int i = 0; i < _guidedEntries.length; i++) {
       if (i > 0) headingDeg += _guidedEntries[i].angleDeg;
     }
-    if (_guidedEntries.isNotEmpty) {
-      headingDeg += _nextTurnDeg;
+    if (_guidedEntries.isNotEmpty && _lastGuidedHz != null) {
+      headingDeg +=
+          _signedDeltaHz(_lastGuidedHz!, widget.hardware.latestTelemetry.hzDeg);
+    } else if (_guidedEntries.isNotEmpty) {
+      headingDeg += 90.0;
     }
     return headingDeg;
   }
@@ -218,8 +218,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
     // 1. Vertical ceiling shot detection (elevation >= 70° from horizontal)
     final isVertical = (90.0 - m.vDeg).abs() >= 70.0;
-    if (_waitingCeilingShot || isVertical) {
-      _waitingCeilingShot = false;
+    if (isVertical) {
       await _applyCeilingHeight(m.slopeDistM);
       return;
     }
@@ -245,15 +244,13 @@ class _SmartRoomViewState extends State<SmartRoomView> {
           double ang;
           if (_guidedEntries.isEmpty) {
             ang = 0.0;
-          } else if (widget.hardware.status.dst360Attached &&
-              _lastGuidedHz != null) {
+          } else if (_lastGuidedHz != null) {
             ang = _signedDeltaHz(_lastGuidedHz!, m.hzDeg);
           } else {
-            ang = _nextTurnDeg;
+            ang = 90.0;
           }
           _lastGuidedHz = m.hzDeg;
           _guidedEntries.add(_GuidedWallEntry(lengthM: dist, angleDeg: ang));
-          _nextTurnDeg = _clockwise ? 90.0 : -90.0;
         }
       });
     }
@@ -432,8 +429,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     final lenCtrl = TextEditingController(
         text: (existing?.lengthM ?? 4.0).toStringAsFixed(3));
     final angCtrl = TextEditingController(
-      text: (existing?.angleDeg ??
-              (_guidedEntries.isEmpty ? 0.0 : _nextTurnDeg))
+      text: (existing?.angleDeg ?? (_guidedEntries.isEmpty ? 0.0 : 90.0))
           .toStringAsFixed(1),
     );
     await showDialog(
@@ -1384,60 +1380,12 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   padding: const EdgeInsets.all(10),
                   children: [
                     if (!_isPlanSimpleMode) ...[
-                      Text('Smart Room — Direction & Plafond',
+                      Text('Smart Room — Mesure auto (angles & plafond DISTO)',
                           style: Theme.of(context).textTheme.titleSmall),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: () => setState(() {
-                              _clockwise = false;
-                              _nextTurnDeg = -90.0;
-                            }),
-                            icon: const Icon(Icons.turn_left, size: 16),
-                            label: Text(
-                              '↰ Gauche (-90°)',
-                              style: TextStyle(
-                                fontWeight: _nextTurnDeg < 0
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                              ),
-                            ),
-                          ),
-                          FilledButton.tonalIcon(
-                            onPressed: () => setState(() {
-                              _clockwise = true;
-                              _nextTurnDeg = 90.0;
-                            }),
-                            icon: const Icon(Icons.turn_right, size: 16),
-                            label: Text(
-                              '↱ Droite (+90°)',
-                              style: TextStyle(
-                                fontWeight: _nextTurnDeg > 0
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                              ),
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () async {
-                              setState(() => _waitingCeilingShot = true);
-                              try {
-                                await widget.hardware
-                                    .triggerSingleMeasurement();
-                              } catch (_) {}
-                            },
-                            icon: const Icon(Icons.vertical_align_top, size: 16),
-                            label: Text(
-                                '⭡ Plafond (${_pendingCeilingHeightM.toStringAsFixed(2)}m)'),
-                          ),
-                          ActionChip(
-                            label: const Text('Angle libre'),
-                            onPressed: () => _showAddOrEditGuidedWallDialog(),
-                          ),
-                        ],
+                      const SizedBox(height: 4),
+                      Text(
+                        'Plafond : ${_pendingCeilingHeightM.toStringAsFixed(2)} m  •  Hz : ${widget.hardware.latestTelemetry.hzDeg.toStringAsFixed(1)}°  •  V : ${widget.hardware.latestTelemetry.vDeg.toStringAsFixed(1)}°',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 6),
                       Wrap(
