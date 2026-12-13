@@ -141,6 +141,45 @@ class SmartRoomCeilingZoneModel {
       );
 }
 
+class SmartRoomDiagonalModel {
+  String id;
+  int fromCorner;
+  int toCorner;
+  double measuredLengthM;
+  double theoreticalLengthM;
+  double errorMm;
+
+  SmartRoomDiagonalModel({
+    required this.id,
+    required this.fromCorner,
+    required this.toCorner,
+    required this.measuredLengthM,
+    this.theoreticalLengthM = 0.0,
+    this.errorMm = 0.0,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'from_corner': fromCorner,
+        'to_corner': toCorner,
+        'measured_length_m': measuredLengthM,
+        'theoretical_length_m': theoreticalLengthM,
+        'error_mm': errorMm,
+      };
+
+  factory SmartRoomDiagonalModel.fromJson(Map<String, dynamic> j) =>
+      SmartRoomDiagonalModel(
+        id: j['id'] as String? ?? 'D1',
+        fromCorner: (j['from_corner'] as num?)?.toInt() ?? 0,
+        toCorner: (j['to_corner'] as num?)?.toInt() ?? 2,
+        measuredLengthM:
+            (j['measured_length_m'] as num?)?.toDouble() ?? 0.0,
+        theoreticalLengthM:
+            (j['theoretical_length_m'] as num?)?.toDouble() ?? 0.0,
+        errorMm: (j['error_mm'] as num?)?.toDouble() ?? 0.0,
+      );
+}
+
 class SmartRoomModel {
   String id;
   int surveyId;
@@ -149,6 +188,7 @@ class SmartRoomModel {
   double ceilingHeightM;
   List<SmartRoomWallModel> walls;
   List<SmartRoomCeilingZoneModel> ceilingZones;
+  List<SmartRoomDiagonalModel> diagonals;
   double closureErrorMm;
 
   SmartRoomModel({
@@ -159,9 +199,11 @@ class SmartRoomModel {
     this.ceilingHeightM = 2.50,
     List<SmartRoomWallModel>? walls,
     List<SmartRoomCeilingZoneModel>? ceilingZones,
+    List<SmartRoomDiagonalModel>? diagonals,
     this.closureErrorMm = 0.0,
   })  : walls = walls ?? [],
-        ceilingZones = ceilingZones ?? [];
+        ceilingZones = ceilingZones ?? [],
+        diagonals = diagonals ?? [];
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -171,6 +213,7 @@ class SmartRoomModel {
         'ceiling_height_m': ceilingHeightM,
         'walls': walls.map((w) => w.toJson()).toList(),
         'ceiling_zones': ceilingZones.map((z) => z.toJson()).toList(),
+        'diagonals': diagonals.map((d) => d.toJson()).toList(),
         'closure_error_mm': closureErrorMm,
       };
 
@@ -187,6 +230,10 @@ class SmartRoomModel {
         ceilingZones: (j['ceiling_zones'] as List<dynamic>? ?? [])
             .whereType<Map<String, dynamic>>()
             .map(SmartRoomCeilingZoneModel.fromJson)
+            .toList(),
+        diagonals: (j['diagonals'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(SmartRoomDiagonalModel.fromJson)
             .toList(),
         closureErrorMm: (j['closure_error_mm'] as num?)?.toDouble() ?? 0.0,
       );

@@ -42,11 +42,12 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   bool _isSketching = false;
   final List<Offset> _sketchVertices = [];
 
-  bool _useRealAngles = false;
   bool _clockwise = true;
   double _nextTurnDeg = 90.0;
   final List<_GuidedWallEntry> _guidedEntries = [];
   int? _remeasureGuidedIndex;
+  final _hidInputCtrl = TextEditingController();
+  final _hidFocusNode = FocusNode();
 
   bool _showP2P = true;
   bool _showSmartRoom = true;
@@ -72,6 +73,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   @override
   void dispose() {
     _measSub?.cancel();
+    _hidInputCtrl.dispose();
+    _hidFocusNode.dispose();
     super.dispose();
   }
 
@@ -128,9 +131,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
     for (int i = 0; i < _guidedEntries.length; i++) {
       final e = _guidedEntries[i];
-      if (_useRealAngles) {
-        headingDeg = e.angleDeg;
-      } else if (i > 0) {
+      if (i > 0) {
         headingDeg += e.angleDeg;
       }
       final rad = headingDeg * math.pi / 180.0;
@@ -157,7 +158,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     final dh = m.slopeDistM * math.sin(m.vDeg * math.pi / 180.0);
     final dist = dh > 0.01 ? dh : m.slopeDistM;
 
-    if (_waitingDistoForWall &&
+    if ((_waitingDistoForWall || _isPlanSimpleMode) &&
         _selectedRoom != null &&
         _selectedWallIndex != null) {
       _waitingDistoForWall = false;
@@ -170,14 +171,9 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         if (_remeasureGuidedIndex != null &&
             _remeasureGuidedIndex! < _guidedEntries.length) {
           _guidedEntries[_remeasureGuidedIndex!].lengthM = dist;
-          if (_useRealAngles) {
-            _guidedEntries[_remeasureGuidedIndex!].angleDeg = m.hzDeg;
-          }
           _remeasureGuidedIndex = null;
         } else {
-          final ang = _useRealAngles
-              ? m.hzDeg
-              : (_guidedEntries.isEmpty ? 0.0 : _nextTurnDeg);
+          final ang = _guidedEntries.isEmpty ? 0.0 : _nextTurnDeg;
           _guidedEntries.add(_GuidedWallEntry(lengthM: dist, angleDeg: ang));
           _nextTurnDeg = _clockwise ? 90.0 : -90.0;
         }
@@ -367,10 +363,9 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             const SizedBox(height: 8),
             TextField(
               controller: angCtrl,
-              decoration: InputDecoration(
-                labelText: _useRealAngles
-                    ? 'Azimut / Hz (°)'
-                    : 'Angle de rotation (+90° droite / -90° rentrant)',
+              decoration: const InputDecoration(
+                labelText:
+                    'Angle de rotation (+90° droite / -90° rentrant)',
               ),
               keyboardType: const TextInputType.numberWithOptions(
                   decimal: true, signed: true),
@@ -693,6 +688,130 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     );
   }
 
+  Future<void> _showAddDiagonalDialog() async {
+    final room = _selectedRoom;
+    if (room == null || room.walls.length < 3) return;
+    int c1 = 0;
+    int c2 = math.min(2, room.walls.length - 1);
+    final lenCtrl = TextEditingController();
+    double theoLen(int a, int b) {
+      final wa = room.walls[a];
+      final wb = room.walls[b];
+      return math.sqrt((wb.x1 - wa.x1) * (wb.x1 - wa.x1) +
+          (wb.y1 - wa.y1) * (wb.y1 - wa.y1));
+    }
+
+    lenCtrl.text = theoLen(c1, c2).toStringAsFixed(3);
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          final theo = theoLen(c1, c2);
+          final meas =
+              double.tryParse(lenCtrl.text.replaceAll(',', '.')) ?? theo;
+          final errMm = (meas - theo) * 1000.0;
+          return AlertDialog(
+            title: const Text('Ajouter une diagonale de contrôle'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: c1,
+                        decoration:
+                            const InputDecoration(labelText: 'Angle A'),
+                        items: List.generate(
+                          room.walls.length,
+                          (i) => DropdownMenuItem(
+                              value: i, child: Text('Angle ${i + 1}')),
+                        ),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setS(() {
+                              c1 = v;
+                              lenCtrl.text = theoLen(c1, c2).toStringAsFixed(3);
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: c2,
+                        decoration:
+                            const InputDecoration(labelText: 'Angle B'),
+                        items: List.generate(
+                          room.walls.length,
+                          (i) => DropdownMenuItem(
+                              value: i, child: Text('Angle ${i + 1}')),
+                        ),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setS(() {
+                              c2 = v;
+                              lenCtrl.text = theoLen(c1, c2).toStringAsFixed(3);
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: lenCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Diagonale mesurée (m)'),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setS(() {}),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Théorique : ${theo.toStringAsFixed(3)} m  |  Écart : ${errMm >= 0 ? "+" : ""}${errMm.toStringAsFixed(1)} mm',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: errMm.abs() <= 10.0 ? Colors.green : Colors.orange,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Annuler')),
+              FilledButton(
+                onPressed: c1 == c2
+                    ? null
+                    : () async {
+                        final mLen = double.tryParse(
+                                lenCtrl.text.replaceAll(',', '.')) ??
+                            theo;
+                        final tLen = theoLen(c1, c2);
+                        room.diagonals.add(SmartRoomDiagonalModel(
+                          id: 'D${room.diagonals.length + 1}',
+                          fromCorner: c1,
+                          toCorner: c2,
+                          measuredLengthM: mLen,
+                          theoreticalLengthM: tLen,
+                          errorMm: (mLen - tLen) * 1000.0,
+                        ));
+                        Navigator.pop(ctx);
+                        await _saveRoom(room);
+                      },
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showImportFromSurveyDialog() async {
     final target = widget.controller.activeSurvey;
     if (target == null) return;
@@ -894,6 +1013,28 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                                 onPressed: _showManualWallLengthDialog,
                                 child: const Text('Saisir longueur'),
                               ),
+                              SizedBox(
+                                width: 150,
+                                child: TextField(
+                                  controller: _hidInputCtrl,
+                                  focusNode: _hidFocusNode,
+                                  autofocus: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Clavier X4 (HID)',
+                                    hintText: 'Ex: 4.250 + Entrée',
+                                    isDense: true,
+                                  ),
+                                  onSubmitted: (val) async {
+                                    final d = double.tryParse(
+                                        val.trim().replaceAll(',', '.'));
+                                    _hidInputCtrl.clear();
+                                    _hidFocusNode.requestFocus();
+                                    if (d != null && d > 0) {
+                                      await _rescaleSelectedWall(d);
+                                    }
+                                  },
+                                ),
+                              ),
                               ActionChip(
                                 label: const Text('+ Porte'),
                                 onPressed: () =>
@@ -956,45 +1097,31 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   padding: const EdgeInsets.all(10),
                   children: [
                     if (!_isPlanSimpleMode) ...[
-                      Text('Smart Room — Construction de pièce',
+                      Text('Smart Room — 90° Automatique',
                           style: Theme.of(context).textTheme.titleSmall),
                       const SizedBox(height: 6),
-                      SegmentedButton<bool>(
-                        segments: const [
-                          ButtonSegment(
-                              value: false, label: Text('90° Auto')),
-                          ButtonSegment(
-                              value: true, label: Text('Angles Hz (DST360)')),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          ChoiceChip(
+                            label: Text(_clockwise
+                                ? 'Sens horaire (+90°)'
+                                : 'Anti-horaire (-90°)'),
+                            selected: true,
+                            onSelected: (_) => setState(() {
+                              _clockwise = !_clockwise;
+                              _nextTurnDeg = _clockwise ? 90.0 : -90.0;
+                            }),
+                          ),
+                          ActionChip(
+                            avatar: const Icon(Icons.turn_left, size: 15),
+                            label: const Text('Angle rentrant (-90°)'),
+                            onPressed: () => setState(() =>
+                                _nextTurnDeg = _clockwise ? -90.0 : 90.0),
+                          ),
                         ],
-                        selected: {_useRealAngles},
-                        onSelectionChanged: (s) =>
-                            setState(() => _useRealAngles = s.first),
                       ),
-                      if (!_useRealAngles) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            ChoiceChip(
-                              label: Text(_clockwise
-                                  ? 'Sens horaire (+90°)'
-                                  : 'Anti-horaire (-90°)'),
-                              selected: true,
-                              onSelected: (_) => setState(() {
-                                _clockwise = !_clockwise;
-                                _nextTurnDeg = _clockwise ? 90.0 : -90.0;
-                              }),
-                            ),
-                            ActionChip(
-                              avatar: const Icon(Icons.turn_left, size: 15),
-                              label: const Text('Angle rentrant (-90°)'),
-                              onPressed: () => setState(() =>
-                                  _nextTurnDeg = _clockwise ? -90.0 : 90.0),
-                            ),
-                          ],
-                        ),
-                      ],
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
@@ -1146,11 +1273,57 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                           ),
                         ),
                       const SizedBox(height: 6),
-                      OutlinedButton.icon(
-                        onPressed: _showCeilingZoneDialog,
-                        icon: const Icon(Icons.roofing, size: 16),
-                        label: const Text('Faux plafond / Sous-pente'),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: _showCeilingZoneDialog,
+                            icon: const Icon(Icons.roofing, size: 16),
+                            label: const Text('Faux plafond / Sous-pente'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _showAddDiagonalDialog,
+                            icon: const Icon(Icons.linear_scale, size: 16),
+                            label: const Text('+ Diagonale'),
+                          ),
+                        ],
                       ),
+                      if (room.diagonals.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        const Text('Diagonales de contrôle',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 12)),
+                        ...List.generate(room.diagonals.length, (i) {
+                          final d = room.diagonals[i];
+                          final sign = d.errorMm >= 0 ? '+' : '';
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              '${d.id} (A${d.fromCorner + 1}↔A${d.toCorner + 1}): ${settings.formatLength(d.measuredLengthM)}',
+                              style: const TextStyle(
+                                  fontFamily: 'monospace', fontSize: 11.5),
+                            ),
+                            subtitle: Text(
+                              'Théo: ${settings.formatLength(d.theoreticalLengthM)} | Écart: $sign${d.errorMm.toStringAsFixed(1)} mm',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: d.errorMm.abs() <= 10.0
+                                    ? Colors.green
+                                    : Colors.orange,
+                              ),
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 16),
+                              onPressed: () async {
+                                room.diagonals.removeAt(i);
+                                await _saveRoom(room);
+                              },
+                            ),
+                          );
+                        }),
+                      ],
                       if (metrics != null) ...[
                         const SizedBox(height: 10),
                         Card(

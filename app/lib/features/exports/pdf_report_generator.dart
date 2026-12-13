@@ -781,6 +781,36 @@ class PdfReportGenerator {
                       ])
                   .toList(),
             ),
+          if (roomsWithMetrics.any((rm) => rm.$1.diagonals.isNotEmpty)) ...[
+            pw.SizedBox(height: 14),
+            pw.Text('3. Contrôle des Diagonales & Erreurs (Smart Room)',
+                style:
+                    pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 6),
+            pw.TableHelper.fromTextArray(
+              headerStyle:
+                  pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+              cellStyle: const pw.TextStyle(fontSize: 8),
+              headers: [
+                'Pièce',
+                'Diagonale',
+                'Théorique (m)',
+                'Mesurée (m)',
+                'Écart (mm)',
+              ],
+              data: [
+                for (final rm in roomsWithMetrics)
+                  for (final d in rm.$1.diagonals)
+                    [
+                      rm.$1.name,
+                      '${d.id} (A${d.fromCorner + 1}-A${d.toCorner + 1})',
+                      d.theoreticalLengthM.toStringAsFixed(3),
+                      d.measuredLengthM.toStringAsFixed(3),
+                      '${d.errorMm >= 0 ? "+" : ""}${d.errorMm.toStringAsFixed(1)} mm',
+                    ],
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -914,6 +944,32 @@ class PdfReportGenerator {
                   ];
                 }),
               ),
+              if (s.smartRooms.any((r) => r.diagonals.isNotEmpty)) ...[
+                pw.SizedBox(height: 8),
+                pw.TableHelper.fromTextArray(
+                  headerStyle: pw.TextStyle(
+                      fontSize: 8, fontWeight: pw.FontWeight.bold),
+                  cellStyle: const pw.TextStyle(fontSize: 8),
+                  headers: [
+                    'Pièce',
+                    'Diagonale',
+                    'Théo (m)',
+                    'Mesurée (m)',
+                    'Écart (mm)'
+                  ],
+                  data: [
+                    for (final r in s.smartRooms)
+                      for (final d in r.diagonals)
+                        [
+                          r.name,
+                          '${d.id} (A${d.fromCorner + 1}-A${d.toCorner + 1})',
+                          d.theoreticalLengthM.toStringAsFixed(3),
+                          d.measuredLengthM.toStringAsFixed(3),
+                          '${d.errorMm >= 0 ? "+" : ""}${d.errorMm.toStringAsFixed(1)} mm',
+                        ],
+                  ],
+                ),
+              ],
             ],
           ],
         ),

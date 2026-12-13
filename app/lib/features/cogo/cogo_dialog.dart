@@ -244,12 +244,41 @@ class _CogoDialogState extends State<CogoDialog>
                         Card(
                           child: Padding(
                             padding: const EdgeInsets.all(10),
-                            child: Text(
-                              'Abscisse : ${_projRes!.abscissa.toStringAsFixed(3)} m\n'
-                              'Déport perpendiculaire : ${_projRes!.offset.toStringAsFixed(3)} m '
-                              '(${_projRes!.offset >= 0 ? "Gauche" : "Droite"})\n'
-                              'Pied : X=${_projRes!.footX.toStringAsFixed(3)}, Y=${_projRes!.footY.toStringAsFixed(3)}',
-                              style: const TextStyle(fontFamily: 'monospace'),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Abscisse : ${_projRes!.abscissa.toStringAsFixed(3)} m\n'
+                                  'Déport perpendiculaire : ${_projRes!.offset.toStringAsFixed(3)} m '
+                                  '(${_projRes!.offset >= 0 ? "Gauche" : "Droite"})\n'
+                                  'Pied : X=${_projRes!.footX.toStringAsFixed(3)}, Y=${_projRes!.footY.toStringAsFixed(3)}',
+                                  style:
+                                      const TextStyle(fontFamily: 'monospace'),
+                                ),
+                                const SizedBox(height: 8),
+                                FilledButton.tonalIcon(
+                                  onPressed: () async {
+                                    final created =
+                                        await widget.controller.addManualPoint(
+                                      x: _projRes!.footX,
+                                      y: _projRes!.footY,
+                                      z: _pTarget?.z ?? 0.0,
+                                      pointNumber:
+                                          widget.controller.nextPointNumber,
+                                      code: '',
+                                      label: 'COGO Proj.',
+                                    );
+                                    if (mounted) {
+                                      setState(() => _statusMsg =
+                                          'Point projeté enregistré : ${created?.pointNumber ?? ""}');
+                                    }
+                                  },
+                                  icon: const Icon(Icons.add_location_alt,
+                                      size: 16),
+                                  label: const Text(
+                                      'Enregistrer ce point sur le relevé'),
+                                ),
+                              ],
                             ),
                           ),
                         ),

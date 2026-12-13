@@ -190,6 +190,36 @@ class SmartRoomPainter extends CustomPainter {
         }
       }
 
+      // Diagonals
+      for (final d in room.diagonals) {
+        if (d.fromCorner >= room.walls.length ||
+            d.toCorner >= room.walls.length) {
+          continue;
+        }
+        final a = room.walls[d.fromCorner];
+        final b = room.walls[d.toCorner];
+        final pa = _toScreen(a.x1, a.y1, size);
+        final pb = _toScreen(b.x1, b.y1, size);
+        _drawDashedLine(
+          canvas,
+          pa,
+          pb,
+          Paint()
+            ..color = Colors.purpleAccent
+            ..strokeWidth = 2.0,
+        );
+        final midD = Offset((pa.dx + pb.dx) / 2, (pa.dy + pb.dy) / 2);
+        final sign = d.errorMm >= 0 ? '+' : '';
+        _drawText(
+          canvas,
+          '${d.id}: ${settings.formatLength(d.measuredLengthM)} ($sign${d.errorMm.toStringAsFixed(1)} mm)',
+          midD,
+          color: Colors.purpleAccent,
+          fontSize: 10.5,
+          bold: true,
+        );
+      }
+
       // Room centroid label + metrics
       double cx = 0, cy = 0;
       for (final w in room.walls) {

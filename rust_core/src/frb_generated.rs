@@ -4260,6 +4260,7 @@ impl SseDecode for crate::math::smart_room::RoomMetricsDto {
         let mut var_netWallAreaM2 = <f64>::sse_decode(deserializer);
         let mut var_volumeM3 = <f64>::sse_decode(deserializer);
         let mut var_closureErrorMm = <f64>::sse_decode(deserializer);
+        let mut var_maxDiagonalErrorMm = <f64>::sse_decode(deserializer);
         return crate::math::smart_room::RoomMetricsDto {
             floor_area_m2: var_floorAreaM2,
             carrez_area_m2: var_carrezAreaM2,
@@ -4269,6 +4270,7 @@ impl SseDecode for crate::math::smart_room::RoomMetricsDto {
             net_wall_area_m2: var_netWallAreaM2,
             volume_m3: var_volumeM3,
             closure_error_mm: var_closureErrorMm,
+            max_diagonal_error_mm: var_maxDiagonalErrorMm,
         };
     }
 }
@@ -5622,6 +5624,7 @@ impl flutter_rust_bridge::IntoDart for crate::math::smart_room::RoomMetricsDto {
             self.net_wall_area_m2.into_into_dart().into_dart(),
             self.volume_m3.into_into_dart().into_dart(),
             self.closure_error_mm.into_into_dart().into_dart(),
+            self.max_diagonal_error_mm.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6590,6 +6593,7 @@ impl SseEncode for crate::math::smart_room::RoomMetricsDto {
         <f64>::sse_encode(self.net_wall_area_m2, serializer);
         <f64>::sse_encode(self.volume_m3, serializer);
         <f64>::sse_encode(self.closure_error_mm, serializer);
+        <f64>::sse_encode(self.max_diagonal_error_mm, serializer);
     }
 }
 

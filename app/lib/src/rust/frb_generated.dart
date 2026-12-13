@@ -4456,8 +4456,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoomMetricsDto dco_decode_room_metrics_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return RoomMetricsDto(
       floorAreaM2: dco_decode_f_64(arr[0]),
       carrezAreaM2: dco_decode_f_64(arr[1]),
@@ -4467,6 +4467,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       netWallAreaM2: dco_decode_f_64(arr[5]),
       volumeM3: dco_decode_f_64(arr[6]),
       closureErrorMm: dco_decode_f_64(arr[7]),
+      maxDiagonalErrorMm: dco_decode_f_64(arr[8]),
     );
   }
 
@@ -5769,6 +5770,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_netWallAreaM2 = sse_decode_f_64(deserializer);
     var var_volumeM3 = sse_decode_f_64(deserializer);
     var var_closureErrorMm = sse_decode_f_64(deserializer);
+    var var_maxDiagonalErrorMm = sse_decode_f_64(deserializer);
     return RoomMetricsDto(
       floorAreaM2: var_floorAreaM2,
       carrezAreaM2: var_carrezAreaM2,
@@ -5778,6 +5780,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       netWallAreaM2: var_netWallAreaM2,
       volumeM3: var_volumeM3,
       closureErrorMm: var_closureErrorMm,
+      maxDiagonalErrorMm: var_maxDiagonalErrorMm,
     );
   }
 
@@ -6921,6 +6924,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_64(self.netWallAreaM2, serializer);
     sse_encode_f_64(self.volumeM3, serializer);
     sse_encode_f_64(self.closureErrorMm, serializer);
+    sse_encode_f_64(self.maxDiagonalErrorMm, serializer);
   }
 
   @protected

@@ -16,6 +16,7 @@ class RoomMetricsDto {
   final double netWallAreaM2;
   final double volumeM3;
   final double closureErrorMm;
+  final double maxDiagonalErrorMm;
 
   const RoomMetricsDto({
     required this.floorAreaM2,
@@ -26,6 +27,7 @@ class RoomMetricsDto {
     required this.netWallAreaM2,
     required this.volumeM3,
     required this.closureErrorMm,
+    required this.maxDiagonalErrorMm,
   });
 
   @override
@@ -37,7 +39,8 @@ class RoomMetricsDto {
       openingsAreaM2.hashCode ^
       netWallAreaM2.hashCode ^
       volumeM3.hashCode ^
-      closureErrorMm.hashCode;
+      closureErrorMm.hashCode ^
+      maxDiagonalErrorMm.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -51,5 +54,6 @@ class RoomMetricsDto {
           openingsAreaM2 == other.openingsAreaM2 &&
           netWallAreaM2 == other.netWallAreaM2 &&
           volumeM3 == other.volumeM3 &&
-          closureErrorMm == other.closureErrorMm;
+          closureErrorMm == other.closureErrorMm &&
+          maxDiagonalErrorMm == other.maxDiagonalErrorMm;
 }

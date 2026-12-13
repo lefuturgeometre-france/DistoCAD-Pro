@@ -41,6 +41,18 @@ pub struct SmartRoomCeilingZone {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartRoomDiagonal {
+    pub id: String,
+    pub from_corner: usize,
+    pub to_corner: usize,
+    pub measured_length_m: f64,
+    #[serde(default)]
+    pub theoretical_length_m: f64,
+    #[serde(default)]
+    pub error_mm: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SmartRoomDto {
     pub id: String,
     pub survey_id: i64,
@@ -50,6 +62,8 @@ pub struct SmartRoomDto {
     pub ceiling_height_m: f64,
     pub walls: Vec<SmartRoomWall>,
     pub ceiling_zones: Vec<SmartRoomCeilingZone>,
+    #[serde(default)]
+    pub diagonals: Vec<SmartRoomDiagonal>,
     pub closure_error_mm: f64,
 }
 
@@ -63,6 +77,7 @@ pub struct RoomMetricsDto {
     pub net_wall_area_m2: f64,
     pub volume_m3: f64,
     pub closure_error_mm: f64,
+    pub max_diagonal_error_mm: f64,
 }
 
 pub fn wall_length(w: &SmartRoomWall) -> f64 {
@@ -131,6 +146,19 @@ pub fn compute_room_metrics(room: &SmartRoomDto) -> RoomMetricsDto {
     let carrez_area = (floor_area - excluded_carrez).max(0.0);
     let volume = (floor_area * base_h + volume_delta).max(0.0);
 
+    let mut max_diag_err_mm = 0.0_f64;
+    for d in &room.diagonals {
+        if d.from_corner < room.walls.len() && d.to_corner < room.walls.len() {
+            let a = &room.walls[d.from_corner];
+            let b = &room.walls[d.to_corner];
+            let theo = ((b.x1 - a.x1).powi(2) + (b.y1 - a.y1).powi(2)).sqrt();
+            let err = ((d.measured_length_m - theo) * 1000.0).abs();
+            if err > max_diag_err_mm {
+                max_diag_err_mm = err;
+            }
+        }
+    }
+
     RoomMetricsDto {
         floor_area_m2: floor_area,
         carrez_area_m2: carrez_area,
@@ -140,6 +168,7 @@ pub fn compute_room_metrics(room: &SmartRoomDto) -> RoomMetricsDto {
         net_wall_area_m2: net_wall_area,
         volume_m3: volume,
         closure_error_mm: room.closure_error_mm,
+        max_diagonal_error_mm: max_diag_err_mm,
     }
 }
 
@@ -400,6 +429,7 @@ mod tests {
                 height_low_m: 0.90,
                 height_high_m: 2.70,
             }],
+            diagonals: vec![],
             closure_error_mm: 0.0,
         };
 
@@ -463,11 +493,20 @@ mod tests {
             ceiling_height_m: 2.5,
             walls,
             ceiling_zones: vec![],
+            diagonals: vec![SmartRoomDiagonal {
+                id: "D1".into(),
+                from_corner: 0,
+                to_corner: 2,
+                measured_length_m: 6.405,
+                theoretical_length_m: 6.403124,
+                error_mm: 1.876,
+            }],
             closure_error_mm: err_mm,
         };
         let m = compute_room_metrics(&room);
         assert!(approx(m.floor_area_m2, 20.0));
         assert!(approx(m.perimeter_m, 18.0));
+        assert!(m.max_diagonal_error_mm > 1.5 && m.max_diagonal_error_mm < 2.2);
     }
 
     #[test]
@@ -493,6 +532,7 @@ mod tests {
             ceiling_height_m: 2.6,
             walls,
             ceiling_zones: vec![],
+            diagonals: vec![],
             closure_error_mm: err_mm,
         };
         let m = compute_room_metrics(&room);
