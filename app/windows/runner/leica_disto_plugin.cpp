@@ -714,7 +714,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                         ? static_cast<double>(incl_rad) * 180.0 /
                               3.14159265358979323846
                         : static_cast<double>(incl_rad);
-                self->SetTilt(0.0, incl_deg - 90.0, "inclination");
+                self->SetTilt(0.0, NormalizeTiltAxisDeg(incl_deg), "inclination");
               }
               self->EmitTelemetry();
 
@@ -822,7 +822,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                   self->last_v_deg_ = v_deg;
                 }
                 // One-axis inclination of the X4 (last measured value).
-                self->SetTilt(0.0, v_deg - 90.0, "inclination");
+                self->SetTilt(0.0, NormalizeTiltAxisDeg(v_deg), "inclination");
               }
               self->EmitTelemetry();
             });
@@ -890,6 +890,18 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     }
   }
 
+  // Normalizes a tilt/inclination angle (deg) around 0.0° at horizontal:
+  // handles both 0°-centered elevation and ±90°-centered zenithal/nadir frames.
+  static double NormalizeTiltAxisDeg(double angle_deg) noexcept {
+    if (!std::isfinite(angle_deg)) return 0.0;
+    double a = std::fmod(angle_deg, 360.0);
+    if (a > 180.0) a -= 360.0;
+    if (a < -180.0) a += 360.0;
+    if (a >= 45.0 && a <= 135.0) return a - 90.0;
+    if (a <= -45.0 && a >= -135.0) return a + 90.0;
+    return a;
+  }
+
   // YetiQuaternion packet (little-endian, from ReceivedYetiDataPacket):
   // [0..4] float qX  [4..8] float qY  [8..12] float qZ  [12..16] float qW
   // [16..18] int16 timestampAndFlags
@@ -912,11 +924,12 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     w /= norm;
 
     constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
-    roll_deg = std::atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)) *
-               kRadToDeg;
+    roll_deg = NormalizeTiltAxisDeg(
+        std::atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)) *
+        kRadToDeg);
     double sin_pitch = 2.0 * (w * y - z * x);
     sin_pitch = std::max(-1.0, std::min(1.0, sin_pitch));
-    pitch_deg = std::asin(sin_pitch) * kRadToDeg;
+    pitch_deg = NormalizeTiltAxisDeg(std::asin(sin_pitch) * kRadToDeg);
     return true;
   }
 
@@ -1156,6 +1169,21 @@ void RegisterLeicaDistoPlugin(flutter::FlutterEngine* engine) {
             g_bridge->StopTrackingAsync(result);
           } else if (call.method_name() == "clearDevice") {
             g_bridge->ClearDeviceAsync(result);
+          } else if (call.method_name() == "setWakelock") {
+            bool enabled = false;
+            if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+              auto it = args->find(flutter::EncodableValue("enabled"));
+              if (it != args->end() && std::holds_alternative<bool>(it->second)) {
+                enabled = std::get<bool>(it->second);
+              }
+            }
+            SetThreadExecutionState(enabled
+                ? (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED)
+                : ES_CONTINUOUS);
+            result->Success(flutter::EncodableValue(true));
+          } else if (call.method_name() == "playBeep") {
+            MessageBeep(MB_OK);
+            result->Success(flutter::EncodableValue(true));
           } else {
             result->NotImplemented();
           }

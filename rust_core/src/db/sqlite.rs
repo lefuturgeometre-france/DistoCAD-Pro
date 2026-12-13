@@ -249,6 +249,22 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
             created_at TEXT NOT NULL,
             FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS smart_rooms (
+            id TEXT PRIMARY KEY,
+            survey_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            json_data TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (survey_id) REFERENCES surveys(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS photo_annotations (
+            photo_id INTEGER PRIMARY KEY,
+            json_data TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (photo_id) REFERENCES project_photos(id) ON DELETE CASCADE
+        );
         ",
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
@@ -1779,6 +1795,172 @@ pub(crate) fn create_project_on_for_test(conn: &mut Connection, name: &str) -> R
             reference_code: String::new(),
         },
     )
+}
+
+pub fn save_smart_room(
+    room_id: String,
+    survey_id: i64,
+    name: String,
+    json_data: String,
+) -> Result<(), String> {
+    with_conn(|conn| {
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO smart_rooms (id, survey_id, name, json_data, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET
+               survey_id = excluded.survey_id,
+               name = excluded.name,
+               json_data = excluded.json_data,
+               updated_at = excluded.updated_at",
+            params![room_id, survey_id, name, json_data, now],
+        )
+        .map_err(|e| format!("Failed to save smart room: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn list_smart_rooms(survey_id: i64) -> Result<Vec<String>, String> {
+    with_conn(|conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT json_data FROM smart_rooms WHERE survey_id = ?1 ORDER BY updated_at ASC",
+            )
+            .map_err(|e| format!("Failed to prepare smart rooms query: {e}"))?;
+        let rows = stmt
+            .query_map([survey_id], |r| r.get::<_, String>(0))
+            .map_err(|e| format!("Failed to query smart rooms: {e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    })
+}
+
+pub fn delete_smart_room(room_id: String) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute("DELETE FROM smart_rooms WHERE id = ?1", [room_id])
+            .map_err(|e| format!("Failed to delete smart room: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn save_photo_annotations(photo_id: i64, json_data: String) -> Result<(), String> {
+    with_conn(|conn| {
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO photo_annotations (photo_id, json_data, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(photo_id) DO UPDATE SET
+               json_data = excluded.json_data,
+               updated_at = excluded.updated_at",
+            params![photo_id, json_data, now],
+        )
+        .map_err(|e| format!("Failed to save photo annotations: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn load_photo_annotations(photo_id: i64) -> Result<Option<String>, String> {
+    with_conn(|conn| {
+        let res = conn.query_row(
+            "SELECT json_data FROM photo_annotations WHERE photo_id = ?1",
+            [photo_id],
+            |r| r.get::<_, String>(0),
+        );
+        match res {
+            Ok(s) => Ok(Some(s)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(format!("Failed to load photo annotations: {e}")),
+        }
+    })
+}
+
+pub fn import_survey_points_subset(
+    source_survey_id: i64,
+    target_survey_id: i64,
+    observation_ids: Vec<i64>,
+    translate_x: f64,
+    translate_y: f64,
+    rotation_deg: f64,
+) -> Result<i64, String> {
+    with_conn(|conn| {
+        let target_project_id: i64 = conn
+            .query_row(
+                "SELECT project_id FROM surveys WHERE id = ?1",
+                [target_survey_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("Target survey not found: {e}"))?;
+
+        let stations = list_survey_stations_on(conn, target_survey_id)?;
+        let active_station = stations
+            .iter()
+            .find(|s| s.is_active)
+            .or_else(|| stations.first())
+            .ok_or_else(|| "Target survey has no station".to_string())?
+            .clone();
+
+        let source_pts = list_survey_points_on(conn, source_survey_id)?;
+        let rot = rotation_deg.to_radians();
+        let cos_r = rot.cos();
+        let sin_r = rot.sin();
+        let mut imported = 0_i64;
+        let now = Utc::now().to_rfc3339();
+
+        for pt in source_pts {
+            if !observation_ids.is_empty() && !observation_ids.contains(&pt.observation_id) {
+                continue;
+            }
+            let rx = pt.x * cos_r - pt.y * sin_r + translate_x;
+            let ry = pt.x * sin_r + pt.y * cos_r + translate_y;
+            let rz = pt.z;
+
+            let dx = rx - active_station.x;
+            let dy = ry - active_station.y;
+            let dh = (dx * dx + dy * dy).sqrt();
+            let dz = rz + pt.target_height - active_station.z - active_station.instrument_height;
+            let slope = (dh * dh + dz * dz).sqrt();
+            let bearing = dx.atan2(dy);
+            let hz_rad = bearing - active_station.g0_orientation;
+            let v_rad = if slope > 1e-9 {
+                (dz / slope).clamp(-1.0, 1.0).acos()
+            } else {
+                std::f64::consts::FRAC_PI_2
+            };
+
+            conn.execute(
+                "INSERT INTO observations
+                 (project_id, survey_id, station_id, point_number, hz_rad, v_rad, slope_dist, target_height, code, label, mode, timestamp, is_reference_point)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![
+                    target_project_id,
+                    target_survey_id,
+                    active_station.id,
+                    format!("IMP_{}", pt.point_number),
+                    hz_rad,
+                    v_rad,
+                    slope,
+                    pt.target_height,
+                    pt.code,
+                    pt.label,
+                    "plan",
+                    now,
+                    if pt.is_reference_point { 1 } else { 0 },
+                ],
+            )
+            .map_err(|e| format!("Failed to insert imported observation: {e}"))?;
+            let obs_id = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO computed_points (observation_id, x, y, z) VALUES (?1, ?2, ?3, ?4)",
+                params![obs_id, rx, ry, rz],
+            )
+            .map_err(|e| format!("Failed to insert imported computed_point: {e}"))?;
+            imported += 1;
+        }
+        Ok(imported)
+    })
 }
 
 #[cfg(test)]

@@ -89,3 +89,27 @@ $$U = (x - x_0) u_x + (y - y_0) u_y, \qquad V = z, \qquad W = (x - x_0) n_x + (y
     - $\Delta D_h = D_{h,\text{cible}} - D_{h,\text{mesuré}}$
     - $\Delta Z = Z_{\text{cible}} - Z_{\text{mesuré}}$
     - Tolérance validée si $\Delta XY \le \text{tol}$ et $|\Delta Z| \le \text{tol}$.
+
+
+---
+
+## 6. Calculs Smart Room, Loi Carrez & Normalisation Bulle P2P (Phase 7)
+
+### Normalisation de la Bulle P2P (`normalize_tilt_axis_deg`)
+Pour traiter uniformément les capteurs rapportant une élévation centrée sur $0^\circ$ et les angles zénithaux/nadir centrés sur $\pm 90^\circ$ :
+- L'angle est d'abord ramené dans $[-180^\circ, +180^\circ]$.
+- Si $45^\circ \le \alpha \le 135^\circ$ : $\alpha_{\text{norm}} = \alpha - 90^\circ$.
+- Si $-135^\circ \le \alpha \le -45^\circ$ : $\alpha_{\text{norm}} = \alpha + 90^\circ$.
+- Sinon : $\alpha_{\text{norm}} = \alpha$.
+
+### Métrés Smart Room (`rust_core/src/math/smart_room.rs`)
+- **Surface au sol** par formule du lacet (*Shoelace*) :
+  $$A_{\text{sol}} = \frac{1}{2} \left| \sum_{i=1}^{n} (x_i y_{i+1} - x_{i+1} y_i) \right|$$
+- **Surface nette des murs** :
+  $$A_{\text{murs nets}} = \max\!\left(0,\; P \cdot H_{\text{plafond}} - \sum_{\text{ouvertures}} (L_{\text{ouv}} \cdot H_{\text{ouv}})\right)$$
+- **Surface Loi Carrez ($H \ge 1{,}80\text{ m}$)** :
+  - Pour une zone sous-pente de largeur $W$, profondeur $D$, hauteur basse $h_{\text{low}}$ et hauteur haute $h_{\text{high}}$ :
+    - Si $h_{\text{high}} < 1{,}80\text{ m}$, toute la zone $W \cdot D$ est exclue.
+    - Si $h_{\text{low}} < 1{,}80\text{ m} < h_{\text{high}}$, la fraction exclue vaut $\frac{1{,}80 - h_{\text{low}}}{h_{\text{high}} - h_{\text{low}}}$.
+- **Mise à l'échelle Plan Simple (`rescale_sketch_wall`)** :
+  - Facteur d'échelle uniforme $k = \frac{L_{\text{mesurée}}}{L_{\text{esquissée}}}$ appliqué à tous les sommets autour de l'origine de la pièce.

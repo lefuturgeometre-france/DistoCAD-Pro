@@ -118,6 +118,18 @@ class _P2PBubblePanelState extends State<P2PBubblePanel> {
                         ?.copyWith(color: theme.hintColor),
                   ),
                   const SizedBox(height: 4),
+                  Text(
+                    t.tiltValid
+                        ? 'X: ${t.tiltXDeg >= 0 ? '+' : ''}${t.tiltXDeg.toStringAsFixed(1)}° | Y: ${t.tiltYDeg >= 0 ? '+' : ''}${t.tiltYDeg.toStringAsFixed(1)}°'
+                        : 'X: -- | Y: --',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      color: stateColor,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
                   _tiltRow('X', t.tiltXDeg, stateColor, t.tiltValid),
                   _tiltRow('Y', t.tiltYDeg, stateColor, t.tiltValid),
                   const Divider(height: 14),

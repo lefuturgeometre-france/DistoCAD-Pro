@@ -705,3 +705,90 @@ pub fn project_survey_to_facade_by_id(
         sqlite::project_survey_to_facade_by_id_on(conn, survey_id, facade_id, apply_depth_filter)
     })
 }
+
+// --- Smart Room & Plan Simple API ---
+
+pub use crate::math::RoomMetricsDto;
+
+pub fn compute_smart_room_metrics(room_json: String) -> Result<RoomMetricsDto, String> {
+    let room: crate::math::SmartRoomDto =
+        serde_json::from_str(&room_json).map_err(|e| format!("Invalid room JSON: {e}"))?;
+    Ok(crate::math::compute_room_metrics(&room))
+}
+
+pub fn build_smart_room_from_shots(
+    shots_json: String,
+    origin_x: f64,
+    origin_y: f64,
+    orthogonalize: bool,
+) -> Result<String, String> {
+    let shots: Vec<(f64, f64)> =
+        serde_json::from_str(&shots_json).map_err(|e| format!("Invalid shots JSON: {e}"))?;
+    let (mut walls, closure_mm) = crate::math::build_room_from_wall_shots(&shots, origin_x, origin_y);
+    if orthogonalize {
+        walls = crate::math::orthogonalize_room_walls(&walls);
+    }
+    serde_json::to_string(&serde_json::json!({
+        "walls": walls,
+        "closure_error_mm": closure_mm,
+    }))
+    .map_err(|e| e.to_string())
+}
+
+pub fn rescale_smart_room_wall(
+    walls_json: String,
+    wall_index: usize,
+    new_length_m: f64,
+) -> Result<String, String> {
+    let walls: Vec<crate::math::SmartRoomWall> =
+        serde_json::from_str(&walls_json).map_err(|e| format!("Invalid walls JSON: {e}"))?;
+    let rescaled = crate::math::rescale_sketch_wall(&walls, wall_index, new_length_m);
+    serde_json::to_string(&rescaled).map_err(|e| e.to_string())
+}
+
+pub fn save_smart_room(
+    room_id: String,
+    survey_id: i64,
+    name: String,
+    json_data: String,
+) -> Result<(), String> {
+    sqlite::save_smart_room(room_id, survey_id, name, json_data)
+}
+
+pub fn list_smart_rooms(survey_id: i64) -> Result<Vec<String>, String> {
+    sqlite::list_smart_rooms(survey_id)
+}
+
+pub fn delete_smart_room(room_id: String) -> Result<(), String> {
+    sqlite::delete_smart_room(room_id)
+}
+
+// --- Photo Cotée Annotations API ---
+
+pub fn save_photo_annotations(photo_id: i64, json_data: String) -> Result<(), String> {
+    sqlite::save_photo_annotations(photo_id, json_data)
+}
+
+pub fn load_photo_annotations(photo_id: i64) -> Result<Option<String>, String> {
+    sqlite::load_photo_annotations(photo_id)
+}
+
+// --- Partial Survey Import API ---
+
+pub fn import_survey_points_subset(
+    source_survey_id: i64,
+    target_survey_id: i64,
+    observation_ids: Vec<i64>,
+    translate_x: f64,
+    translate_y: f64,
+    rotation_deg: f64,
+) -> Result<i64, String> {
+    sqlite::import_survey_points_subset(
+        source_survey_id,
+        target_survey_id,
+        observation_ids,
+        translate_x,
+        translate_y,
+        rotation_deg,
+    )
+}

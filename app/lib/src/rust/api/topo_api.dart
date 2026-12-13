@@ -15,6 +15,7 @@ import '../math/auto_match.dart';
 import '../math/cogo.dart';
 import '../math/facade.dart';
 import '../math/helmert.dart';
+import '../math/smart_room.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -615,6 +616,78 @@ Future<List<FacadeProjectedPointDto>> projectSurveyToFacadeById({
   surveyId: surveyId,
   facadeId: facadeId,
   applyDepthFilter: applyDepthFilter,
+);
+
+Future<RoomMetricsDto> computeSmartRoomMetrics({required String roomJson}) =>
+    RustLib.instance.api.crateApiTopoApiComputeSmartRoomMetrics(
+      roomJson: roomJson,
+    );
+
+Future<String> buildSmartRoomFromShots({
+  required String shotsJson,
+  required double originX,
+  required double originY,
+  required bool orthogonalize,
+}) => RustLib.instance.api.crateApiTopoApiBuildSmartRoomFromShots(
+  shotsJson: shotsJson,
+  originX: originX,
+  originY: originY,
+  orthogonalize: orthogonalize,
+);
+
+Future<String> rescaleSmartRoomWall({
+  required String wallsJson,
+  required BigInt wallIndex,
+  required double newLengthM,
+}) => RustLib.instance.api.crateApiTopoApiRescaleSmartRoomWall(
+  wallsJson: wallsJson,
+  wallIndex: wallIndex,
+  newLengthM: newLengthM,
+);
+
+Future<void> saveSmartRoom({
+  required String roomId,
+  required PlatformInt64 surveyId,
+  required String name,
+  required String jsonData,
+}) => RustLib.instance.api.crateApiTopoApiSaveSmartRoom(
+  roomId: roomId,
+  surveyId: surveyId,
+  name: name,
+  jsonData: jsonData,
+);
+
+Future<List<String>> listSmartRooms({required PlatformInt64 surveyId}) =>
+    RustLib.instance.api.crateApiTopoApiListSmartRooms(surveyId: surveyId);
+
+Future<void> deleteSmartRoom({required String roomId}) =>
+    RustLib.instance.api.crateApiTopoApiDeleteSmartRoom(roomId: roomId);
+
+Future<void> savePhotoAnnotations({
+  required PlatformInt64 photoId,
+  required String jsonData,
+}) => RustLib.instance.api.crateApiTopoApiSavePhotoAnnotations(
+  photoId: photoId,
+  jsonData: jsonData,
+);
+
+Future<String?> loadPhotoAnnotations({required PlatformInt64 photoId}) =>
+    RustLib.instance.api.crateApiTopoApiLoadPhotoAnnotations(photoId: photoId);
+
+Future<PlatformInt64> importSurveyPointsSubset({
+  required PlatformInt64 sourceSurveyId,
+  required PlatformInt64 targetSurveyId,
+  required Int64List observationIds,
+  required double translateX,
+  required double translateY,
+  required double rotationDeg,
+}) => RustLib.instance.api.crateApiTopoApiImportSurveyPointsSubset(
+  sourceSurveyId: sourceSurveyId,
+  targetSurveyId: targetSurveyId,
+  observationIds: observationIds,
+  translateX: translateX,
+  translateY: translateY,
+  rotationDeg: rotationDeg,
 );
 
 class DwgExportResultDto {

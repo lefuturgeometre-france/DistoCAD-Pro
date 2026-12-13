@@ -85,3 +85,16 @@ Les mesures brutes du laser (`hz_rad`, `v_rad`, `slope_dist`, `target_height`) s
 3. **Calcul & Persistance** : `TopoProjectController.recordMeasurement` appelle `rust_api.addObservation` → `polar_to_cartesian` calcule $(X, Y, Z)$ → insertion atomique dans `observations` + `computed_points`.
 4. **Codification & Dessin** : l'utilisateur attribue un code (`2112`) via `TachymeterKeypad` → `parse_survey_coding` reconstruit `CadSceneDto` (polylignes, arcs, symboles, calques) → `TopoCanvasPainter` / `Topo3DPainter` rafraîchissent l'affichage.
 5. **Export** : `export_survey_dxf` / `export_survey_dwg` produisent le DXF AC1015 puis le convertissent en `.dwg` via `dxf2dwg` (LibreDWG).
+
+
+---
+
+## 5. Évolutions Phase 7 (Smart Room, Photo Cotée & Réglages)
+
+- **Tables SQLite ajoutées (`rust_core/src/db/sqlite.rs`)** :
+  - `smart_rooms` (`id`, `survey_id`, `name`, `json_data`, `updated_at`) : stockage JSON des pièces Smart Room et Plan Simple (murs, ouvertures, zones sous-pente/faux plafond).
+  - `photo_annotations` (`photo_id`, `json_data`, `updated_at`) : stockage vectoriel des cotes, rectangles, cercles et textes sur les photos du projet.
+- **Réglages persistants (`app/lib/features/settings/settings_service.dart`)** :
+  - Persistés dans `distocad_settings.json` (répertoire support applicatif), incluant la liste des appareils DISTO appairés, la reconnexion automatique, les unités, les tolérances, le retour bip/haptique et le Wakelock natif (`setWakelock` / `playBeep` via `MethodChannel`).
+- **Normalisation Bulle P2P** :
+  - L'inclinaison sur l'axe Y est normalisée autour de `0.0°` à l'horizontale (`normalize_tilt_axis_deg` en Rust, `NormalizeTiltAxisDeg` en C++ Windows, `normalizeTiltAxisDeg` en Kotlin Android et `_normalizeTiltAxisDeg` en Dart) afin d'éliminer le décalage `-90°` sur les trames d'inclinaison.

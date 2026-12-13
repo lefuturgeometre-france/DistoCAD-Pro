@@ -143,3 +143,23 @@ Cliquez sur l'icône **Exporter** dans la barre supérieure :
 - **CSV / TXT** : séparateur (`;`, `,`, Tab) et colonnes personnalisables.
 - **LandXML** : export standard `CgPoints` + `PlanFeatures`.
 - **Rapport PDF** : dossier complet style *DISTO Plan* (cartouche projet, croquis, stations, résidus, listing des points, planche photos).
+
+
+---
+
+## 8. Phase 7 — Smart Room, Plan Simple, Photo Cotée & Réglages Persistants
+
+### Mode Unifié Smart Room & Plan Simple
+Accessible depuis le menu **Smart Room** :
+- **Smart Room (Guidé)** : mesurez les murs dans l'ordre avec le DISTO (ou saisie manuelle longueur + azimut), puis cliquez sur **Fermer pièce**. L'écart de fermeture est affiché en millimètres et l'option **Redresser à 90° (Orthogonal)** permet d'orthogonaliser la pièce.
+- **Plan Simple (Croquis assisté)** : dessinez au doigt/souris (accrochage magnétique et 45°/90°), puis touchez un mur et cliquez sur **Affecter mesure DISTO au mur** pour remettre le croquis à l'échelle automatiquement.
+- **Éléments architecturaux & Métrés** : ajoutez portes (simple, double, coulissante), fenêtres/baies et remarques sur chaque mur, ainsi que des zones de **faux plafond** ou **sous-pente** pour calculer en direct la **Surface au sol**, la **Surface Loi Carrez (> 1,80 m)**, les **Murs nets** et le **Volume ($m^3$)**.
+- **Mixage & Import partiel** : affichez simultanément les calques `P2P`, `Smart Room` et `Plan Simple`, ou importez des points d'un autre plan du projet (`Importer d'un autre plan` avec décalage `dX, dY` et rotation).
+
+### Mode Photo Cotée
+Accessible depuis le menu **Photo Cotée** :
+- Prenez ou importez une photo, tracez des **cotes (flèches)**, **rectangles**, **cercles** ou **textes**, sélectionnez une forme et déclenchez le **DISTO** pour inscrire la mesure automatiquement (avec calcul automatique de surface $m^2$ pour les rectangles). Exportez en `.png` ou en **PDF Photo cotée**.
+
+### Réglages Persistants & Exports PDF Avancés
+- L'écran **Paramètres** sauvegarde automatiquement le thème (`Sombre`, `Clair`, `Plein Soleil`), les DISTO enregistrés + **Connexion automatique au démarrage**, les unités (`m/cm/mm/ft-in`, `m²/sq ft`, `°/gon`), les tolérances, le retour sonore/haptique et le **Wakelock** chantier.
+- Le menu **Export** propose désormais 4 formats PDF dédiés : **1. PDF Plan seul**, **2. PDF Photo cotée**, **3. PDF Rapport Technique** et **4. PDF Projet Entier**.

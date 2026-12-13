@@ -9,6 +9,7 @@ import '../../src/rust/db/models.dart';
 import '../coding/coding_manager_screen.dart';
 import '../diagnostics/help_screen.dart';
 import '../diagnostics/logs_screen.dart';
+import '../settings/settings_screen.dart';
 import 'project_hub_screen.dart';
 import 'topo_project_controller.dart';
 import '../hardware/disto_hardware_service.dart';
@@ -312,11 +313,20 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Row(
+            title: Row(
               children: [
-                Icon(Icons.architecture, size: 22),
-                SizedBox(width: 8),
-                Text('DistoCAD Pro — Projets'),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Image.asset(
+                    'assets/icon/distocad_logo.png',
+                    width: 26,
+                    height: 26,
+                    errorBuilder: (_, _, _) =>
+                        const Icon(Icons.architecture, size: 22),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text('DistoCAD Pro — Projets'),
               ],
             ),
             actions: [
@@ -341,6 +351,13 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
                   MaterialPageRoute(builder: (_) => const LogsScreen()),
                 ),
                 icon: const Icon(Icons.terminal),
+              ),
+              IconButton(
+                tooltip: 'Paramètres',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                ),
+                icon: const Icon(Icons.settings_outlined),
               ),
               IconButton(
                 tooltip: 'Aide & Documentation',

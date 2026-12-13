@@ -9,7 +9,10 @@ import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Handler
+import android.view.WindowManager
 import android.os.Looper
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -125,10 +128,22 @@ class LeicaDistoPlugin(
         inclinationStatus = 0
     }
 
+    private fun normalizeTiltAxisDeg(angleDeg: Double): Double {
+        if (!angleDeg.isFinite()) return 0.0
+        var a = angleDeg % 360.0
+        if (a > 180.0) a -= 360.0
+        if (a < -180.0) a += 360.0
+        return when {
+            a in 45.0..135.0 -> a - 90.0
+            a in -135.0..-45.0 -> a + 90.0
+            else -> a
+        }
+    }
+
     private fun setTilt(xDeg: Double, yDeg: Double, source: String) {
         if (!xDeg.isFinite() || !yDeg.isFinite()) return
-        lastTiltX = xDeg
-        lastTiltY = yDeg
+        lastTiltX = normalizeTiltAxisDeg(xDeg)
+        lastTiltY = normalizeTiltAxisDeg(yDeg)
         tiltSource = source
         hasTilt = true
         tiltAtMs = System.currentTimeMillis()
@@ -214,6 +229,24 @@ class LeicaDistoPlugin(
                 val ok = writeCommandByte('p'.code.toByte())
                 emitTelemetry()
                 result.success(ok)
+            }
+            "setWakelock" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                activity.runOnUiThread {
+                    if (enabled) {
+                        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+                result.success(true)
+            }
+            "playBeep" -> {
+                try {
+                    ToneGenerator(AudioManager.STREAM_MUSIC, 80)
+                        .startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+                } catch (_: Exception) {}
+                result.success(true)
             }
             else -> result.notImplemented()
         }
@@ -511,7 +544,7 @@ class LeicaDistoPlugin(
                     if (incl.isFinite() && dist > 0.0 && lastVDeg.isFinite() &&
                         (!hasTilt || tiltSource != "quaternion")
                     ) {
-                        setTilt(0.0, lastVDeg - 90.0, "inclination")
+                        setTilt(0.0, normalizeTiltAxisDeg(lastVDeg), "inclination")
                     }
                     emitTelemetry()
                     if (dist > 0.0 && dist.isFinite()) {
@@ -554,7 +587,7 @@ class LeicaDistoPlugin(
                     if (vRad.isFinite()) {
                         lastVDeg = vRad * RAD_TO_DEG
                         if (!hasTilt || tiltSource != "quaternion") {
-                            setTilt(0.0, lastVDeg - 90.0, "inclination")
+                            setTilt(0.0, normalizeTiltAxisDeg(lastVDeg), "inclination")
                         }
                         emitTelemetry()
                     }

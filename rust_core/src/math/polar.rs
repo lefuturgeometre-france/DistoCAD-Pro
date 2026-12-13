@@ -57,6 +57,28 @@ pub fn polar_to_cartesian(station: &StationCoords, obs: &PolarObservation) -> Ca
     }
 }
 
+/// Normalizes a P2P tilt/inclination angle (degrees) so horizontal is centered at 0.0°
+/// whether the device reports 0°-centered elevation or ±90°-centered zenithal/nadir frames.
+pub fn normalize_tilt_axis_deg(angle_deg: f64) -> f64 {
+    if !angle_deg.is_finite() {
+        return 0.0;
+    }
+    let mut a = angle_deg % 360.0;
+    if a > 180.0 {
+        a -= 360.0;
+    }
+    if a < -180.0 {
+        a += 360.0;
+    }
+    if (45.0..=135.0).contains(&a) {
+        a - 90.0
+    } else if (-135.0..=-45.0).contains(&a) {
+        a + 90.0
+    } else {
+        a
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,5 +168,17 @@ mod tests {
         assert!(approx_eq(pt.x, 1000.0));
         assert!(approx_eq(pt.y, 985.0));
         assert!(approx_eq(pt.z, 100.0));
+    }
+
+    #[test]
+    fn test_normalize_tilt_axis_deg_handles_zero_and_90_offsets() {
+        assert!(approx_eq(normalize_tilt_axis_deg(0.0), 0.0));
+        assert!(approx_eq(normalize_tilt_axis_deg(1.25), 1.25));
+        assert!(approx_eq(normalize_tilt_axis_deg(-2.4), -2.4));
+        assert!(approx_eq(normalize_tilt_axis_deg(90.0), 0.0));
+        assert!(approx_eq(normalize_tilt_axis_deg(91.5), 1.5));
+        assert!(approx_eq(normalize_tilt_axis_deg(-90.0), 0.0));
+        assert!(approx_eq(normalize_tilt_axis_deg(-88.75), 1.25));
+        assert!(approx_eq(normalize_tilt_axis_deg(f64::NAN), 0.0));
     }
 }

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../diagnostics/diagnostics_service.dart';
+import '../settings/settings_service.dart';
 import 'disto_hardware_service.dart';
 
 typedef DiscoveredDistoDevice = DistoDevice;
@@ -24,6 +25,7 @@ class RealDistoService extends DistoHardwareService {
   DistoLiveTelemetry _telemetry = const DistoLiveTelemetry();
   final List<DistoDevice> _discovered = [];
   bool _isScanning = false;
+  String? _lastConnectedMac;
   StreamSubscription<dynamic>? _sub;
 
   final _scanCtrl = StreamController<List<DistoDevice>>.broadcast();
@@ -47,6 +49,16 @@ class RealDistoService extends DistoHardwareService {
         DiagnosticsService.instance.log('BLE', 'Erreur EventChannel: $err');
       },
     );
+  }
+
+  static double _normalizeTiltAxisDeg(double angleDeg) {
+    if (!angleDeg.isFinite) return 0.0;
+    var a = angleDeg % 360.0;
+    if (a > 180.0) a -= 360.0;
+    if (a < -180.0) a += 360.0;
+    if (a >= 45.0 && a <= 135.0) return a - 90.0;
+    if (a <= -45.0 && a >= -135.0) return a + 90.0;
+    return a;
   }
 
   DistoConnectionState _parseConnState(String? raw) {
@@ -93,6 +105,13 @@ class RealDistoService extends DistoHardwareService {
         batteryPercent: battery,
         dst360Attached: dst360,
       );
+      if (connected && (_lastConnectedMac ?? '').isNotEmpty) {
+        SettingsService.instance.saveDistoDevice(
+          _status.deviceName,
+          _lastConnectedMac!,
+          makeDefault: SettingsService.instance.savedDevices.isEmpty,
+        );
+      }
       if (!connected) {
         _trackingTimer?.cancel();
         _trackingTimer = null;
@@ -116,8 +135,10 @@ class RealDistoService extends DistoHardwareService {
           event['tiltValid'] as bool? ?? _telemetry.tiltValid;
       final tiltSource =
           event['tiltSource'] as String? ?? _telemetry.tiltSource;
-      final tiltX = (event['tiltX'] as num?)?.toDouble() ?? _telemetry.tiltXDeg;
-      final tiltY = (event['tiltY'] as num?)?.toDouble() ?? _telemetry.tiltYDeg;
+      final rawTiltX = (event['tiltX'] as num?)?.toDouble() ?? _telemetry.tiltXDeg;
+      final rawTiltY = (event['tiltY'] as num?)?.toDouble() ?? _telemetry.tiltYDeg;
+      final tiltX = _normalizeTiltAxisDeg(rawTiltX);
+      final tiltY = _normalizeTiltAxisDeg(rawTiltY);
 
       _telemetry = _telemetry.copyWith(
         distanceM: (event['distance'] as num?)?.toDouble() ?? _telemetry.distanceM,
@@ -298,6 +319,7 @@ class RealDistoService extends DistoHardwareService {
       return;
     }
     _isScanning = false;
+    _lastConnectedMac = deviceId;
     _status = _status.copyWith(connectionState: DistoConnectionState.connecting);
     _connStateCtrl.add(DistoConnectionState.connecting);
     DiagnosticsService.instance.log('BLE', 'Connexion en cours vers $deviceId...');

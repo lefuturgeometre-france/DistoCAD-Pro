@@ -23,6 +23,7 @@ import 'math/auto_match.dart';
 import 'math/cogo.dart';
 import 'math/facade.dart';
 import 'math/helmert.dart';
+import 'math/smart_room.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_web.dart';
 
@@ -274,6 +275,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProjectionResultDto dco_decode_projection_result_dto(dynamic raw);
 
   @protected
+  RoomMetricsDto dco_decode_room_metrics_dto(dynamic raw);
+
+  @protected
   StakeoutResultDto dco_decode_stakeout_result_dto(dynamic raw);
 
   @protected
@@ -307,6 +311,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void dco_decode_unit(dynamic raw);
+
+  @protected
+  BigInt dco_decode_usize(dynamic raw);
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
@@ -602,6 +609,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RoomMetricsDto sse_decode_room_metrics_dto(SseDeserializer deserializer);
+
+  @protected
   StakeoutResultDto sse_decode_stakeout_result_dto(
     SseDeserializer deserializer,
   );
@@ -641,6 +651,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
+  BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
@@ -1048,6 +1061,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_room_metrics_dto(
+    RoomMetricsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_stakeout_result_dto(
     StakeoutResultDto self,
     SseSerializer serializer,
@@ -1091,6 +1110,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_usize(BigInt self, SseSerializer serializer);
 }
 
 // Section: wire_class

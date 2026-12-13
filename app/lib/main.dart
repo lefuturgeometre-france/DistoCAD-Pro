@@ -6,11 +6,13 @@ import 'features/hardware/real_disto_service.dart';
 import 'features/hardware/simulated_disto_service.dart';
 import 'features/projects/project_dashboard_screen.dart';
 import 'features/projects/topo_project_controller.dart';
+import 'features/settings/settings_service.dart';
 import 'src/rust/frb_generated.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
+  await SettingsService.instance.load();
   runApp(const DistoCadApp());
 }
 
@@ -25,23 +27,31 @@ class _DistoCadAppState extends State<DistoCadApp> {
   final TopoProjectController _controller = TopoProjectController();
   final SimulatedDistoService _simService = SimulatedDistoService();
   final RealDistoService _realService = RealDistoService();
+  final SettingsService _settings = SettingsService.instance;
   bool _useRealHardware = false;
-  AppThemeStyle _themeStyle = AppThemeStyle.dark;
 
   void _cycleTheme() {
-    setState(() {
-      _themeStyle = switch (_themeStyle) {
-        AppThemeStyle.dark => AppThemeStyle.light,
-        AppThemeStyle.light => AppThemeStyle.sunlight,
-        AppThemeStyle.sunlight => AppThemeStyle.dark,
-      };
-    });
+    final next = switch (_settings.themeStyle) {
+      AppThemeStyle.dark => AppThemeStyle.light,
+      AppThemeStyle.light => AppThemeStyle.sunlight,
+      AppThemeStyle.sunlight => AppThemeStyle.dark,
+    };
+    _settings.setThemeStyle(next);
   }
 
   @override
   void initState() {
     super.initState();
     _controller.initialize();
+    final defaultDev = _settings.defaultDevice;
+    if (_settings.autoConnectOnStartup && defaultDev != null) {
+      _useRealHardware = true;
+      Future.microtask(() async {
+        try {
+          await _realService.connect(defaultDev.mac);
+        } catch (_) {}
+      });
+    }
   }
 
   @override
@@ -54,23 +64,28 @@ class _DistoCadAppState extends State<DistoCadApp> {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData activeTheme = switch (_themeStyle) {
-      AppThemeStyle.dark => AppTheme.dark(),
-      AppThemeStyle.light => AppTheme.light(),
-      AppThemeStyle.sunlight => AppTheme.sunlight(),
-    };
-    return MaterialApp(
-      title: AppConstants.appName,
-      debugShowCheckedModeBanner: false,
-      theme: activeTheme,
-      home: ProjectDashboardScreen(
-        controller: _controller,
-        hardware: _useRealHardware ? _realService : _simService,
-        onToggleHardwareMode: () =>
-            setState(() => _useRealHardware = !_useRealHardware),
-        themeStyle: _themeStyle,
-        onToggleTheme: _cycleTheme,
-      ),
+    return ListenableBuilder(
+      listenable: _settings,
+      builder: (context, _) {
+        final activeTheme = switch (_settings.themeStyle) {
+          AppThemeStyle.dark => AppTheme.dark(),
+          AppThemeStyle.light => AppTheme.light(),
+          AppThemeStyle.sunlight => AppTheme.sunlight(),
+        };
+        return MaterialApp(
+          title: AppConstants.appName,
+          debugShowCheckedModeBanner: false,
+          theme: activeTheme,
+          home: ProjectDashboardScreen(
+            controller: _controller,
+            hardware: _useRealHardware ? _realService : _simService,
+            onToggleHardwareMode: () =>
+                setState(() => _useRealHardware = !_useRealHardware),
+            themeStyle: _settings.themeStyle,
+            onToggleTheme: _cycleTheme,
+          ),
+        );
+      },
     );
   }
 }

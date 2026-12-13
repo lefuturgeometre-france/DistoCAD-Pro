@@ -58,12 +58,14 @@ class TachymeterKeypad extends StatefulWidget {
   /// Last code applied in the session (shown on the "Rappel dernier code"
   /// button).
   final String? lastUsedCode;
+  final bool compact;
 
   const TachymeterKeypad({
     super.key,
     required this.currentCode,
     required this.onApplyCode,
     this.lastUsedCode,
+    this.compact = false,
   });
 
   @override
@@ -407,7 +409,7 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
 
           // Hierarchical list menu (touch + 1..9 keyboard)
           Container(
-            constraints: const BoxConstraints(maxHeight: 190),
+            constraints: BoxConstraints(maxHeight: widget.compact ? 112 : 190),
             decoration: BoxDecoration(
               border: Border.all(
                 color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
@@ -498,7 +500,7 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 4,
             crossAxisSpacing: 4,
-            childAspectRatio: 2.2,
+            childAspectRatio: widget.compact ? 2.65 : 2.2,
             children: [
               for (final k in ['1', '2', '3', '⌫'])
                 k == '⌫'

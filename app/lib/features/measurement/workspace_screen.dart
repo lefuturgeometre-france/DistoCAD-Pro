@@ -10,7 +10,11 @@ import '../diagnostics/diagnostics_service.dart';
 import '../diagnostics/help_screen.dart';
 import '../diagnostics/logs_screen.dart';
 import '../hardware/disto_hardware_service.dart';
+import '../photo_measure/photo_measure_view.dart';
 import '../projects/topo_project_controller.dart';
+import '../settings/settings_screen.dart';
+import '../settings/settings_service.dart';
+import '../smart_room/smart_room_view.dart';
 import '../viewer_3d/topo_3d_view.dart';
 import '../workspace_menus/menu_connection_view.dart';
 import '../workspace_menus/menu_control_view.dart';
@@ -24,6 +28,8 @@ import 'tachymeter_keypad.dart';
 
 enum WorkspaceMenu {
   leve,
+  smartRoom,
+  photoCotee,
   connexion,
   tempsReel,
   stations,
@@ -71,6 +77,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   static const _menuDefs = <(WorkspaceMenu menu, IconData icon, String label)>[
     (WorkspaceMenu.leve, Icons.edit_location_alt_outlined, 'Levé & Codes'),
+    (WorkspaceMenu.smartRoom, Icons.meeting_room_outlined, 'Smart Room'),
+    (WorkspaceMenu.photoCotee, Icons.photo_camera_outlined, 'Photo Cotée'),
     (WorkspaceMenu.connexion, Icons.bluetooth, 'Connexion'),
     (WorkspaceMenu.tempsReel, Icons.speed, 'Temps Réel'),
     (WorkspaceMenu.stations, Icons.change_history, 'Stations'),
@@ -143,6 +151,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       label: '',
       targetHeight: _targetHeight,
     );
+    SettingsService.instance.playMeasurementFeedback();
     if (mounted) {
       _pointCtrl.text = widget.controller.nextPointNumber;
     }
@@ -202,6 +211,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         label: '',
         targetHeight: _targetHeight,
       );
+      SettingsService.instance.playMeasurementFeedback();
       _pointCtrl.text = widget.controller.nextPointNumber;
     } catch (e) {
       if (mounted) {
@@ -245,6 +255,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   style: TextStyle(fontWeight: FontWeight.bold)),
             ),
             const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.settings_outlined),
+              title: const Text('Paramètres Généraux (Unités, Thème, Chantier)'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                );
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.tune),
               title: const Text('Éditeur de Table de Codes & Profils'),
@@ -355,30 +375,33 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     };
   }
 
-  Widget _buildLeveKeypadPanel() {
+  Widget _buildLeveKeypadPanel({bool isCompact = false}) {
     final sel = widget.controller.selectedPoint;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(10),
+      padding: EdgeInsets.all(isCompact ? 6 : 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14),
+          if (!isCompact) ...[
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: _quickMeasure,
+              icon: const Icon(Icons.radar),
+              label: Text(
+                widget.hardware.isSimulated
+                    ? 'MESURER (Simulé)'
+                    : 'MESURER (DISTO)',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
-            onPressed: _quickMeasure,
-            icon: const Icon(Icons.radar),
-            label: Text(
-              widget.hardware.isSimulated
-                  ? 'MESURER (Simulé)'
-                  : 'MESURER (DISTO)',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           Card(
+            margin: isCompact ? EdgeInsets.zero : null,
             child: Padding(
-              padding: const EdgeInsets.all(10),
+              padding: EdgeInsets.all(isCompact ? 8 : 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -453,6 +476,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     currentCode: sel?.code ?? '',
                     lastUsedCode: widget.controller.lastUsedCode,
                     onApplyCode: _applyCodeToSelected,
+                    compact: isCompact,
                   ),
                 ],
               ),
@@ -490,112 +514,34 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildMobilePaneSelector(),
-        const SizedBox(height: 4),
         if (_mobilePane == MobilePaneLayout.both) ...[
-          Expanded(flex: 5, child: canvas),
+          Expanded(flex: 4, child: canvas),
           const Divider(height: 1),
-          Expanded(flex: 6, child: _buildLeveKeypadPanel()),
+          Expanded(flex: 6, child: _buildLeveKeypadPanel(isCompact: true)),
         ] else if (_mobilePane == MobilePaneLayout.map)
           Expanded(child: canvas)
         else
-          Expanded(child: _buildLeveKeypadPanel()),
-      ],
-    );
-  }
-
-  /// Always-visible 3-state selector: map only / keypad only / both.
-  Widget _buildMobilePaneSelector() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-      child: Row(
-        children: [
-          Expanded(
-            child: SegmentedButton<MobilePaneLayout>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 6),
-                ),
+          Expanded(child: _buildLeveKeypadPanel(isCompact: true)),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 12),
               ),
-              segments: const [
-                ButtonSegment(
-                  value: MobilePaneLayout.map,
-                  label: Text('Carte', style: TextStyle(fontSize: 11)),
-                  tooltip: 'Carte seule',
-                ),
-                ButtonSegment(
-                  value: MobilePaneLayout.keypad,
-                  label: Text('Clavier', style: TextStyle(fontSize: 11)),
-                  tooltip: 'Clavier de codification seul',
-                ),
-                ButtonSegment(
-                  value: MobilePaneLayout.both,
-                  label: Text('Les deux', style: TextStyle(fontSize: 11)),
-                  tooltip: 'Carte et clavier partagés',
-                ),
-              ],
-              selected: {_mobilePane},
-              onSelectionChanged: (s) =>
-                  setState(() => _mobilePane = s.first),
+              onPressed: _quickMeasure,
+              icon: const Icon(Icons.radar),
+              label: Text(
+                widget.hardware.isSimulated
+                    ? 'MESURER (Simulé)'
+                    : 'MESURER (DISTO)',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
           ),
-          PopupMenuButton<WorkspaceViewMode>(
-            tooltip: 'Type de vue',
-            icon: const Icon(Icons.view_in_ar, size: 20),
-            onSelected: widget.controller.setViewMode,
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: WorkspaceViewMode.plan2d,
-                child: Text('Plan 2D'),
-              ),
-              PopupMenuItem(
-                value: WorkspaceViewMode.facade,
-                child: Text('Façade'),
-              ),
-              PopupMenuItem(
-                value: WorkspaceViewMode.view3d,
-                child: Text('3D'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// One-tap access to the 9 menus on a phone (the drawer stays available).
-  Widget _buildCompactMenuStrip() {
-    return SizedBox(
-      height: 52,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        itemCount: _menuDefs.length + 1,
-        separatorBuilder: (_, _) => const SizedBox(width: 4),
-        itemBuilder: (context, i) {
-          if (i == _menuDefs.length) {
-            return IconButton(
-              tooltip: 'Paramètres & Outils',
-              visualDensity: VisualDensity.compact,
-              onPressed: _showSettingsSheet,
-              icon: const Icon(Icons.settings_outlined, size: 19),
-            );
-          }
-          final (menu, icon, label) = _menuDefs[i];
-          return ChoiceChip(
-            avatar: Icon(icon, size: 15),
-            label: Text(label, style: const TextStyle(fontSize: 11)),
-            selected: _activeMenu == menu,
-            visualDensity: VisualDensity.compact,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            onSelected: (_) => setState(() => _activeMenu = menu),
-          );
-        },
-      ),
+        ),
+      ],
     );
   }
 
@@ -704,6 +650,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Widget _buildActiveMenuBody(bool isWide) {
     return switch (_activeMenu) {
       WorkspaceMenu.leve => _buildLeveMenu(isWide),
+      WorkspaceMenu.smartRoom => SmartRoomView(
+          controller: widget.controller,
+          hardware: widget.hardware,
+        ),
+      WorkspaceMenu.photoCotee => PhotoMeasureView(
+          controller: widget.controller,
+          hardware: widget.hardware,
+        ),
       WorkspaceMenu.connexion => MenuConnectionView(
           controller: widget.controller,
           hardware: widget.hardware,
@@ -1056,7 +1010,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _buildCompactMenuStrip(),
                               _buildCompactTelemetryBanner(),
                               Expanded(child: _buildActiveMenuBody(false)),
                             ],
