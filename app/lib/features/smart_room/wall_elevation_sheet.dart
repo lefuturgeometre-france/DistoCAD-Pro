@@ -53,6 +53,10 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
   late TextEditingController _hLeftCtrl;
   late TextEditingController _hRightCtrl;
   late TextEditingController _noteCtrl;
+  final FocusNode _lenFocus = FocusNode();
+  final FocusNode _thickFocus = FocusNode();
+  final FocusNode _hLeftFocus = FocusNode();
+  final FocusNode _hRightFocus = FocusNode();
 
   SmartRoomWallModel get _wall => widget.room.walls[widget.wallIndex];
 
@@ -67,6 +71,24 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
     _hRightCtrl =
         TextEditingController(text: _wall.heightEndM.toStringAsFixed(2));
     _noteCtrl = TextEditingController(text: _wall.note);
+    _lenFocus.addListener(() {
+      if (_lenFocus.hasFocus) setState(() => _distoTarget = 'len');
+    });
+    _thickFocus.addListener(() {
+      if (_thickFocus.hasFocus) {
+        setState(() {
+          _distoTarget = 'thick';
+          _prevRefEdgeMode = _refEdgeMode;
+          _refEdgeMode = 'Bord haut';
+        });
+      }
+    });
+    _hLeftFocus.addListener(() {
+      if (_hLeftFocus.hasFocus) setState(() => _distoTarget = 'hLeft');
+    });
+    _hRightFocus.addListener(() {
+      if (_hRightFocus.hasFocus) setState(() => _distoTarget = 'hRight');
+    });
     _sub = widget.hardware.measurementStream.listen(_onDistoShot);
   }
 
@@ -78,14 +100,28 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
     _hLeftCtrl.dispose();
     _hRightCtrl.dispose();
     _noteCtrl.dispose();
+    _lenFocus.dispose();
+    _thickFocus.dispose();
+    _hLeftFocus.dispose();
+    _hRightFocus.dispose();
     super.dispose();
   }
 
   Future<void> _onDistoShot(RawDistoMeasurement m) async {
-    if (!mounted || m.slopeDistM <= 0 || _distoTarget == null) return;
-    final target = _distoTarget!;
-    _distoTarget = null;
+    if (!mounted || m.slopeDistM <= 0) return;
+    final target = _distoTarget;
+    if (target == null) return;
     if (target == 'len') {
+      if (_wall.isLocked) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 2),
+            content: Text(
+                'Mur mesuré verrouillé — déverrouillez-le pour modifier sa longueur.'),
+          ),
+        );
+        return;
+      }
       _wall.isMeasured = true;
       _wall.isLocked = true;
       await widget.onRescaleLength(m.slopeDistM);
@@ -377,24 +413,38 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                       if (mounted) setState(() {});
                     },
                   ),
+                  ActionChip(
+                    avatar: const Icon(Icons.crop_portrait, size: 15),
+                    label: const Text('+ Ouverture'),
+                    onPressed: () async {
+                      await widget.onAddOpening('opening');
+                      if (mounted) setState(() {});
+                    },
+                  ),
                 ],
               ),
               const SizedBox(height: 10),
-              // Numeric inputs for Length, H Left, H Right
+              // Numeric inputs for Length, H Left, H Right (focused field gets DISTO shot!)
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _lenCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Longueur (m)',
+                      focusNode: _lenFocus,
+                      enabled: !w.isLocked,
+                      decoration: InputDecoration(
+                        labelText:
+                            w.isLocked ? 'Longueur 🔒 (m)' : 'Longueur (m)',
                         isDense: true,
                       ),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       onSubmitted: (v) async {
+                        if (w.isLocked) return;
                         final nl = double.tryParse(v.replaceAll(',', '.'));
                         if (nl != null && nl > 0.05) {
+                          w.isMeasured = true;
+                          w.isLocked = true;
                           await widget.onRescaleLength(nl);
                         }
                       },
@@ -404,6 +454,7 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                   Expanded(
                     child: TextField(
                       controller: _sideB ? _hRightCtrl : _hLeftCtrl,
+                      focusNode: _hLeftFocus,
                       decoration: const InputDecoration(
                         labelText: 'H. Gauche (m)',
                         isDense: true,
@@ -428,6 +479,7 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                   Expanded(
                     child: TextField(
                       controller: _sideB ? _hLeftCtrl : _hRightCtrl,
+                      focusNode: _hRightFocus,
                       decoration: const InputDecoration(
                         labelText: 'H. Droite (m)',
                         isDense: true,
@@ -488,6 +540,7 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                     width: 135,
                     child: TextField(
                       controller: _thickCtrl,
+                      focusNode: _thickFocus,
                       decoration: const InputDecoration(
                         labelText: 'Épaisseur (cm)',
                         isDense: true,
@@ -692,6 +745,16 @@ class _WallElevationPainter extends CustomPainter {
           Offset(ox2 - 6, (oyTop + oyBot) / 2),
           2.5,
           Paint()..color = Colors.amberAccent,
+        );
+      } else if (op.kind == 'opening') {
+        canvas.drawRect(
+            rect, Paint()..color = Colors.amber.withValues(alpha: 0.18));
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..color = Colors.amberAccent
+            ..strokeWidth = 1.6
+            ..style = PaintingStyle.stroke,
         );
       } else if (op.kind == 'window' || op.kind == 'bay_window') {
         canvas.drawRect(

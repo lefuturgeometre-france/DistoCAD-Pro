@@ -702,7 +702,7 @@ class LeicaDistoPlugin(
             val yawDeg = atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)) * RAD_TO_DEG
             // X = roll about the sighting axis, Y = pitch about the lateral axis.
             setTilt(roll, pitch, "quaternion")
-            if (!dst360Attached) {
+            if (!dst360Attached && kotlin.math.abs(yawDeg) > 0.5) {
                 var hzCw = (-yawDeg) % 360.0
                 if (hzCw < 0.0) hzCw += 360.0
                 lastHzDeg = hzCw
@@ -719,35 +719,38 @@ class LeicaDistoPlugin(
             val accX = bb.getShort(4).toDouble()
             val accY = bb.getShort(6).toDouble()
             val accZ = bb.getShort(8).toDouble()
+            val rotX = bb.getShort(12).toDouble()
+            val rotY = bb.getShort(14).toDouble()
             val rotZ = bb.getShort(16).toDouble()
             if (!rotSens.isFinite() || rotSens <= 0f) return
             val nowNs = System.nanoTime()
             var shouldEmit = false
-            if (lastAccRotNs > 0L && !dst360Attached && !hasQuatYaw) {
+            val norm = sqrt(accX * accX + accY * accY + accZ * accZ)
+            if (lastAccRotNs > 0L && !dst360Attached && !hasQuatYaw && norm > 100.0) {
                 val dt = (nowNs - lastAccRotNs) / 1e9
                 if (dt > 0.0 && dt < 0.5) {
-                    var rateDegS = if (rotSens > 1.0f) {
-                        rotZ / rotSens.toDouble()
+                    val scaleG = if (rotSens > 1.0f) {
+                        1.0 / rotSens.toDouble()
+                    } else if (rotSens < 0.01f) {
+                        rotSens.toDouble() * RAD_TO_DEG
                     } else {
-                        rotZ * rotSens.toDouble()
+                        rotSens.toDouble()
                     }
-                    if (rotSens < 0.01f) {
-                        rateDegS *= RAD_TO_DEG
-                    }
-                    if (kotlin.math.abs(rateDegS) > 1.5) {
-                        imuYawDeg = (imuYawDeg - rateDegS * dt) % 360.0
+                    val gx = rotX * scaleG
+                    val gy = rotY * scaleG
+                    val gz = rotZ * scaleG
+                    val yawRateDegS = (gx * accX + gy * accY + gz * accZ) / norm
+                    if (kotlin.math.abs(yawRateDegS) > 1.5) {
+                        imuYawDeg = (imuYawDeg - yawRateDegS * dt) % 360.0
                         if (imuYawDeg < 0.0) imuYawDeg += 360.0
                         lastHzDeg = imuYawDeg
                         shouldEmit = true
                     }
                 }
             }
-            if (!hasTilt || tiltSource == "inclination") {
-                val norm = sqrt(accX * accX + accY * accY + accZ * accZ)
-                if (norm > 100.0) {
-                    val pitchDeg = atan2(accY, sqrt(accX * accX + accZ * accZ)) * RAD_TO_DEG
-                    lastVDeg = 90.0 - pitchDeg
-                }
+            if ((!hasTilt || tiltSource == "inclination") && norm > 100.0) {
+                val pitchDeg = atan2(accY, sqrt(accX * accX + accZ * accZ)) * RAD_TO_DEG
+                lastVDeg = 90.0 - pitchDeg
             }
             lastAccRotNs = nowNs
             if (shouldEmit) {

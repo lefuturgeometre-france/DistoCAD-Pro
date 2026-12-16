@@ -34,8 +34,10 @@ class SmartRoomPainter extends CustomPainter {
   final bool showSmartRoomLayer;
   final bool showPlanSimpleLayer;
   final String? selectedRoomId;
+  final Set<String> selectedRoomIds;
   final int? selectedWallIndex;
   final int? selectedOpeningIndex;
+  final Rect? marqueeScreenRect;
   final double scale; // px per meter
   final Offset pan;
   final bool dark;
@@ -55,8 +57,10 @@ class SmartRoomPainter extends CustomPainter {
     required this.showSmartRoomLayer,
     required this.showPlanSimpleLayer,
     required this.selectedRoomId,
+    this.selectedRoomIds = const {},
     required this.selectedWallIndex,
     this.selectedOpeningIndex,
+    this.marqueeScreenRect,
     required this.scale,
     required this.pan,
     required this.dark,
@@ -102,7 +106,8 @@ class SmartRoomPainter extends CustomPainter {
       if (room.layerType == 'plan_simple' && !showPlanSimpleLayer) continue;
       if (room.walls.isEmpty) continue;
 
-      final isSelectedRoom = room.id == selectedRoomId;
+      final isSelectedRoom =
+          room.id == selectedRoomId || selectedRoomIds.contains(room.id);
       final fillPath = Path();
       for (int i = 0; i < room.walls.length; i++) {
         final w = room.walls[i];
@@ -280,6 +285,21 @@ class SmartRoomPainter extends CustomPainter {
                   final latch = op.hingeLeft ? o2 : o1;
                   _drawDoorSwing(canvas, hinge, latch, n * sign, rPx, doorPaint);
                 }
+              } else if (op.kind == 'opening') {
+                // Archway / wall opening without door or window
+                canvas.drawLine(
+                  o1,
+                  o2,
+                  Paint()
+                    ..color = bgColor
+                    ..strokeWidth = thickPx + 2.0,
+                );
+                final opPaint = Paint()
+                  ..color = isSelOp ? Colors.amberAccent : Colors.orangeAccent
+                  ..strokeWidth = 1.6;
+                canvas.drawLine(o1 + n * halfT, o1 - n * halfT, opPaint);
+                canvas.drawLine(o2 + n * halfT, o2 - n * halfT, opPaint);
+                _drawDashedLine(canvas, o1, o2, opPaint..strokeWidth = 1.2);
               } else {
                 canvas.drawLine(
                   o1,
@@ -572,6 +592,21 @@ class SmartRoomPainter extends CustomPainter {
             ..style = PaintingStyle.stroke,
         );
       }
+    }
+
+    // Marquee multi-selection box
+    if (marqueeScreenRect != null) {
+      canvas.drawRect(
+        marqueeScreenRect!,
+        Paint()..color = Colors.cyanAccent.withValues(alpha: 0.14),
+      );
+      canvas.drawRect(
+        marqueeScreenRect!,
+        Paint()
+          ..color = Colors.cyanAccent
+          ..strokeWidth = 1.5
+          ..style = PaintingStyle.stroke,
+      );
     }
   }
 

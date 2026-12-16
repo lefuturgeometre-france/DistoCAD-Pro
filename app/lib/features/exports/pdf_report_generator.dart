@@ -970,6 +970,54 @@ class PdfReportGenerator {
                   ],
                 ),
               ],
+              // Wall Elevation Views (Face A only unless shared/custom Face B)
+              pw.SizedBox(height: 10),
+              pw.Text(
+                'Vues de face des murs (Élévations & Métadonnées)',
+                style: pw.TextStyle(
+                    fontSize: 10, fontWeight: pw.FontWeight.bold),
+              ),
+              pw.SizedBox(height: 4),
+              pw.TableHelper.fromTextArray(
+                headerStyle: pw.TextStyle(
+                    fontSize: 7.5, fontWeight: pw.FontWeight.bold),
+                cellStyle: const pw.TextStyle(fontSize: 7.5),
+                headers: [
+                  'Pièce / Mur',
+                  'Long. (m)',
+                  'H. G/D (m)',
+                  'Ép. (cm)',
+                  'Matière / Face',
+                  'Ouvertures & Notes',
+                ],
+                data: [
+                  for (final r in s.smartRooms)
+                    for (final w in r.walls) ...[
+                      [
+                        '${r.name} — ${w.id} (Face A)',
+                        w.lengthM.toStringAsFixed(3),
+                        '${w.heightStartM.toStringAsFixed(2)} / ${w.heightEndM.toStringAsFixed(2)}',
+                        (w.thicknessM * 100).toStringAsFixed(1),
+                        '${w.material} (${w.wallType})',
+                        [
+                          ...w.openings.map((o) =>
+                              '${o.label} ${o.widthM.toStringAsFixed(2)}×${o.heightM.toStringAsFixed(2)}m (${o.paneCount}v)'),
+                          if (w.note.isNotEmpty) w.note,
+                        ].join(' | '),
+                      ],
+                      if (w.sideBNote.isNotEmpty ||
+                          w.sideBMaterial != w.material)
+                        [
+                          '${r.name} — ${w.id} (Face B)',
+                          w.lengthM.toStringAsFixed(3),
+                          '${w.heightEndM.toStringAsFixed(2)} / ${w.heightStartM.toStringAsFixed(2)}',
+                          (w.thicknessM * 100).toStringAsFixed(1),
+                          w.sideBMaterial,
+                          w.sideBNote,
+                        ],
+                    ],
+                ],
+              ),
             ],
           ],
         ),

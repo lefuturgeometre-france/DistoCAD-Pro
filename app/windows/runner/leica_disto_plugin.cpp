@@ -423,7 +423,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
             double roll_deg = 0.0, pitch_deg = 0.0, yaw_deg = 0.0;
             if (DecodeQuaternionRollPitchYaw(buf, roll_deg, pitch_deg, yaw_deg)) {
               self->SetTilt(roll_deg, pitch_deg, "quaternion");
-              if (!self->dst360_attached_.load()) {
+              if (!self->dst360_attached_.load() && std::abs(yaw_deg) > 0.5) {
                 double hz_cw = std::fmod(-yaw_deg, 360.0);
                 if (hz_cw < 0.0) hz_cw += 360.0;
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
@@ -906,7 +906,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
               // X = roll about the sighting axis, Y = pitch about the lateral
               // axis. This is the real physical level of the DST 360 / X4 IMU.
               self->SetTilt(roll_deg, pitch_deg, "quaternion");
-              if (!self->dst360_attached_.load()) {
+              if (!self->dst360_attached_.load() && std::abs(yaw_deg) > 0.5) {
                 double hz_cw = std::fmod(-yaw_deg, 360.0);
                 if (hz_cw < 0.0) hz_cw += 360.0;
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
@@ -929,11 +929,14 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
               // [12..14] rotX, [14..16] rotY, [16..18] rotZ, [18..20] flags
               if (buf.size() < 18) return;
               float rot_sens = 0.0f;
-              int16_t acc_x = 0, acc_y = 0, acc_z = 0, rot_z = 0;
+              int16_t acc_x = 0, acc_y = 0, acc_z = 0;
+              int16_t rot_x = 0, rot_y = 0, rot_z = 0;
               std::memcpy(&rot_sens, buf.data(), 4);
               std::memcpy(&acc_x, buf.data() + 4, 2);
               std::memcpy(&acc_y, buf.data() + 6, 2);
               std::memcpy(&acc_z, buf.data() + 8, 2);
+              std::memcpy(&rot_x, buf.data() + 12, 2);
+              std::memcpy(&rot_y, buf.data() + 14, 2);
               std::memcpy(&rot_z, buf.data() + 16, 2);
               if (!std::isfinite(rot_sens) || rot_sens <= 0.0f) return;
 
@@ -950,36 +953,37 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                 }
                 self->acc_rot_at_ = now;
                 self->has_acc_rot_time_ = true;
-                if (dt > 0.0 && dt < 0.5 && !self->dst360_attached_.load() && !self->has_quat_yaw_) {
-                  // Handle both LSB/(deg/s) (> 1.0) and (deg/s)/LSB or (rad/s)/LSB (<= 1.0)
-                  double rate_deg_s = (rot_sens > 1.0f)
-                      ? static_cast<double>(rot_z) / static_cast<double>(rot_sens)
-                      : static_cast<double>(rot_z) * static_cast<double>(rot_sens);
-                  if (rot_sens < 0.01f) {
-                    rate_deg_s *= 180.0 / 3.14159265358979323846;
-                  }
-                  if (std::abs(rate_deg_s) > 1.5) {
-                    self->imu_yaw_deg_ = std::fmod(self->imu_yaw_deg_ - rate_deg_s * dt, 360.0);
+                const double ax = static_cast<double>(acc_x);
+                const double ay = static_cast<double>(acc_y);
+                const double az = static_cast<double>(acc_z);
+                const double norm = std::sqrt(ax * ax + ay * ay + az * az);
+                if (dt > 0.0 && dt < 0.5 && !self->dst360_attached_.load() && !self->has_quat_yaw_ && norm > 100.0) {
+                  // Project 3D gyro vector onto normalized gravity vector => true world vertical yaw rate!
+                  const double scale_g = (rot_sens > 1.0f)
+                      ? (1.0 / static_cast<double>(rot_sens))
+                      : (rot_sens < 0.01f
+                             ? static_cast<double>(rot_sens) * 180.0 / 3.14159265358979323846
+                             : static_cast<double>(rot_sens));
+                  const double gx = static_cast<double>(rot_x) * scale_g;
+                  const double gy = static_cast<double>(rot_y) * scale_g;
+                  const double gz = static_cast<double>(rot_z) * scale_g;
+                  const double yaw_rate_deg_s = (gx * ax + gy * ay + gz * az) / norm;
+                  if (std::abs(yaw_rate_deg_s) > 1.5) {
+                    self->imu_yaw_deg_ = std::fmod(self->imu_yaw_deg_ - yaw_rate_deg_s * dt, 360.0);
                     if (self->imu_yaw_deg_ < 0.0) self->imu_yaw_deg_ += 360.0;
                     self->last_hz_deg_ = self->imu_yaw_deg_;
                     should_emit = true;
                   }
                 }
                 // Live tilt fallback from accelerometer if no quaternion is streaming
-                if (!self->has_tilt_ || self->tilt_source_ == "inclination") {
-                  const double ax = static_cast<double>(acc_x);
-                  const double ay = static_cast<double>(acc_y);
-                  const double az = static_cast<double>(acc_z);
-                  const double norm = std::sqrt(ax * ax + ay * ay + az * az);
-                  if (norm > 100.0) {
-                    const double pitch_deg = std::atan2(ay, std::sqrt(ax * ax + az * az)) * 180.0 / 3.14159265358979323846;
-                    self->last_v_deg_ = 90.0 - pitch_deg;
-                  }
+                if ((!self->has_tilt_ || self->tilt_source_ == "inclination") && norm > 100.0) {
+                  const double pitch_deg = std::atan2(ay, std::sqrt(ax * ax + az * az)) * 180.0 / 3.14159265358979323846;
+                  self->last_v_deg_ = 90.0 - pitch_deg;
                 }
               }
               if (first_log) {
                 self->EmitBleDbg("IMU_ACC_ROT actif: rotSens=" + std::to_string(rot_sens) +
-                                 " rotZ=" + std::to_string(rot_z) +
+                                 " rot=(" + std::to_string(rot_x) + "," + std::to_string(rot_y) + "," + std::to_string(rot_z) + ")" +
                                  " acc=(" + std::to_string(acc_x) + "," + std::to_string(acc_y) + "," + std::to_string(acc_z) + ")");
               }
               if (should_emit) {
