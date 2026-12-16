@@ -79,7 +79,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -69889392;
+  int get rustContentHash => 1006473797;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -424,6 +424,14 @@ abstract class RustLibApi extends BaseApi {
     required bool isReference,
   });
 
+  Future<BigInt> crateApiTopoApiMoveStationAndPoints({
+    required PlatformInt64 stationId,
+    required double newX,
+    required double newY,
+    required double newZ,
+    required double newG0Orientation,
+  });
+
   Future<List<List<String>>> crateApiTopoApiParsePointsPreview({
     required String text,
     required String separator,
@@ -454,6 +462,10 @@ abstract class RustLibApi extends BaseApi {
     required String wallsJson,
     required BigInt wallIndex,
     required double newLengthM,
+  });
+
+  Future<BigInt> crateApiTopoApiResetStationToCalculated({
+    required PlatformInt64 stationId,
   });
 
   Future<void> crateApiTopoApiSavePhotoAnnotations({
@@ -491,6 +503,11 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiTopoApiSetProjectCodingProfile({
     required PlatformInt64 projectId,
     required PlatformInt64 profileId,
+  });
+
+  Future<void> crateApiTopoApiSetStationLocked({
+    required PlatformInt64 stationId,
+    required bool isLocked,
   });
 
   Future<void> crateApiTopoApiUpdateObservationCoding({
@@ -2923,6 +2940,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<BigInt> crateApiTopoApiMoveStationAndPoints({
+    required PlatformInt64 stationId,
+    required double newX,
+    required double newY,
+    required double newZ,
+    required double newG0Orientation,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(stationId, serializer);
+          sse_encode_f_64(newX, serializer);
+          sse_encode_f_64(newY, serializer);
+          sse_encode_f_64(newZ, serializer);
+          sse_encode_f_64(newG0Orientation, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 65,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_u_64,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiMoveStationAndPointsConstMeta,
+        argValues: [stationId, newX, newY, newZ, newG0Orientation],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiMoveStationAndPointsConstMeta =>
+      const TaskConstMeta(
+        debugName: "move_station_and_points",
+        argNames: ["stationId", "newX", "newY", "newZ", "newG0Orientation"],
+      );
+
+  @override
   Future<List<List<String>>> crateApiTopoApiParsePointsPreview({
     required String text,
     required String separator,
@@ -2936,7 +2994,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 65,
+            funcId: 66,
             port: port_,
           );
         },
@@ -2971,7 +3029,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 66,
+            funcId: 67,
             port: port_,
           );
         },
@@ -3009,7 +3067,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 67,
+            funcId: 68,
             port: port_,
           );
         },
@@ -3042,7 +3100,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 68,
+            funcId: 69,
             port: port_,
           );
         },
@@ -3077,7 +3135,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 69,
+            funcId: 70,
             port: port_,
           );
         },
@@ -3114,7 +3172,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 70,
+            funcId: 71,
             port: port_,
           );
         },
@@ -3136,6 +3194,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<BigInt> crateApiTopoApiResetStationToCalculated({
+    required PlatformInt64 stationId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(stationId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 72,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_u_64,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiResetStationToCalculatedConstMeta,
+        argValues: [stationId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiResetStationToCalculatedConstMeta =>
+      const TaskConstMeta(
+        debugName: "reset_station_to_calculated",
+        argNames: ["stationId"],
+      );
+
+  @override
   Future<void> crateApiTopoApiSavePhotoAnnotations({
     required PlatformInt64 photoId,
     required String jsonData,
@@ -3149,7 +3240,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 71,
+            funcId: 73,
             port: port_,
           );
         },
@@ -3188,7 +3279,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 72,
+            funcId: 74,
             port: port_,
           );
         },
@@ -3239,7 +3330,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 73,
+            funcId: 75,
             port: port_,
           );
         },
@@ -3292,7 +3383,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 74,
+            funcId: 76,
             port: port_,
           );
         },
@@ -3327,7 +3418,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 75,
+            funcId: 77,
             port: port_,
           );
         },
@@ -3362,7 +3453,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 76,
+            funcId: 78,
             port: port_,
           );
         },
@@ -3384,6 +3475,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiTopoApiSetStationLocked({
+    required PlatformInt64 stationId,
+    required bool isLocked,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(stationId, serializer);
+          sse_encode_bool(isLocked, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 79,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiSetStationLockedConstMeta,
+        argValues: [stationId, isLocked],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiSetStationLockedConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_station_locked",
+        argNames: ["stationId", "isLocked"],
+      );
+
+  @override
   Future<void> crateApiTopoApiUpdateObservationCoding({
     required PlatformInt64 observationId,
     required String code,
@@ -3401,7 +3527,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 77,
+            funcId: 80,
             port: port_,
           );
         },
@@ -3446,7 +3572,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 78,
+            funcId: 81,
             port: port_,
           );
         },
@@ -3499,7 +3625,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 79,
+            funcId: 82,
             port: port_,
           );
         },
@@ -3534,7 +3660,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 80,
+            funcId: 83,
             port: port_,
           );
         },
@@ -3569,7 +3695,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 81,
+            funcId: 84,
             port: port_,
           );
         },
@@ -3602,7 +3728,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 82,
+            funcId: 85,
             port: port_,
           );
         },
@@ -3633,7 +3759,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 83,
+            funcId: 86,
             port: port_,
           );
         },
@@ -4515,8 +4641,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StationDto dco_decode_station_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 15)
+      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
     return StationDto(
       id: dco_decode_i_64(arr[0]),
       projectId: dco_decode_i_64(arr[1]),
@@ -4528,6 +4654,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       g0Orientation: dco_decode_f_64(arr[7]),
       instrumentHeight: dco_decode_f_64(arr[8]),
       isActive: dco_decode_bool(arr[9]),
+      calcX: dco_decode_f_64(arr[10]),
+      calcY: dco_decode_f_64(arr[11]),
+      calcZ: dco_decode_f_64(arr[12]),
+      calcG0Orientation: dco_decode_f_64(arr[13]),
+      isLocked: dco_decode_bool(arr[14]),
     );
   }
 
@@ -5851,6 +5982,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_g0Orientation = sse_decode_f_64(deserializer);
     var var_instrumentHeight = sse_decode_f_64(deserializer);
     var var_isActive = sse_decode_bool(deserializer);
+    var var_calcX = sse_decode_f_64(deserializer);
+    var var_calcY = sse_decode_f_64(deserializer);
+    var var_calcZ = sse_decode_f_64(deserializer);
+    var var_calcG0Orientation = sse_decode_f_64(deserializer);
+    var var_isLocked = sse_decode_bool(deserializer);
     return StationDto(
       id: var_id,
       projectId: var_projectId,
@@ -5862,6 +5998,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       g0Orientation: var_g0Orientation,
       instrumentHeight: var_instrumentHeight,
       isActive: var_isActive,
+      calcX: var_calcX,
+      calcY: var_calcY,
+      calcZ: var_calcZ,
+      calcG0Orientation: var_calcG0Orientation,
+      isLocked: var_isLocked,
     );
   }
 
@@ -6974,6 +7115,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_64(self.g0Orientation, serializer);
     sse_encode_f_64(self.instrumentHeight, serializer);
     sse_encode_bool(self.isActive, serializer);
+    sse_encode_f_64(self.calcX, serializer);
+    sse_encode_f_64(self.calcY, serializer);
+    sse_encode_f_64(self.calcZ, serializer);
+    sse_encode_f_64(self.calcG0Orientation, serializer);
+    sse_encode_bool(self.isLocked, serializer);
   }
 
   @protected

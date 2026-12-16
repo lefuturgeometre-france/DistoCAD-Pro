@@ -52,6 +52,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   bool _isSketching = false;
   PlanSimpleTool _planTool = PlanSimpleTool.drawWall;
   bool _magneticSnap = true;
+  double _defaultWallThicknessM = 0.15;
   final List<Offset> _sketchVertices = [];
   Offset? _hoverSketchWorld;
   List<SnapGuide> _snapGuides = [];
@@ -177,12 +178,38 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       if (i > 0) headingDeg += _guidedEntries[i].angleDeg;
     }
     if (_guidedEntries.isNotEmpty && _lastGuidedHz != null) {
-      headingDeg +=
-          _signedDeltaHz(_lastGuidedHz!, widget.hardware.latestTelemetry.hzDeg);
+      final d = _signedDeltaHz(
+          _lastGuidedHz!, widget.hardware.latestTelemetry.hzDeg);
+      headingDeg += _classifySmartRoomTurnDeg(d);
     } else if (_guidedEntries.isNotEmpty) {
       headingDeg += 90.0;
     }
     return headingDeg;
+  }
+
+  double _classifySmartRoomTurnDeg(double deltaHzDeg) {
+    if (widget.hardware.status.dst360Attached) return deltaHzDeg;
+    if (deltaHzDeg >= 45.0 && deltaHzDeg <= 135.0) return 90.0;
+    if (deltaHzDeg <= -45.0 && deltaHzDeg >= -135.0) return -90.0;
+    if (deltaHzDeg.abs() > 135.0) return 180.0;
+    return 0.0;
+  }
+
+  String _liveDirectionBadge() {
+    final t = widget.hardware.latestTelemetry;
+    if ((90.0 - t.vDeg).abs() >= 60.0) return '⭡ Plafond détecté';
+    if (_guidedEntries.isEmpty || _lastGuidedHz == null) {
+      return '→ Premier mur';
+    }
+    final d = _signedDeltaHz(_lastGuidedHz!, t.hzDeg);
+    final cls = _classifySmartRoomTurnDeg(d);
+    if (!widget.hardware.status.dst360Attached) {
+      if (cls == 90.0) return '↱ Droite (+90°)';
+      if (cls == -90.0) return '↰ Gauche (-90°)';
+      if (cls == 180.0) return '↺ Demi-tour (180°)';
+      return '↑ Tout droit (0°)';
+    }
+    return 'ΔHz ${d >= 0 ? "+" : ""}${d.toStringAsFixed(1)}°';
   }
 
   double _signedDeltaHz(double prevHz, double currHz) {
@@ -230,8 +257,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   Future<void> _onDistoShot(RawDistoMeasurement m) async {
     if (!mounted || m.slopeDistM <= 0) return;
 
-    // 1. Vertical ceiling shot detection (elevation >= 70° from horizontal)
-    final isVertical = (90.0 - m.vDeg).abs() >= 70.0;
+    // 1. Vertical ceiling shot detection (elevation >= 60° from horizontal)
+    final isVertical = (90.0 - m.vDeg).abs() >= 60.0;
     if (isVertical) {
       await _applyCeilingHeight(m.slopeDistM);
       return;
@@ -259,7 +286,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
           if (_guidedEntries.isEmpty) {
             ang = 0.0;
           } else if (_lastGuidedHz != null) {
-            ang = _signedDeltaHz(_lastGuidedHz!, m.hzDeg);
+            ang = _classifySmartRoomTurnDeg(
+                _signedDeltaHz(_lastGuidedHz!, m.hzDeg));
           } else {
             ang = 90.0;
           }
@@ -338,6 +366,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         y1: a.dy,
         x2: b.dx,
         y2: b.dy,
+        thicknessM: _defaultWallThicknessM,
         isMeasured: false,
       ));
     }
@@ -355,6 +384,112 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     _sketchVertices.clear();
     _isSketching = false;
     await _saveRoom(room);
+  }
+
+  Future<void> _showAddRectRoomDialog() async {
+    final survey = widget.controller.activeSurvey;
+    if (survey == null) return;
+    final nameCtrl = TextEditingController(text: 'Pièce ${_rooms.length + 1}');
+    final wCtrl = TextEditingController(text: '4.00');
+    final hCtrl = TextEditingController(text: '3.00');
+    final tCtrl = TextEditingController(
+        text: (_defaultWallThicknessM * 100).toStringAsFixed(0));
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ajouter une pièce rectangulaire'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Nom')),
+            const SizedBox(height: 6),
+            TextField(
+                controller: wCtrl,
+                decoration: const InputDecoration(labelText: 'Largeur (m)')),
+            const SizedBox(height: 6),
+            TextField(
+                controller: hCtrl,
+                decoration: const InputDecoration(labelText: 'Profondeur (m)')),
+            const SizedBox(height: 6),
+            TextField(
+                controller: tCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'Épaisseur mur (cm)')),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () async {
+              final w = double.tryParse(wCtrl.text.replaceAll(',', '.')) ?? 4.0;
+              final h = double.tryParse(hCtrl.text.replaceAll(',', '.')) ?? 3.0;
+              final tCm =
+                  double.tryParse(tCtrl.text.replaceAll(',', '.')) ?? 15.0;
+              final tM = (tCm / 100.0).clamp(0.05, 1.0);
+              final ox = _rooms.length * 0.8;
+              final oy = 0.0;
+              final room = SmartRoomModel(
+                id: 'PS_${DateTime.now().millisecondsSinceEpoch}',
+                surveyId: survey.id.toInt(),
+                name: nameCtrl.text.trim().isEmpty
+                    ? 'Pièce ${_rooms.length + 1}'
+                    : nameCtrl.text.trim(),
+                layerType: 'plan_simple',
+                ceilingHeightM: _pendingCeilingHeightM,
+                walls: [
+                  SmartRoomWallModel(
+                      id: 'W1',
+                      x1: ox,
+                      y1: oy,
+                      x2: ox + w,
+                      y2: oy,
+                      thicknessM: tM,
+                      isMeasured: false),
+                  SmartRoomWallModel(
+                      id: 'W2',
+                      x1: ox + w,
+                      y1: oy,
+                      x2: ox + w,
+                      y2: oy + h,
+                      thicknessM: tM,
+                      isMeasured: false),
+                  SmartRoomWallModel(
+                      id: 'W3',
+                      x1: ox + w,
+                      y1: oy + h,
+                      x2: ox,
+                      y2: oy + h,
+                      thicknessM: tM,
+                      isMeasured: false),
+                  SmartRoomWallModel(
+                      id: 'W4',
+                      x1: ox,
+                      y1: oy + h,
+                      x2: ox,
+                      y2: oy,
+                      thicknessM: tM,
+                      isMeasured: false),
+                ],
+              );
+              setState(() {
+                _rooms.add(room);
+                _selectedRoomId = room.id;
+                _selectedWallIndex = 0;
+                _planTool = PlanSimpleTool.moveRoom;
+                _isSketching = false;
+              });
+              await _saveRoom(room);
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Créer'),
+          ),
+        ],
+      ),
+    );
   }
 
   Offset _screenToWorld(Offset localPos, Size size) {
@@ -1519,6 +1654,38 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                                 onSelected: (v) =>
                                     setState(() => _magneticSnap = v),
                               ),
+                              DropdownButton<double>(
+                                value: _defaultWallThicknessM,
+                                isDense: true,
+                                underline: const SizedBox.shrink(),
+                                items: const [
+                                  DropdownMenuItem(
+                                      value: 0.10, child: Text('Mur 10 cm')),
+                                  DropdownMenuItem(
+                                      value: 0.15, child: Text('Mur 15 cm')),
+                                  DropdownMenuItem(
+                                      value: 0.20, child: Text('Mur 20 cm')),
+                                  DropdownMenuItem(
+                                      value: 0.30, child: Text('Mur 30 cm')),
+                                ],
+                                onChanged: (v) async {
+                                  if (v == null) return;
+                                  setState(() => _defaultWallThicknessM = v);
+                                  if (room != null &&
+                                      _selectedWallIndex != null &&
+                                      _selectedWallIndex! < room.walls.length) {
+                                    room.walls[_selectedWallIndex!].thicknessM =
+                                        v;
+                                    await _saveRoom(room);
+                                  }
+                                },
+                              ),
+                              FilledButton.tonalIcon(
+                                onPressed: _showAddRectRoomDialog,
+                                icon: const Icon(Icons.add_box_outlined,
+                                    size: 16),
+                                label: const Text('+ Pièce rect.'),
+                              ),
                               if (room != null) ...[
                                 IconButton(
                                   tooltip: 'Pivoter pièce -90°',
@@ -1685,8 +1852,16 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   padding: const EdgeInsets.all(10),
                   children: [
                     if (!_isPlanSimpleMode) ...[
-                      Text('Smart Room — Mesure auto (angles & plafond DISTO)',
+                      Text('Smart Room — Détection auto (DISTO)',
                           style: Theme.of(context).textTheme.titleSmall),
+                      const SizedBox(height: 4),
+                      Chip(
+                        avatar: const Icon(Icons.explore, size: 16),
+                        label: Text(
+                          _liveDirectionBadge(),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
                       const SizedBox(height: 4),
                       Text(
                         'Plafond : ${_pendingCeilingHeightM.toStringAsFixed(2)} m  •  Hz : ${widget.hardware.latestTelemetry.hzDeg.toStringAsFixed(1)}°  •  V : ${widget.hardware.latestTelemetry.vDeg.toStringAsFixed(1)}°',

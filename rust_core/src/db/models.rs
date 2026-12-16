@@ -67,6 +67,11 @@ pub struct StationDto {
     pub g0_orientation: f64,
     pub instrument_height: f64,
     pub is_active: bool,
+    pub calc_x: f64,
+    pub calc_y: f64,
+    pub calc_z: f64,
+    pub calc_g0_orientation: f64,
+    pub is_locked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

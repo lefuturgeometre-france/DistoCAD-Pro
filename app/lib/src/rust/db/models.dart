@@ -426,6 +426,11 @@ class StationDto {
   final double g0Orientation;
   final double instrumentHeight;
   final bool isActive;
+  final double calcX;
+  final double calcY;
+  final double calcZ;
+  final double calcG0Orientation;
+  final bool isLocked;
 
   const StationDto({
     required this.id,
@@ -438,6 +443,11 @@ class StationDto {
     required this.g0Orientation,
     required this.instrumentHeight,
     required this.isActive,
+    required this.calcX,
+    required this.calcY,
+    required this.calcZ,
+    required this.calcG0Orientation,
+    required this.isLocked,
   });
 
   @override
@@ -451,7 +461,12 @@ class StationDto {
       z.hashCode ^
       g0Orientation.hashCode ^
       instrumentHeight.hashCode ^
-      isActive.hashCode;
+      isActive.hashCode ^
+      calcX.hashCode ^
+      calcY.hashCode ^
+      calcZ.hashCode ^
+      calcG0Orientation.hashCode ^
+      isLocked.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -467,7 +482,12 @@ class StationDto {
           z == other.z &&
           g0Orientation == other.g0Orientation &&
           instrumentHeight == other.instrumentHeight &&
-          isActive == other.isActive;
+          isActive == other.isActive &&
+          calcX == other.calcX &&
+          calcY == other.calcY &&
+          calcZ == other.calcZ &&
+          calcG0Orientation == other.calcG0Orientation &&
+          isLocked == other.isLocked;
 }
 
 class SurveyDto {

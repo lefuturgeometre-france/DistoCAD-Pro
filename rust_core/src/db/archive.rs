@@ -101,6 +101,11 @@ pub fn export_project_bundle(
                             g0_orientation: r.get(7)?,
                             instrument_height: r.get(8)?,
                             is_active: act != 0,
+                            calc_x: r.get(4)?,
+                            calc_y: r.get(5)?,
+                            calc_z: r.get(6)?,
+                            calc_g0_orientation: r.get(7)?,
+                            is_locked: false,
                         },
                         act,
                     ))

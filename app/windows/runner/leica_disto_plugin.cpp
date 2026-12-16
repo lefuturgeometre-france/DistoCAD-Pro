@@ -933,23 +933,32 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
               // [12..14] rotX, [14..16] rotY, [16..18] rotZ, [18..20] flags
               if (buf.size() < 18) return;
               float rot_sens = 0.0f;
-              int16_t rot_z = 0;
+              int16_t acc_x = 0, acc_y = 0, acc_z = 0, rot_z = 0;
               std::memcpy(&rot_sens, buf.data(), 4);
+              std::memcpy(&acc_x, buf.data() + 4, 2);
+              std::memcpy(&acc_y, buf.data() + 6, 2);
+              std::memcpy(&acc_z, buf.data() + 8, 2);
               std::memcpy(&rot_z, buf.data() + 16, 2);
               if (!std::isfinite(rot_sens) || rot_sens <= 0.0f) return;
 
               const auto now = std::chrono::steady_clock::now();
               double dt = 0.0;
+              bool should_emit = false;
+              bool first_log = false;
               {
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
-                if (self->has_acc_rot_time_) {
+                if (!self->has_acc_rot_time_) {
+                  first_log = true;
+                } else {
                   dt = std::chrono::duration<double>(now - self->acc_rot_at_).count();
                 }
                 self->acc_rot_at_ = now;
                 self->has_acc_rot_time_ = true;
                 if (dt > 0.0 && dt < 0.5 && !self->dst360_attached_.load() && !self->has_quat_yaw_) {
-                  double rate_deg_s = static_cast<double>(rot_z) * static_cast<double>(rot_sens);
-                  // Convert if sensitivity looks like rad/s (small < 0.01) vs deg/s
+                  // Handle both LSB/(deg/s) (> 1.0) and (deg/s)/LSB or (rad/s)/LSB (<= 1.0)
+                  double rate_deg_s = (rot_sens > 1.0f)
+                      ? static_cast<double>(rot_z) / static_cast<double>(rot_sens)
+                      : static_cast<double>(rot_z) * static_cast<double>(rot_sens);
                   if (rot_sens < 0.01f) {
                     rate_deg_s *= 180.0 / 3.14159265358979323846;
                   }
@@ -957,8 +966,28 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                     self->imu_yaw_deg_ = std::fmod(self->imu_yaw_deg_ - rate_deg_s * dt, 360.0);
                     if (self->imu_yaw_deg_ < 0.0) self->imu_yaw_deg_ += 360.0;
                     self->last_hz_deg_ = self->imu_yaw_deg_;
+                    should_emit = true;
                   }
                 }
+                // Live tilt fallback from accelerometer if no quaternion is streaming
+                if (!self->has_tilt_ || self->tilt_source_ == "inclination") {
+                  const double ax = static_cast<double>(acc_x);
+                  const double ay = static_cast<double>(acc_y);
+                  const double az = static_cast<double>(acc_z);
+                  const double norm = std::sqrt(ax * ax + ay * ay + az * az);
+                  if (norm > 100.0) {
+                    const double pitch_deg = std::atan2(ay, std::sqrt(ax * ax + az * az)) * 180.0 / 3.14159265358979323846;
+                    self->last_v_deg_ = 90.0 - pitch_deg;
+                  }
+                }
+              }
+              if (first_log) {
+                self->EmitBleDbg("IMU_ACC_ROT actif: rotSens=" + std::to_string(rot_sens) +
+                                 " rotZ=" + std::to_string(rot_z) +
+                                 " acc=(" + std::to_string(acc_x) + "," + std::to_string(acc_y) + "," + std::to_string(acc_z) + ")");
+              }
+              if (should_emit) {
+                self->EmitTelemetry();
               }
             });
       }

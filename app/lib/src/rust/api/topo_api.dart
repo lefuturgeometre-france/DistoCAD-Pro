@@ -156,6 +156,33 @@ Future<void> setActiveStation({
   stationId: stationId,
 );
 
+Future<void> setStationLocked({
+  required PlatformInt64 stationId,
+  required bool isLocked,
+}) => RustLib.instance.api.crateApiTopoApiSetStationLocked(
+  stationId: stationId,
+  isLocked: isLocked,
+);
+
+Future<BigInt> moveStationAndPoints({
+  required PlatformInt64 stationId,
+  required double newX,
+  required double newY,
+  required double newZ,
+  required double newG0Orientation,
+}) => RustLib.instance.api.crateApiTopoApiMoveStationAndPoints(
+  stationId: stationId,
+  newX: newX,
+  newY: newY,
+  newZ: newZ,
+  newG0Orientation: newG0Orientation,
+);
+
+Future<BigInt> resetStationToCalculated({required PlatformInt64 stationId}) =>
+    RustLib.instance.api.crateApiTopoApiResetStationToCalculated(
+      stationId: stationId,
+    );
+
 Future<MeasuredPointDto> addObservation({required NewObservationInput input}) =>
     RustLib.instance.api.crateApiTopoApiAddObservation(input: input);
 

@@ -15,6 +15,11 @@ fn main() {
         g0_orientation: 0.0,
         instrument_height: 1.5,
         is_active: true,
+        calc_x: 1000.0,
+        calc_y: 1000.0,
+        calc_z: 100.0,
+        calc_g0_orientation: 0.0,
+        is_locked: false,
     };
     let pts = vec![
         MeasuredPointDto {

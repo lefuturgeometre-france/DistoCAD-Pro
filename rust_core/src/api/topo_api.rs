@@ -156,6 +156,24 @@ pub fn set_active_station(survey_id: i64, station_id: i64) -> Result<(), String>
     sqlite::set_active_station(survey_id, station_id)
 }
 
+pub fn set_station_locked(station_id: i64, is_locked: bool) -> Result<(), String> {
+    sqlite::set_station_locked(station_id, is_locked)
+}
+
+pub fn move_station_and_points(
+    station_id: i64,
+    new_x: f64,
+    new_y: f64,
+    new_z: f64,
+    new_g0_orientation: f64,
+) -> Result<u64, String> {
+    sqlite::move_station_and_points(station_id, new_x, new_y, new_z, new_g0_orientation)
+}
+
+pub fn reset_station_to_calculated(station_id: i64) -> Result<u64, String> {
+    sqlite::reset_station_to_calculated(station_id)
+}
+
 pub fn add_observation(input: NewObservationInput) -> Result<MeasuredPointDto, String> {
     sqlite::add_observation(input)
 }

@@ -124,6 +124,11 @@ pub(crate) fn setup_schema(conn: &mut Connection) -> Result<(), String> {
             g0_orientation REAL NOT NULL DEFAULT 0.0,
             instrument_height REAL NOT NULL DEFAULT 1.50,
             is_active INTEGER NOT NULL DEFAULT 0,
+            calc_x REAL NOT NULL DEFAULT 0.0,
+            calc_y REAL NOT NULL DEFAULT 0.0,
+            calc_z REAL NOT NULL DEFAULT 0.0,
+            calc_g0_orientation REAL NOT NULL DEFAULT 0.0,
+            is_locked INTEGER NOT NULL DEFAULT 0,
             FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
         );
 
@@ -430,6 +435,50 @@ fn migrate_existing_schema(conn: &mut Connection) -> Result<(), String> {
         "line_type",
         "ALTER TABLE coding_rules ADD COLUMN line_type TEXT NOT NULL DEFAULT 'CONTINUOUS'",
     )?;
+
+    let st_cols = table_columns(conn, "stations")?;
+    ensure_column(
+        conn,
+        "stations",
+        &st_cols,
+        "calc_x",
+        "ALTER TABLE stations ADD COLUMN calc_x REAL NOT NULL DEFAULT 0.0",
+    )?;
+    ensure_column(
+        conn,
+        "stations",
+        &st_cols,
+        "calc_y",
+        "ALTER TABLE stations ADD COLUMN calc_y REAL NOT NULL DEFAULT 0.0",
+    )?;
+    ensure_column(
+        conn,
+        "stations",
+        &st_cols,
+        "calc_z",
+        "ALTER TABLE stations ADD COLUMN calc_z REAL NOT NULL DEFAULT 0.0",
+    )?;
+    ensure_column(
+        conn,
+        "stations",
+        &st_cols,
+        "calc_g0_orientation",
+        "ALTER TABLE stations ADD COLUMN calc_g0_orientation REAL NOT NULL DEFAULT 0.0",
+    )?;
+    ensure_column(
+        conn,
+        "stations",
+        &st_cols,
+        "is_locked",
+        "ALTER TABLE stations ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0",
+    )?;
+    // Backfill calc_* for legacy stations where calc_x/y/z were added as 0.0
+    if !st_cols.iter().any(|c| c == "calc_x") {
+        let _ = conn.execute(
+            "UPDATE stations SET calc_x = x, calc_y = y, calc_z = z, calc_g0_orientation = g0_orientation",
+            [],
+        );
+    }
 
     let me_cols = table_columns(conn, "manual_entities")?;
     ensure_column(
@@ -1006,8 +1055,8 @@ pub(crate) fn create_station_on(
     }
 
     conn.execute(
-        "INSERT INTO stations (project_id, survey_id, name, x, y, z, g0_orientation, instrument_height, is_active)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO stations (project_id, survey_id, name, x, y, z, g0_orientation, instrument_height, is_active, calc_x, calc_y, calc_z, calc_g0_orientation, is_locked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?4, ?5, ?6, ?7, 0)",
         params![
             project_id,
             survey_id,
@@ -1034,6 +1083,11 @@ pub(crate) fn create_station_on(
         g0_orientation,
         instrument_height,
         is_active: set_active,
+        calc_x: x,
+        calc_y: y,
+        calc_z: z,
+        calc_g0_orientation: g0_orientation,
+        is_locked: false,
     })
 }
 
@@ -1044,13 +1098,15 @@ pub fn list_survey_stations(survey_id: i64) -> Result<Vec<StationDto>, String> {
 fn list_survey_stations_on(conn: &Connection, survey_id: i64) -> Result<Vec<StationDto>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, project_id, survey_id, name, x, y, z, g0_orientation, instrument_height, is_active
+            "SELECT id, project_id, survey_id, name, x, y, z, g0_orientation, instrument_height, is_active,
+                    calc_x, calc_y, calc_z, calc_g0_orientation, is_locked
              FROM stations WHERE survey_id = ?1 ORDER BY id ASC",
         )
         .map_err(|e| format!("Failed to prepare list_survey_stations: {e}"))?;
     let rows = stmt
         .query_map(params![survey_id], |row| {
             let active_int: i64 = row.get(9)?;
+            let locked_int: i64 = row.get(14)?;
             Ok(StationDto {
                 id: row.get(0)?,
                 project_id: row.get(1)?,
@@ -1062,11 +1118,65 @@ fn list_survey_stations_on(conn: &Connection, survey_id: i64) -> Result<Vec<Stat
                 g0_orientation: row.get(7)?,
                 instrument_height: row.get(8)?,
                 is_active: active_int != 0,
+                calc_x: row.get(10)?,
+                calc_y: row.get(11)?,
+                calc_z: row.get(12)?,
+                calc_g0_orientation: row.get(13)?,
+                is_locked: locked_int != 0,
             })
         })
         .map_err(|e| format!("Failed to query stations: {e}"))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Failed to read station row: {e}"))
+}
+
+pub fn set_station_locked(station_id: i64, is_locked: bool) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE stations SET is_locked = ?1 WHERE id = ?2",
+            params![if is_locked { 1 } else { 0 }, station_id],
+        )
+        .map_err(|e| format!("Failed to update station lock: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn move_station_and_points(
+    station_id: i64,
+    new_x: f64,
+    new_y: f64,
+    new_z: f64,
+    new_g0_orientation: f64,
+) -> Result<u64, String> {
+    with_conn(|conn| {
+        let locked: i64 = conn
+            .query_row(
+                "SELECT is_locked FROM stations WHERE id = ?1",
+                params![station_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("Station introuvable: {e}"))?;
+        if locked != 0 {
+            return Err("Station verrouillée : déverrouillez-la avant de la déplacer.".to_string());
+        }
+        conn.execute(
+            "UPDATE stations SET x = ?1, y = ?2, z = ?3, g0_orientation = ?4 WHERE id = ?5",
+            params![new_x, new_y, new_z, new_g0_orientation, station_id],
+        )
+        .map_err(|e| format!("Failed to move station: {e}"))?;
+        recompute_station_points_on(conn, station_id)
+    })
+}
+
+pub fn reset_station_to_calculated(station_id: i64) -> Result<u64, String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE stations SET x = calc_x, y = calc_y, z = calc_z, g0_orientation = calc_g0_orientation WHERE id = ?1",
+            params![station_id],
+        )
+        .map_err(|e| format!("Failed to reset station to calculated position: {e}"))?;
+        recompute_station_points_on(conn, station_id)
+    })
 }
 
 pub fn set_active_station(survey_id: i64, station_id: i64) -> Result<(), String> {
@@ -2898,5 +3008,70 @@ mod multi_facade_tests {
         let proj_sud = project_survey_to_facade_by_id_on(&conn, survey.id, fsud.id, true).unwrap();
         assert_eq!(proj_sud.len(), 2);
         assert!(proj_sud.iter().all(|p| p.point_number.starts_with('S')));
+    }
+
+    #[test]
+    fn test_station_lock_move_and_reset_to_calculated() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        setup_schema(&mut conn).unwrap();
+        let proj = create_project_on(
+            &mut conn,
+            NewProjectInput {
+                name: "MoveStation".to_string(),
+                project_type: "PLAN_2D".to_string(),
+                client_name: "".to_string(),
+                address: "".to_string(),
+                notes: "".to_string(),
+                reference_code: "".to_string(),
+            },
+        )
+        .unwrap();
+        let survey = create_survey_on(&mut conn, proj.id, "RDC", "PLAN").unwrap();
+        let st = create_station_on(&mut conn, proj.id, survey.id, "S1", 100.0, 200.0, 10.0, 0.0, 1.5, true).unwrap();
+        assert!(!st.is_locked);
+        assert!((st.calc_x - 100.0).abs() < 1e-6);
+
+        let pt = add_observation_on(
+            &mut conn,
+            NewObservationInput {
+                project_id: proj.id,
+                survey_id: survey.id,
+                station_id: st.id,
+                point_number: "P1".to_string(),
+                hz_rad: 0.0,
+                v_rad: FRAC_PI_2,
+                slope_dist: 10.0,
+                target_height: 1.5,
+                code: "2102".to_string(),
+                label: "".to_string(),
+                mode: "plan".to_string(),
+            },
+        )
+        .unwrap();
+        assert!((pt.x - 100.0).abs() < 1e-6);
+        assert!((pt.y - 210.0).abs() < 1e-6);
+
+        // Move unlocked station -> linked point moves too
+        conn.execute(
+            "UPDATE stations SET x = 150.0, y = 260.0 WHERE id = ?1",
+            params![st.id],
+        )
+        .unwrap();
+        let count = recompute_station_points_on(&mut conn, st.id).unwrap();
+        assert_eq!(count, 1);
+        let pts = list_survey_points_on(&conn, survey.id).unwrap();
+        assert!((pts[0].x - 150.0).abs() < 1e-6);
+        assert!((pts[0].y - 270.0).abs() < 1e-6);
+
+        // Reset to calculated -> returns to (100, 210)
+        conn.execute(
+            "UPDATE stations SET x = calc_x, y = calc_y, z = calc_z, g0_orientation = calc_g0_orientation WHERE id = ?1",
+            params![st.id],
+        )
+        .unwrap();
+        recompute_station_points_on(&mut conn, st.id).unwrap();
+        let pts2 = list_survey_points_on(&conn, survey.id).unwrap();
+        assert!((pts2[0].x - 100.0).abs() < 1e-6);
+        assert!((pts2[0].y - 210.0).abs() < 1e-6);
     }
 }

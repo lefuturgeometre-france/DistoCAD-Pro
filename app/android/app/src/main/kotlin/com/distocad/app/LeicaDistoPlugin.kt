@@ -694,13 +694,21 @@ class LeicaDistoPlugin(
             if (bytes.size < 18) return
             val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             val rotSens = bb.getFloat(0)
+            val accX = bb.getShort(4).toDouble()
+            val accY = bb.getShort(6).toDouble()
+            val accZ = bb.getShort(8).toDouble()
             val rotZ = bb.getShort(16).toDouble()
             if (!rotSens.isFinite() || rotSens <= 0f) return
             val nowNs = System.nanoTime()
+            var shouldEmit = false
             if (lastAccRotNs > 0L && !dst360Attached && !hasQuatYaw) {
                 val dt = (nowNs - lastAccRotNs) / 1e9
                 if (dt > 0.0 && dt < 0.5) {
-                    var rateDegS = rotZ * rotSens.toDouble()
+                    var rateDegS = if (rotSens > 1.0f) {
+                        rotZ / rotSens.toDouble()
+                    } else {
+                        rotZ * rotSens.toDouble()
+                    }
                     if (rotSens < 0.01f) {
                         rateDegS *= RAD_TO_DEG
                     }
@@ -708,10 +716,21 @@ class LeicaDistoPlugin(
                         imuYawDeg = (imuYawDeg - rateDegS * dt) % 360.0
                         if (imuYawDeg < 0.0) imuYawDeg += 360.0
                         lastHzDeg = imuYawDeg
+                        shouldEmit = true
                     }
                 }
             }
+            if (!hasTilt || tiltSource == "inclination") {
+                val norm = sqrt(accX * accX + accY * accY + accZ * accZ)
+                if (norm > 100.0) {
+                    val pitchDeg = atan2(accY, sqrt(accX * accX + accZ * accZ)) * RAD_TO_DEG
+                    lastVDeg = 90.0 - pitchDeg
+                }
+            }
             lastAccRotNs = nowNs
+            if (shouldEmit) {
+                emitTelemetry()
+            }
         }
     }
 }

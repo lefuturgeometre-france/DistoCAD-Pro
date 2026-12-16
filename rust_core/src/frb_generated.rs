@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -69889392;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1006473797;
 
 // Section: executor
 
@@ -2407,6 +2407,49 @@ fn wire__crate__api__topo_api__mark_reference_point_impl(
         },
     )
 }
+fn wire__crate__api__topo_api__move_station_and_points_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "move_station_and_points",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_station_id = <i64>::sse_decode(&mut deserializer);
+            let api_new_x = <f64>::sse_decode(&mut deserializer);
+            let api_new_y = <f64>::sse_decode(&mut deserializer);
+            let api_new_z = <f64>::sse_decode(&mut deserializer);
+            let api_new_g0_orientation = <f64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::topo_api::move_station_and_points(
+                        api_station_id,
+                        api_new_x,
+                        api_new_y,
+                        api_new_z,
+                        api_new_g0_orientation,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__topo_api__parse_points_preview_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2619,6 +2662,40 @@ fn wire__crate__api__topo_api__rescale_smart_room_wall_impl(
                         api_wall_index,
                         api_new_length_m,
                     )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__reset_station_to_calculated_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "reset_station_to_calculated",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_station_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::topo_api::reset_station_to_calculated(api_station_id)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -2854,6 +2931,41 @@ fn wire__crate__api__topo_api__set_project_coding_profile_impl(
                         api_project_id,
                         api_profile_id,
                     )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__topo_api__set_station_locked_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_station_locked",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_station_id = <i64>::sse_decode(&mut deserializer);
+            let api_is_locked = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::topo_api::set_station_locked(api_station_id, api_is_locked)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -4341,6 +4453,11 @@ impl SseDecode for crate::db::models::StationDto {
         let mut var_g0Orientation = <f64>::sse_decode(deserializer);
         let mut var_instrumentHeight = <f64>::sse_decode(deserializer);
         let mut var_isActive = <bool>::sse_decode(deserializer);
+        let mut var_calcX = <f64>::sse_decode(deserializer);
+        let mut var_calcY = <f64>::sse_decode(deserializer);
+        let mut var_calcZ = <f64>::sse_decode(deserializer);
+        let mut var_calcG0Orientation = <f64>::sse_decode(deserializer);
+        let mut var_isLocked = <bool>::sse_decode(deserializer);
         return crate::db::models::StationDto {
             id: var_id,
             project_id: var_projectId,
@@ -4352,6 +4469,11 @@ impl SseDecode for crate::db::models::StationDto {
             g0_orientation: var_g0Orientation,
             instrument_height: var_instrumentHeight,
             is_active: var_isActive,
+            calc_x: var_calcX,
+            calc_y: var_calcY,
+            calc_z: var_calcZ,
+            calc_g0_orientation: var_calcG0Orientation,
+            is_locked: var_isLocked,
         };
     }
 }
@@ -4720,95 +4842,110 @@ fn pde_ffi_dispatcher_primary_impl(
         64 => {
             wire__crate__api__topo_api__mark_reference_point_impl(port, ptr, rust_vec_len, data_len)
         }
-        65 => {
+        65 => wire__crate__api__topo_api__move_station_and_points_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        66 => {
             wire__crate__api__topo_api__parse_points_preview_impl(port, ptr, rust_vec_len, data_len)
         }
-        66 => wire__crate__api__topo_api__project_survey_to_facade_impl(
+        67 => wire__crate__api__topo_api__project_survey_to_facade_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        67 => wire__crate__api__topo_api__project_survey_to_facade_by_id_impl(
+        68 => wire__crate__api__topo_api__project_survey_to_facade_by_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        68 => wire__crate__api__topo_api__recompute_station_points_impl(
+        69 => wire__crate__api__topo_api__recompute_station_points_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        69 => {
+        70 => {
             wire__crate__api__topo_api__rename_survey_facade_impl(port, ptr, rust_vec_len, data_len)
         }
-        70 => wire__crate__api__topo_api__rescale_smart_room_wall_impl(
+        71 => wire__crate__api__topo_api__rescale_smart_room_wall_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        71 => wire__crate__api__topo_api__save_photo_annotations_impl(
+        72 => wire__crate__api__topo_api__reset_station_to_calculated_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        72 => wire__crate__api__topo_api__save_smart_room_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__topo_api__save_station_resection_report_impl(
+        73 => wire__crate__api__topo_api__save_photo_annotations_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        74 => wire__crate__api__topo_api__save_tachymeter_menu_json_impl(
+        74 => wire__crate__api__topo_api__save_smart_room_impl(port, ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__topo_api__save_station_resection_report_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        75 => {
+        76 => wire__crate__api__topo_api__save_tachymeter_menu_json_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        77 => {
             wire__crate__api__topo_api__set_active_station_impl(port, ptr, rust_vec_len, data_len)
         }
-        76 => wire__crate__api__topo_api__set_project_coding_profile_impl(
+        78 => wire__crate__api__topo_api__set_project_coding_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        77 => wire__crate__api__topo_api__update_observation_coding_impl(
+        79 => {
+            wire__crate__api__topo_api__set_station_locked_impl(port, ptr, rust_vec_len, data_len)
+        }
+        80 => wire__crate__api__topo_api__update_observation_coding_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        78 => {
+        81 => {
             wire__crate__api__topo_api__update_project_info_impl(port, ptr, rust_vec_len, data_len)
         }
-        79 => {
+        82 => {
             wire__crate__api__topo_api__update_project_note_impl(port, ptr, rust_vec_len, data_len)
         }
-        80 => wire__crate__api__topo_api__update_station_orientation_impl(
+        83 => wire__crate__api__topo_api__update_station_orientation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        81 => wire__crate__api__topo_api__update_survey_facade_tolerance_impl(
+        84 => wire__crate__api__topo_api__update_survey_facade_tolerance_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        82 => wire__crate__api__topo_api__upsert_coding_profile_impl(
+        85 => wire__crate__api__topo_api__upsert_coding_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        83 => {
+        86 => {
             wire__crate__api__topo_api__upsert_coding_rule_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -5710,6 +5847,11 @@ impl flutter_rust_bridge::IntoDart for crate::db::models::StationDto {
             self.g0_orientation.into_into_dart().into_dart(),
             self.instrument_height.into_into_dart().into_dart(),
             self.is_active.into_into_dart().into_dart(),
+            self.calc_x.into_into_dart().into_dart(),
+            self.calc_y.into_into_dart().into_dart(),
+            self.calc_z.into_into_dart().into_dart(),
+            self.calc_g0_orientation.into_into_dart().into_dart(),
+            self.is_locked.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6640,6 +6782,11 @@ impl SseEncode for crate::db::models::StationDto {
         <f64>::sse_encode(self.g0_orientation, serializer);
         <f64>::sse_encode(self.instrument_height, serializer);
         <bool>::sse_encode(self.is_active, serializer);
+        <f64>::sse_encode(self.calc_x, serializer);
+        <f64>::sse_encode(self.calc_y, serializer);
+        <f64>::sse_encode(self.calc_z, serializer);
+        <f64>::sse_encode(self.calc_g0_orientation, serializer);
+        <bool>::sse_encode(self.is_locked, serializer);
     }
 }
 

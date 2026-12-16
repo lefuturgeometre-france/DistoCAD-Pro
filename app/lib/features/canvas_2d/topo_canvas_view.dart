@@ -34,6 +34,8 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
   Offset? _cursorWorld;
   bool _hasCentered = false;
   bool _showFacadeDepth = true;
+  bool _moveActiveStationMode = false;
+  Offset _stationDragWorld = Offset.zero;
   Size _viewportSize = const Size(600, 500);
 
   @override
@@ -679,8 +681,24 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                   onExit: (_) => setState(() => _cursorWorld = null),
                   child: GestureDetector(
                     onTapUp: _handleTapUp,
-                    onScaleStart: (_) => _scaleStartPpm = _pixelsPerMeter,
+                    onScaleStart: (_) {
+                      _scaleStartPpm = _pixelsPerMeter;
+                      _stationDragWorld = Offset.zero;
+                    },
                     onScaleUpdate: (details) {
+                      final st = widget.controller.activeStation;
+                      if (_moveActiveStationMode &&
+                          st != null &&
+                          !st.isLocked &&
+                          (details.scale - 1.0).abs() <= 0.001) {
+                        setState(() {
+                          _stationDragWorld += Offset(
+                            details.focalPointDelta.dx / _pixelsPerMeter,
+                            -details.focalPointDelta.dy / _pixelsPerMeter,
+                          );
+                        });
+                        return;
+                      }
                       setState(() {
                         if ((details.scale - 1.0).abs() > 0.001) {
                           _pixelsPerMeter =
@@ -691,6 +709,23 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                           -details.focalPointDelta.dy / _pixelsPerMeter,
                         );
                       });
+                    },
+                    onScaleEnd: (_) async {
+                      final st = widget.controller.activeStation;
+                      if (_moveActiveStationMode &&
+                          st != null &&
+                          !st.isLocked &&
+                          _stationDragWorld.distance > 1e-4) {
+                        final delta = _stationDragWorld;
+                        _stationDragWorld = Offset.zero;
+                        await widget.controller.moveStationAndPoints(
+                          station: st,
+                          newX: st.x + delta.dx,
+                          newY: st.y + delta.dy,
+                          newZ: st.z,
+                          newG0Rad: st.g0Orientation,
+                        );
+                      }
                     },
                     child: CustomPaint(
                       size: _viewportSize,
@@ -860,6 +895,24 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                                       : ManualEditTool.none,
                                 ),
                               ),
+                              if (widget.controller.activeStation != null)
+                                ChoiceChip(
+                                  label: Text(
+                                    widget.controller.activeStation!.isLocked
+                                        ? 'Station 🔒'
+                                        : 'Dépl. Station',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  selected: _moveActiveStationMode &&
+                                      !widget.controller.activeStation!.isLocked,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: widget
+                                          .controller.activeStation!.isLocked
+                                      ? null
+                                      : (v) => setState(
+                                            () => _moveActiveStationMode = v,
+                                          ),
+                                ),
                             ],
                           ),
                         ),

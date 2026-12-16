@@ -768,6 +768,33 @@ class TopoProjectController extends ChangeNotifier {
     await _refreshSurveyWorkspace();
   }
 
+  Future<void> setStationLocked(StationDto station, bool locked) async {
+    await rust_api.setStationLocked(stationId: station.id, isLocked: locked);
+    await _refreshSurveyWorkspace();
+  }
+
+  Future<void> moveStationAndPoints({
+    required StationDto station,
+    required double newX,
+    required double newY,
+    required double newZ,
+    required double newG0Rad,
+  }) async {
+    await rust_api.moveStationAndPoints(
+      stationId: station.id,
+      newX: newX,
+      newY: newY,
+      newZ: newZ,
+      newG0Orientation: newG0Rad,
+    );
+    await _refreshSurveyWorkspace();
+  }
+
+  Future<void> resetStationToCalculated(StationDto station) async {
+    await rust_api.resetStationToCalculated(stationId: station.id);
+    await _refreshSurveyWorkspace();
+  }
+
   Future<HelmertResult> computeHelmert({
     required List<HelmertReferenceInput> references,
     required double instrumentHeight,
