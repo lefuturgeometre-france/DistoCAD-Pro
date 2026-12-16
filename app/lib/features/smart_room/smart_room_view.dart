@@ -13,12 +13,14 @@ import '../projects/topo_project_controller.dart';
 import '../settings/settings_service.dart';
 import 'smart_room_models.dart';
 import 'smart_room_painter.dart';
+import 'wall_elevation_sheet.dart';
 
 enum PlanSimpleTool {
   select,
   moveRoom,
   drawWall,
   addRoom,
+  diagonal,
   opening,
   note,
   eraser,
@@ -79,19 +81,31 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   Offset _pan = Offset.zero;
 
   StreamSubscription<RawDistoMeasurement>? _measSub;
+  StreamSubscription<DistoLiveTelemetry>? _telSub;
+  DateTime _lastTelPaint = DateTime.fromMillisecondsSinceEpoch(0);
   bool _waitingDistoForWall = false;
+  String? _diagFirstRoomId;
+  int? _diagFirstCornerIdx;
 
   @override
   void initState() {
     super.initState();
     _loadRooms();
     _measSub = widget.hardware.measurementStream.listen(_onDistoShot);
+    _telSub = widget.hardware.telemetryStream.listen((_) {
+      final now = DateTime.now();
+      if (mounted && now.difference(_lastTelPaint).inMilliseconds >= 150) {
+        _lastTelPaint = now;
+        setState(() {});
+      }
+    });
     widget.hardware.startSmartRoomMode().catchError((_) {});
   }
 
   @override
   void dispose() {
     _measSub?.cancel();
+    _telSub?.cancel();
     _hidInputCtrl.dispose();
     _hidFocusNode.dispose();
     super.dispose();
@@ -499,25 +513,232 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     );
   }
 
+  void _openWallElevationSheet(SmartRoomModel room, int wallIdx) {
+    if (wallIdx < 0 || wallIdx >= room.walls.length) return;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => WallElevationSheet(
+        room: room,
+        wallIndex: wallIdx,
+        hardware: widget.hardware,
+        onRescaleLength: (newLen) async {
+          _selectedRoomId = room.id;
+          _selectedWallIndex = wallIdx;
+          await _rescaleSelectedWall(newLen);
+        },
+        onSave: () => _saveRoom(room),
+        onAddOpening: (kind) async {
+          _selectedRoomId = room.id;
+          _selectedWallIndex = wallIdx;
+          await _showAddOpeningDialog(kind);
+        },
+        onSplitWall: () async {
+          final wall = room.walls[wallIdx];
+          final mx = (wall.x1 + wall.x2) / 2.0;
+          final my = (wall.y1 + wall.y2) / 2.0;
+          final wA = SmartRoomWallModel(
+            id: wall.id,
+            x1: wall.x1,
+            y1: wall.y1,
+            x2: mx,
+            y2: my,
+            thicknessM: wall.thicknessM,
+            wallType: wall.wallType,
+            material: wall.material,
+            heightStartM: wall.heightStartM,
+            heightEndM: (wall.heightStartM + wall.heightEndM) / 2.0,
+            note: wall.note,
+            isMeasured: wall.isMeasured,
+          );
+          final wB = SmartRoomWallModel(
+            id: 'W${room.walls.length + 1}',
+            x1: mx,
+            y1: my,
+            x2: wall.x2,
+            y2: wall.y2,
+            thicknessM: wall.thicknessM,
+            wallType: wall.wallType,
+            material: wall.material,
+            heightStartM: (wall.heightStartM + wall.heightEndM) / 2.0,
+            heightEndM: wall.heightEndM,
+            note: '',
+            isMeasured: wall.isMeasured,
+          );
+          setState(() {
+            room.walls.removeAt(wallIdx);
+            room.walls.insertAll(wallIdx, [wA, wB]);
+          });
+          await _saveRoom(room);
+        },
+        onDeleteWall: () async {
+          setState(() {
+            room.walls.removeAt(wallIdx);
+            _selectedWallIndex = room.walls.isEmpty
+                ? null
+                : math.min(wallIdx, room.walls.length - 1);
+          });
+          await _saveRoom(room);
+        },
+      ),
+    );
+  }
+
+  Future<void> _promptTouchDiagonal(
+      SmartRoomModel room, int c1, int c2) async {
+    final p1 = Offset(room.walls[c1].x1, room.walls[c1].y1);
+    final p2 = Offset(room.walls[c2].x1, room.walls[c2].y1);
+    final theo = (p2 - p1).distance;
+    final lenCtrl = TextEditingController(text: theo.toStringAsFixed(3));
+    StreamSubscription<RawDistoMeasurement>? dSub;
+    dSub = widget.hardware.measurementStream.listen((m) {
+      if (m.slopeDistM > 0) {
+        lenCtrl.text = m.slopeDistM.toStringAsFixed(3);
+      }
+    });
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Diagonale C${c1 + 1} ↔ C${c2 + 1}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Longueur théorique du plan : ${theo.toStringAsFixed(3)} m\nDéclenchez le DISTO ou saisissez la mesure :',
+              style: const TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: lenCtrl,
+              decoration:
+                  const InputDecoration(labelText: 'Diagonale mesurée (m)'),
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler')),
+          OutlinedButton.icon(
+            onPressed: () async {
+              try {
+                await widget.hardware.triggerSingleMeasurement();
+              } catch (_) {}
+            },
+            icon: const Icon(Icons.radar, size: 16),
+            label: const Text('DISTO'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final meas =
+                  double.tryParse(lenCtrl.text.replaceAll(',', '.')) ?? theo;
+              room.diagonals.add(SmartRoomDiagonalModel(
+                id: 'D${room.diagonals.length + 1}',
+                fromCorner: c1,
+                toCorner: c2,
+                measuredLengthM: meas,
+                theoreticalLengthM: theo,
+                errorMm: (meas - theo) * 1000.0,
+              ));
+              await _saveRoom(room);
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Ajouter'),
+          ),
+        ],
+      ),
+    );
+    await dSub.cancel();
+  }
+
   void _handleCanvasTap(Offset localPos, Size size) {
     final w = _screenToWorld(localPos, size);
-    if (_isPlanSimpleMode && _isSketching) {
-      Offset snapped = w;
-      for (final v in _sketchVertices) {
-        if ((v - w).distance < 0.35) {
-          snapped = v;
-          break;
+
+    // Touch Diagonal tool: tap 2 corners directly on the map!
+    if (_planTool == PlanSimpleTool.diagonal) {
+      String? hitRoomId;
+      int? hitCornerIdx;
+      double bestD = 0.48;
+      for (final r in _rooms) {
+        for (int i = 0; i < r.walls.length; i++) {
+          final d = (Offset(r.walls[i].x1, r.walls[i].y1) - w).distance;
+          if (d < bestD) {
+            bestD = d;
+            hitRoomId = r.id;
+            hitCornerIdx = i;
+          }
         }
       }
-      if (_sketchVertices.isNotEmpty && snapped == w) {
-        final prev = _sketchVertices.last;
-        final dx = w.dx - prev.dx;
-        final dy = w.dy - prev.dy;
-        final len = math.sqrt(dx * dx + dy * dy);
-        if (len > 0.1) {
-          final a = snapAngle45Deg(dx, dy);
-          snapped =
-              Offset(prev.dx + len * math.cos(a), prev.dy + len * math.sin(a));
+      if (hitRoomId != null && hitCornerIdx != null) {
+        if (_diagFirstRoomId == null || _diagFirstRoomId != hitRoomId) {
+          setState(() {
+            _diagFirstRoomId = hitRoomId;
+            _diagFirstCornerIdx = hitCornerIdx;
+            _selectedRoomId = hitRoomId;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 2),
+              content: Text(
+                  'Coin C${hitCornerIdx + 1} sélectionné — touchez le 2e coin sur le plan.'),
+            ),
+          );
+        } else if (_diagFirstCornerIdx != hitCornerIdx) {
+          final r = _rooms.firstWhere((e) => e.id == hitRoomId);
+          final c1 = _diagFirstCornerIdx!;
+          final c2 = hitCornerIdx;
+          setState(() {
+            _diagFirstRoomId = null;
+            _diagFirstCornerIdx = null;
+          });
+          _promptTouchDiagonal(r, c1, c2);
+        }
+      }
+      return;
+    }
+
+    if (_isPlanSimpleMode && _isSketching) {
+      // Auto-close when tapping back on the first vertex (with >= 3 points)
+      if (_sketchVertices.length >= 3 &&
+          (_sketchVertices.first - w).distance < 0.42) {
+        _finalizeSketchRoom();
+        return;
+      }
+      Offset snapped = w;
+      if (_magneticSnap) {
+        // Snap to existing room corners
+        for (final r in _rooms) {
+          for (final wl in r.walls) {
+            final c = Offset(wl.x1, wl.y1);
+            if ((c - w).distance < 0.35) {
+              snapped = c;
+              break;
+            }
+          }
+        }
+        // Snap to sketch vertices
+        if (snapped == w) {
+          for (final v in _sketchVertices) {
+            if ((v - w).distance < 0.35) {
+              snapped = v;
+              break;
+            }
+          }
+        }
+        // Perpendicular / 45° snap from last vertex
+        if (_sketchVertices.isNotEmpty && snapped == w) {
+          final prev = _sketchVertices.last;
+          final dx = w.dx - prev.dx;
+          final dy = w.dy - prev.dy;
+          final len = math.sqrt(dx * dx + dy * dy);
+          if (len > 0.1) {
+            final a = snapAngle45Deg(dx, dy);
+            snapped = Offset(
+                prev.dx + len * math.cos(a), prev.dy + len * math.sin(a));
+          }
         }
       }
       setState(() => _sketchVertices.add(snapped));
@@ -540,24 +761,24 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       }
     }
     if (bestRoom != null && bestWall != null) {
+      final wasAlreadySelected =
+          _selectedRoomId == bestRoom && _selectedWallIndex == bestWall;
       setState(() {
         _selectedRoomId = bestRoom;
         _selectedWallIndex = bestWall;
       });
-      if (_isPlanSimpleMode) {
-        final room = _rooms.firstWhere((r) => r.id == bestRoom);
-        if (_planTool == PlanSimpleTool.opening) {
-          _showAddOpeningDialog('door_single');
-        } else if (_planTool == PlanSimpleTool.note) {
-          _showEditWallDialog(room, bestWall);
-        } else if (_planTool == PlanSimpleTool.eraser) {
-          room.walls.removeAt(bestWall);
-          _selectedWallIndex = room.walls.isEmpty
-              ? null
-              : math.min(bestWall, room.walls.length - 1);
-          setState(() {});
-          _saveRoom(room);
-        }
+      final room = _rooms.firstWhere((r) => r.id == bestRoom);
+      if (_planTool == PlanSimpleTool.opening) {
+        _showAddOpeningDialog('door_single');
+      } else if (_planTool == PlanSimpleTool.note || wasAlreadySelected) {
+        _openWallElevationSheet(room, bestWall);
+      } else if (_planTool == PlanSimpleTool.eraser) {
+        room.walls.removeAt(bestWall);
+        _selectedWallIndex = room.walls.isEmpty
+            ? null
+            : math.min(bestWall, room.walls.length - 1);
+        setState(() {});
+        _saveRoom(room);
       }
       return;
     }
@@ -1532,6 +1753,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final isMobile = MediaQuery.of(context).size.width < 820;
     final room = _selectedRoom;
     final metrics = room != null ? _metrics[room.id] : null;
     final settings = SettingsService.instance;
@@ -1627,6 +1849,9 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                                       value: PlanSimpleTool.addRoom,
                                       label: Text('+ Pièce')),
                                   ButtonSegment(
+                                      value: PlanSimpleTool.diagonal,
+                                      label: Text('Diag.')),
+                                  ButtonSegment(
                                       value: PlanSimpleTool.opening,
                                       label: Text('Porte/Fen.')),
                                   ButtonSegment(
@@ -1712,8 +1937,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                           ),
                         ),
                       ),
-                    if (_isPlanSimpleMode &&
-                        room != null &&
+                    if (room != null &&
                         _selectedWallIndex != null &&
                         _selectedWallIndex! < room.walls.length)
                       Material(
@@ -1732,6 +1956,12 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                                     fontWeight: FontWeight.bold, fontSize: 12),
                               ),
                               FilledButton.icon(
+                                onPressed: () => _openWallElevationSheet(
+                                    room, _selectedWallIndex!),
+                                icon: const Icon(Icons.view_in_ar, size: 15),
+                                label: const Text('Vue Mur (Face A/B)'),
+                              ),
+                              FilledButton.tonalIcon(
                                 onPressed: () async {
                                   setState(() => _waitingDistoForWall = true);
                                   try {
@@ -1845,10 +2075,11 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   ],
                 ),
               ),
-              const VerticalDivider(width: 1),
-              SizedBox(
-                width: 330,
-                child: ListView(
+              if (!isMobile) const VerticalDivider(width: 1),
+              if (!isMobile)
+                SizedBox(
+                  width: 330,
+                  child: ListView(
                   padding: const EdgeInsets.all(10),
                   children: [
                     if (!_isPlanSimpleMode) ...[
@@ -2105,6 +2336,52 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             ],
           ),
         ),
+        if (isMobile)
+          Material(
+            color: Theme.of(context).colorScheme.surfaceContainer,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          try {
+                            await widget.hardware.triggerSingleMeasurement();
+                          } catch (_) {}
+                        },
+                        icon: const Icon(Icons.radar, size: 18),
+                        label: Text(
+                          _isPlanSimpleMode
+                              ? 'MESURER'
+                              : 'MESURER (${_liveDirectionBadge()})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (!_isPlanSimpleMode && _guidedEntries.length >= 3) ...[
+                      FilledButton.tonal(
+                        onPressed: _finalizeGuidedRoom,
+                        child: const Text('Fermer'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    if (room != null && _selectedWallIndex != null)
+                      IconButton.filledTonal(
+                        tooltip: 'Vue Mur (Face A/B)',
+                        onPressed: () =>
+                            _openWallElevationSheet(room, _selectedWallIndex!),
+                        icon: const Icon(Icons.view_in_ar, size: 20),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

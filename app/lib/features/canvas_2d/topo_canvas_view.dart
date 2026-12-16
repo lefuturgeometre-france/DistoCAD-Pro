@@ -225,9 +225,110 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
     return best;
   }
 
+  StationDto? _findNearestStation(Offset screenPos) {
+    StationDto? best;
+    double bestDist = 20.0;
+    for (final s in widget.controller.stations) {
+      final sp = _worldToScreen(s.x, s.y, _viewportSize);
+      final d = (sp - screenPos).distance;
+      if (d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  void _showStationQuickSheet(StationDto s) {
+    final isMoved = (s.x - s.calcX).abs() > 1e-4 ||
+        (s.y - s.calcY).abs() > 1e-4 ||
+        (s.z - s.calcZ).abs() > 1e-4 ||
+        (s.g0Orientation - s.calcG0Orientation).abs() > 1e-5;
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Station ${s.name}${s.isActive ? " (Active)" : ""}',
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'X=${s.x.toStringAsFixed(3)}  Y=${s.y.toStringAsFixed(3)}  Z=${s.z.toStringAsFixed(3)}',
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (!s.isActive)
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        await widget.controller.selectActiveStation(s);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      icon: const Icon(Icons.check_circle_outline, size: 16),
+                      label: const Text('Activer'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: s.isLocked
+                        ? null
+                        : () async {
+                            if (!s.isActive) {
+                              await widget.controller.selectActiveStation(s);
+                            }
+                            setState(() => _moveActiveStationMode = true);
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          },
+                    icon: const Icon(Icons.open_with, size: 16),
+                    label: const Text('Déplacer sur le plan'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await widget.controller
+                          .setStationLocked(s, !s.isLocked);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    icon: Icon(
+                      s.isLocked ? Icons.lock_open : Icons.lock,
+                      size: 16,
+                    ),
+                    label: Text(s.isLocked ? 'Déverrouiller' : 'Verrouiller'),
+                  ),
+                  if (isMoved)
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await widget.controller.resetStationToCalculated(s);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      icon: const Icon(Icons.restore, size: 16),
+                      label: const Text('Position calculée'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _handleTapUp(TapUpDetails details) async {
     if (widget.isFacadeMode) return;
     final tool = widget.controller.manualTool;
+    if (tool == ManualEditTool.none) {
+      final tappedSt = _findNearestStation(details.localPosition);
+      if (tappedSt != null) {
+        _showStationQuickSheet(tappedSt);
+        return;
+      }
+    }
     final tappedPt = _findNearestPoint(details.localPosition);
     final world = _screenToWorld(details.localPosition, _viewportSize);
 

@@ -46,6 +46,7 @@ class LeicaDistoPlugin(
         val IMU_P2P_UUID: UUID = UUID.fromString("3ab1010f-f831-4395-b29d-570977d5bf94")
         val IMU_QUAT_UUID: UUID = UUID.fromString("3ab10110-f831-4395-b29d-570977d5bf94")
         val IMU_ACC_ROT_UUID: UUID = UUID.fromString("3ab10111-f831-4395-b29d-570977d5bf94")
+        val IMU_MAG_UUID: UUID = UUID.fromString("3ab10112-f831-4395-b29d-570977d5bf94")
         val DISTOCOM_RX_UUID: UUID = UUID.fromString("3ab10120-f831-4395-b29d-570977d5bf94")
         val DISTOCOM_TX_UUID: UUID = UUID.fromString("3ab10121-f831-4395-b29d-570977d5bf94")
         val DISTOCOM_EV_UUID: UUID = UUID.fromString("3ab10122-f831-4395-b29d-570977d5bf94")
@@ -374,7 +375,9 @@ class LeicaDistoPlugin(
     }
 
     private fun triggerMeasurement(): Boolean {
-        return if (isYeti && dst360Attached && distocomRxChar != null) {
+        // Official commands.json: Yeti (X3/X4) ALWAYS uses DistanceDC = raiseEvent 10 via DISTOCOM_RX.
+        // Sending legacy 'g' on DS_COMMAND (3AB10109) on X4 causes Error 245.
+        return if (isYeti && distocomRxChar != null) {
             writeDistocom("raiseEvent 10\r\n")
         } else if (cmdChar != null) {
             writeCommandByte('g'.code.toByte())
@@ -450,6 +453,7 @@ class LeicaDistoPlugin(
             val imuP2pChar = findChar(IMU_P2P_UUID)
             val imuQuatChar = findChar(IMU_QUAT_UUID)
             val imuAccRotChar = findChar(IMU_ACC_ROT_UUID)
+            val imuMagChar = findChar(IMU_MAG_UUID)
             val distocomTx = findChar(DISTOCOM_TX_UUID)
             val distocomEv = findChar(DISTOCOM_EV_UUID)
             if (cmdChar == null && distChar == null && imuBasicChar == null) return
@@ -465,9 +469,11 @@ class LeicaDistoPlugin(
             // DST 360 inertial unit: two-axis level, streamed continuously.
             imuQuatChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             imuAccRotChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
+            imuMagChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             inclChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
             dirChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            if (imuBasicChar == null && distChar != null) {
+            // Always subscribe to DS_DISTANCE (3AB10101) so BaseMode physical shots are ACKed (prevents Error 245).
+            if (distChar != null) {
                 mainHandler.postDelayed({ enableNotify(gatt, distChar) }, delayMs)
                 delayMs += 200L
             }
@@ -608,6 +614,21 @@ class LeicaDistoPlugin(
 
                 IMU_ACC_ROT_UUID -> handleAccRot(bytes)
 
+                IMU_MAG_UUID -> if (bytes.size >= 12) {
+                    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                    val mx = bb.getFloat(0).toDouble()
+                    val my = bb.getFloat(4).toDouble()
+                    if (mx.isFinite() && my.isFinite() &&
+                        (kotlin.math.abs(mx) > 1e-4 || kotlin.math.abs(my) > 1e-4) &&
+                        !dst360Attached && !hasQuatYaw && lastAccRotNs == 0L
+                    ) {
+                        var h = atan2(my, mx) * RAD_TO_DEG
+                        if (h < 0.0) h += 360.0
+                        lastHzDeg = h
+                        emitTelemetry()
+                    }
+                }
+
                 DISTO_INCL_CHAR_UUID -> if (bytes.size >= 4) {
                     val vRad = ByteBuffer.wrap(bytes, 0, 4)
                         .order(ByteOrder.LITTLE_ENDIAN)
@@ -685,6 +706,7 @@ class LeicaDistoPlugin(
                 var hzCw = (-yawDeg) % 360.0
                 if (hzCw < 0.0) hzCw += 360.0
                 lastHzDeg = hzCw
+                lastVDeg = 90.0 - pitch
                 hasQuatYaw = true
             }
             emitTelemetry()

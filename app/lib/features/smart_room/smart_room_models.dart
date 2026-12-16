@@ -58,6 +58,11 @@ class SmartRoomWallModel {
   double y2;
   double thicknessM;
   String wallType; // porteur | cloison
+  String material; // Placo | Béton | Brique | Parpaing | Bois | Pierre
+  double heightStartM; // left corner height (for sloped ceilings / sous-pentes)
+  double heightEndM; // right corner height
+  String sideBMaterial;
+  String sideBNote;
   String note;
   bool isMeasured;
   List<SmartRoomOpeningModel> openings;
@@ -70,12 +75,23 @@ class SmartRoomWallModel {
     required this.y2,
     this.thicknessM = 0.15,
     this.wallType = 'porteur',
+    this.material = 'Placo',
+    this.heightStartM = 2.50,
+    this.heightEndM = 2.50,
+    this.sideBMaterial = 'Placo',
+    this.sideBNote = '',
     this.note = '',
     this.isMeasured = true,
     List<SmartRoomOpeningModel>? openings,
   }) : openings = openings ?? [];
 
   double get lengthM => math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+
+  double get grossElevationAreaM2 => lengthM * (heightStartM + heightEndM) / 2.0;
+
+  double get slopeDeg => lengthM > 1e-4
+      ? math.atan2((heightEndM - heightStartM).abs(), lengthM) * 180.0 / math.pi
+      : 0.0;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -85,6 +101,11 @@ class SmartRoomWallModel {
         'y2': y2,
         'thickness_m': thicknessM,
         'wall_type': wallType,
+        'material': material,
+        'height_start_m': heightStartM,
+        'height_end_m': heightEndM,
+        'side_b_material': sideBMaterial,
+        'side_b_note': sideBNote,
         'note': note,
         'is_measured': isMeasured,
         'openings': openings.map((o) => o.toJson()).toList(),
@@ -99,6 +120,11 @@ class SmartRoomWallModel {
         y2: (j['y2'] as num?)?.toDouble() ?? 0.0,
         thicknessM: (j['thickness_m'] as num?)?.toDouble() ?? 0.15,
         wallType: j['wall_type'] as String? ?? 'porteur',
+        material: j['material'] as String? ?? 'Placo',
+        heightStartM: (j['height_start_m'] as num?)?.toDouble() ?? 2.50,
+        heightEndM: (j['height_end_m'] as num?)?.toDouble() ?? 2.50,
+        sideBMaterial: j['side_b_material'] as String? ?? 'Placo',
+        sideBNote: j['side_b_note'] as String? ?? '',
         note: j['note'] as String? ?? '',
         isMeasured: j['is_measured'] as bool? ?? true,
         openings: (j['openings'] as List<dynamic>? ?? [])

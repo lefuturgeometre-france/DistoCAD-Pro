@@ -1,0 +1,673 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../hardware/disto_hardware_service.dart';
+import 'smart_room_models.dart';
+
+class WallElevationSheet extends StatefulWidget {
+  final SmartRoomModel room;
+  final int wallIndex;
+  final DistoHardwareService hardware;
+  final Future<void> Function(double newLengthM) onRescaleLength;
+  final Future<void> Function() onSave;
+  final Future<void> Function(String kind) onAddOpening;
+  final Future<void> Function() onSplitWall;
+  final Future<void> Function() onDeleteWall;
+
+  const WallElevationSheet({
+    super.key,
+    required this.room,
+    required this.wallIndex,
+    required this.hardware,
+    required this.onRescaleLength,
+    required this.onSave,
+    required this.onAddOpening,
+    required this.onSplitWall,
+    required this.onDeleteWall,
+  });
+
+  @override
+  State<WallElevationSheet> createState() => _WallElevationSheetState();
+}
+
+class _WallElevationSheetState extends State<WallElevationSheet> {
+  static const _materials = [
+    'Placo',
+    'Béton',
+    'Brique',
+    'Parpaing',
+    'Bois',
+    'Pierre',
+  ];
+
+  bool _sideB = false; // Face A (Intérieur) vs Face B (Extérieur)
+  String? _distoTarget; // 'len' | 'hLeft' | 'hRight'
+  int? _draggingCorner; // 0 = left top, 1 = right top
+  StreamSubscription<RawDistoMeasurement>? _sub;
+  late TextEditingController _lenCtrl;
+  late TextEditingController _hLeftCtrl;
+  late TextEditingController _hRightCtrl;
+  late TextEditingController _noteCtrl;
+
+  SmartRoomWallModel get _wall => widget.room.walls[widget.wallIndex];
+
+  @override
+  void initState() {
+    super.initState();
+    _lenCtrl = TextEditingController(text: _wall.lengthM.toStringAsFixed(3));
+    _hLeftCtrl =
+        TextEditingController(text: _wall.heightStartM.toStringAsFixed(2));
+    _hRightCtrl =
+        TextEditingController(text: _wall.heightEndM.toStringAsFixed(2));
+    _noteCtrl = TextEditingController(text: _wall.note);
+    _sub = widget.hardware.measurementStream.listen(_onDistoShot);
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _lenCtrl.dispose();
+    _hLeftCtrl.dispose();
+    _hRightCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _onDistoShot(RawDistoMeasurement m) async {
+    if (!mounted || m.slopeDistM <= 0 || _distoTarget == null) return;
+    final target = _distoTarget!;
+    _distoTarget = null;
+    if (target == 'len') {
+      await widget.onRescaleLength(m.slopeDistM);
+      if (mounted) {
+        setState(() => _lenCtrl.text = _wall.lengthM.toStringAsFixed(3));
+      }
+    } else if (target == 'hLeft') {
+      setState(() {
+        if (_sideB) {
+          _wall.heightEndM = m.slopeDistM.clamp(0.4, 8.0);
+          _hRightCtrl.text = _wall.heightEndM.toStringAsFixed(2);
+        } else {
+          _wall.heightStartM = m.slopeDistM.clamp(0.4, 8.0);
+          _hLeftCtrl.text = _wall.heightStartM.toStringAsFixed(2);
+        }
+      });
+      await widget.onSave();
+    } else if (target == 'hRight') {
+      setState(() {
+        if (_sideB) {
+          _wall.heightStartM = m.slopeDistM.clamp(0.4, 8.0);
+          _hLeftCtrl.text = _wall.heightStartM.toStringAsFixed(2);
+        } else {
+          _wall.heightEndM = m.slopeDistM.clamp(0.4, 8.0);
+          _hRightCtrl.text = _wall.heightEndM.toStringAsFixed(2);
+        }
+      });
+      await widget.onSave();
+    }
+  }
+
+  void _switchSide(bool toSideB) {
+    if (_sideB) {
+      _wall.sideBNote = _noteCtrl.text.trim();
+    } else {
+      _wall.note = _noteCtrl.text.trim();
+    }
+    setState(() {
+      _sideB = toSideB;
+      _noteCtrl.text = _sideB ? _wall.sideBNote : _wall.note;
+    });
+  }
+
+  Future<void> _triggerDistoFor(String target) async {
+    setState(() => _distoTarget = target);
+    try {
+      await widget.hardware.triggerSingleMeasurement();
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = _wall;
+    final hDispLeft = _sideB ? w.heightEndM : w.heightStartM;
+    final hDispRight = _sideB ? w.heightStartM : w.heightEndM;
+    final activeMat = _sideB ? w.sideBMaterial : w.material;
+    final openingsArea =
+        w.openings.fold<double>(0.0, (s, o) => s + o.widthM * o.heightM);
+    final netArea = math.max(0.0, w.grossElevationAreaM2 - openingsArea);
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 12,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 14,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Vue de face — Mur ${w.id} (${w.lengthM.toStringAsFixed(2)} m)',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('Face A')),
+                      ButtonSegment(value: true, label: Text('Face B')),
+                    ],
+                    selected: {_sideB},
+                    onSelectionChanged: (s) => _switchSide(s.first),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Glissez les 2 coins supérieurs pour régler une pente / sous-pente  •  Surface nette : ${netArea.toStringAsFixed(2)} m²${w.slopeDeg > 0.5 ? "  •  Pente : ${w.slopeDeg.toStringAsFixed(1)}°" : ""}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              // Interactive 2D Front Wall Elevation Canvas
+              SizedBox(
+                height: 210,
+                child: LayoutBuilder(
+                  builder: (ctx, box) {
+                    final size = box.biggest;
+                    final maxH =
+                        math.max(3.2, math.max(hDispLeft, hDispRight) + 0.5);
+                    const padX = 34.0;
+                    const padTop = 22.0;
+                    const padBot = 28.0;
+                    final drawH = size.height - padTop - padBot;
+
+                    double yToH(double py) =>
+                        (((size.height - padBot) - py) / drawH * maxH)
+                            .clamp(0.4, 6.0);
+
+                    return GestureDetector(
+                      onPanStart: (d) {
+                        final leftX = padX;
+                        final rightX = size.width - padX;
+                        final leftY =
+                            size.height - padBot - (hDispLeft / maxH) * drawH;
+                        final rightY =
+                            size.height - padBot - (hDispRight / maxH) * drawH;
+                        if ((d.localPosition - Offset(leftX, leftY)).distance <
+                            32) {
+                          _draggingCorner = 0;
+                        } else if ((d.localPosition - Offset(rightX, rightY))
+                                .distance <
+                            32) {
+                          _draggingCorner = 1;
+                        } else {
+                          _draggingCorner = null;
+                        }
+                      },
+                      onPanUpdate: (d) {
+                        if (_draggingCorner == null) return;
+                        final newH = (yToH(d.localPosition.dy) * 20).round() /
+                            20.0; // snap 5 cm
+                        setState(() {
+                          if (_draggingCorner == 0) {
+                            if (_sideB) {
+                              w.heightEndM = newH;
+                              _hRightCtrl.text = newH.toStringAsFixed(2);
+                            } else {
+                              w.heightStartM = newH;
+                              _hLeftCtrl.text = newH.toStringAsFixed(2);
+                            }
+                          } else {
+                            if (_sideB) {
+                              w.heightStartM = newH;
+                              _hLeftCtrl.text = newH.toStringAsFixed(2);
+                            } else {
+                              w.heightEndM = newH;
+                              _hRightCtrl.text = newH.toStringAsFixed(2);
+                            }
+                          }
+                        });
+                      },
+                      onPanEnd: (_) async {
+                        if (_draggingCorner != null) {
+                          _draggingCorner = null;
+                          await widget.onSave();
+                        }
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest
+                              .withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .outline
+                                .withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: CustomPaint(
+                          size: Size.infinite,
+                          painter: _WallElevationPainter(
+                            wall: w,
+                            sideB: _sideB,
+                            maxH: maxH,
+                            dark: Theme.of(context).brightness ==
+                                Brightness.dark,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              // Quick DISTO measurement buttons for length & both corner heights
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: () => _triggerDistoFor('len'),
+                    icon: const Icon(Icons.straighten, size: 16),
+                    label: Text(_distoTarget == 'len'
+                        ? 'Visez longueur...'
+                        : 'DISTO Longueur'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () => _triggerDistoFor('hLeft'),
+                    icon: const Icon(Icons.height, size: 16),
+                    label: Text(_distoTarget == 'hLeft'
+                        ? 'Visez H. gauche...'
+                        : 'DISTO H. Gauche'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () => _triggerDistoFor('hRight'),
+                    icon: const Icon(Icons.height, size: 16),
+                    label: Text(_distoTarget == 'hRight'
+                        ? 'Visez H. droite...'
+                        : 'DISTO H. Droite'),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.door_front_door, size: 15),
+                    label: const Text('+ Porte'),
+                    onPressed: () async {
+                      await widget.onAddOpening('door_single');
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.window, size: 15),
+                    label: const Text('+ Fenêtre'),
+                    onPressed: () async {
+                      await widget.onAddOpening('window');
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Numeric inputs for Length, H Left, H Right
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _lenCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Longueur (m)',
+                        isDense: true,
+                      ),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onSubmitted: (v) async {
+                        final nl = double.tryParse(v.replaceAll(',', '.'));
+                        if (nl != null && nl > 0.05) {
+                          await widget.onRescaleLength(nl);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _sideB ? _hRightCtrl : _hLeftCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'H. Gauche (m)',
+                        isDense: true,
+                      ),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (v) {
+                        final nh = double.tryParse(v.replaceAll(',', '.'));
+                        if (nh != null && nh >= 0.4 && nh <= 8.0) {
+                          setState(() {
+                            if (_sideB) {
+                              w.heightEndM = nh;
+                            } else {
+                              w.heightStartM = nh;
+                            }
+                          });
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _sideB ? _hLeftCtrl : _hRightCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'H. Droite (m)',
+                        isDense: true,
+                      ),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (v) {
+                        final nh = double.tryParse(v.replaceAll(',', '.'));
+                        if (nh != null && nh >= 0.4 && nh <= 8.0) {
+                          setState(() {
+                            if (_sideB) {
+                              w.heightStartM = nh;
+                            } else {
+                              w.heightEndM = nh;
+                            }
+                          });
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Material & Thickness & Wall Type
+              Text(
+                'Matière (${_sideB ? "Face B" : "Face A"}) & Épaisseur',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final mat in _materials)
+                    ChoiceChip(
+                      label: Text(mat, style: const TextStyle(fontSize: 11)),
+                      selected: activeMat == mat,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) {
+                        setState(() {
+                          if (_sideB) {
+                            w.sideBMaterial = mat;
+                          } else {
+                            w.material = mat;
+                          }
+                        });
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final tCm in [10, 15, 20, 30])
+                    ChoiceChip(
+                      label: Text('$tCm cm', style: const TextStyle(fontSize: 11)),
+                      selected: (w.thicknessM * 100 - tCm).abs() < 1.0,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) =>
+                          setState(() => w.thicknessM = tCm / 100.0),
+                    ),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 'porteur', label: Text('Porteur')),
+                      ButtonSegment(value: 'cloison', label: Text('Cloison')),
+                    ],
+                    selected: {w.wallType},
+                    onSelectionChanged: (s) =>
+                        setState(() => w.wallType = s.first),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _noteCtrl,
+                decoration: InputDecoration(
+                  labelText:
+                      'Note ${_sideB ? "Face B (extérieur)" : "Face A (intérieur)"}',
+                  isDense: true,
+                ),
+              ),
+              if (w.openings.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text('Ouvertures sur ce mur (${w.openings.length})',
+                    style: Theme.of(context).textTheme.labelMedium),
+                for (int i = 0; i < w.openings.length; i++)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      w.openings[i].kind.startsWith('door')
+                          ? Icons.door_front_door
+                          : Icons.window,
+                      size: 18,
+                    ),
+                    title: Text(
+                        '${w.openings[i].label} — ${w.openings[i].widthM.toStringAsFixed(2)} × ${w.openings[i].heightM.toStringAsFixed(2)} m'),
+                    subtitle: Text(
+                        'Pos: ${w.openings[i].offsetFromStartM.toStringAsFixed(2)} m  •  Allège: ${w.openings[i].sillHeightM.toStringAsFixed(2)} m'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline,
+                          size: 18, color: Colors.redAccent),
+                      onPressed: () async {
+                        setState(() => w.openings.removeAt(i));
+                        await widget.onSave();
+                      },
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: () async {
+                      await widget.onSplitWall();
+                      if (context.mounted) Navigator.pop(context);
+                    },
+                    icon: const Icon(Icons.content_cut, size: 16),
+                    label: const Text('Scinder'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () async {
+                      await widget.onDeleteWall();
+                      if (context.mounted) Navigator.pop(context);
+                    },
+                    icon: const Icon(Icons.delete_outline,
+                        size: 16, color: Colors.redAccent),
+                    label: const Text('Supprimer',
+                        style: TextStyle(color: Colors.redAccent)),
+                  ),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: () async {
+                      final nl = double.tryParse(
+                          _lenCtrl.text.replaceAll(',', '.'));
+                      if (nl != null &&
+                          nl > 0.05 &&
+                          (nl - w.lengthM).abs() > 0.002) {
+                        await widget.onRescaleLength(nl);
+                      }
+                      if (_sideB) {
+                        w.sideBNote = _noteCtrl.text.trim();
+                      } else {
+                        w.note = _noteCtrl.text.trim();
+                      }
+                      await widget.onSave();
+                      if (context.mounted) Navigator.pop(context);
+                    },
+                    child: const Text('Enregistrer'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WallElevationPainter extends CustomPainter {
+  final SmartRoomWallModel wall;
+  final bool sideB;
+  final double maxH;
+  final bool dark;
+
+  _WallElevationPainter({
+    required this.wall,
+    required this.sideB,
+    required this.maxH,
+    required this.dark,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const padX = 34.0;
+    const padTop = 22.0;
+    const padBot = 28.0;
+    final drawW = size.width - 2 * padX;
+    final drawH = size.height - padTop - padBot;
+    final baseY = size.height - padBot;
+
+    final hLeft = sideB ? wall.heightEndM : wall.heightStartM;
+    final hRight = sideB ? wall.heightStartM : wall.heightEndM;
+    final len = math.max(0.2, wall.lengthM);
+
+    final bl = Offset(padX, baseY);
+    final br = Offset(padX + drawW, baseY);
+    final tl = Offset(padX, baseY - (hLeft / maxH) * drawH);
+    final tr = Offset(padX + drawW, baseY - (hRight / maxH) * drawH);
+
+    final wallPath = Path()
+      ..moveTo(bl.dx, bl.dy)
+      ..lineTo(br.dx, br.dy)
+      ..lineTo(tr.dx, tr.dy)
+      ..lineTo(tl.dx, tl.dy)
+      ..close();
+
+    final mat = sideB ? wall.sideBMaterial : wall.material;
+    final fillCol = switch (mat) {
+      'Béton' => Colors.blueGrey.withValues(alpha: 0.35),
+      'Brique' => Colors.deepOrange.withValues(alpha: 0.28),
+      'Bois' => Colors.brown.withValues(alpha: 0.30),
+      'Pierre' => Colors.amber.withValues(alpha: 0.25),
+      'Parpaing' => Colors.grey.withValues(alpha: 0.35),
+      _ => Colors.cyan.withValues(alpha: 0.22),
+    };
+
+    canvas.drawPath(wallPath, Paint()..color = fillCol);
+    canvas.drawPath(
+      wallPath,
+      Paint()
+        ..color = dark ? Colors.cyanAccent : Colors.blueGrey.shade800
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke,
+    );
+
+    // Draw openings in elevation
+    for (final op in wall.openings) {
+      final startM = sideB
+          ? (len - op.offsetFromStartM - op.widthM).clamp(0.0, len)
+          : op.offsetFromStartM.clamp(0.0, len);
+      final endM = (startM + op.widthM).clamp(0.0, len);
+      final ox1 = padX + (startM / len) * drawW;
+      final ox2 = padX + (endM / len) * drawW;
+      final oyBot = baseY - (op.sillHeightM / maxH) * drawH;
+      final oyTop = baseY - ((op.sillHeightM + op.heightM) / maxH) * drawH;
+      final rect = Rect.fromLTRB(ox1, oyTop, ox2, oyBot);
+
+      if (op.kind.startsWith('door')) {
+        canvas.drawRect(
+            rect, Paint()..color = Colors.brown.withValues(alpha: 0.45));
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..color = Colors.lightGreenAccent
+            ..strokeWidth = 1.6
+            ..style = PaintingStyle.stroke,
+        );
+        // Handle
+        canvas.drawCircle(
+          Offset(ox2 - 6, (oyTop + oyBot) / 2),
+          2.5,
+          Paint()..color = Colors.amberAccent,
+        );
+      } else if (op.kind == 'window' || op.kind == 'bay_window') {
+        canvas.drawRect(
+            rect, Paint()..color = Colors.lightBlueAccent.withValues(alpha: 0.3));
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..color = Colors.lightBlueAccent
+            ..strokeWidth = 1.6
+            ..style = PaintingStyle.stroke,
+        );
+        canvas.drawLine(
+          Offset((ox1 + ox2) / 2, oyTop),
+          Offset((ox1 + ox2) / 2, oyBot),
+          Paint()
+            ..color = Colors.lightBlueAccent
+            ..strokeWidth = 1.0,
+        );
+      }
+    }
+
+    // Draggable top-left & top-right corner handles (for slope / sous-pente)
+    for (final pt in [tl, tr]) {
+      canvas.drawCircle(pt, 8.0, Paint()..color = Colors.amberAccent);
+      canvas.drawCircle(
+        pt,
+        8.0,
+        Paint()
+          ..color = Colors.black87
+          ..strokeWidth = 1.6
+          ..style = PaintingStyle.stroke,
+      );
+    }
+
+    _label(canvas, '${hLeft.toStringAsFixed(2)}m', tl + const Offset(-26, -14),
+        dark ? Colors.amberAccent : Colors.orange.shade900);
+    _label(canvas, '${hRight.toStringAsFixed(2)}m', tr + const Offset(-14, -14),
+        dark ? Colors.amberAccent : Colors.orange.shade900);
+    _label(canvas, '${len.toStringAsFixed(2)} m  •  $mat',
+        Offset(size.width / 2 - 42, baseY + 7),
+        dark ? Colors.white70 : Colors.black87);
+  }
+
+  void _label(Canvas canvas, String text, Offset pos, Color color) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style:
+            TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.bold),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, pos);
+  }
+
+  @override
+  bool shouldRepaint(covariant _WallElevationPainter old) => true;
+}

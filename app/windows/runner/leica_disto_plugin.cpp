@@ -65,6 +65,9 @@ const winrt::guid kImuQuaternionUuid{
 // Yeti Acceleration & Rotation (gyroscope): float rotSens, 7*int16 (rotZ at [16..18]), int16 flags.
 const winrt::guid kImuAccRotUuid{
     0x3ab10111, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
+// Yeti Magnetometer: float magX, float magY, float magZ, int16 flags.
+const winrt::guid kImuMagUuid{
+    0x3ab10112, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kImuDistocomReceiveUuid{
     0x3ab10120, 0xf831, 0x4395, {0xb2, 0x9d, 0x57, 0x09, 0x77, 0xd5, 0xbf, 0x94}};
 const winrt::guid kImuDistocomTransmitUuid{
@@ -390,18 +393,8 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   void TriggerMeasureAsync(std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     laser_on_ = true;
     if (is_yeti_) {
-      if (!dst360_attached_) {
-        GattCharacteristic ds_cmd{nullptr};
-        {
-          std::lock_guard<std::mutex> lock(gatt_mutex_);
-          ds_cmd = ds_cmd_char_;
-        }
-        if (ds_cmd) {
-          WriteDsCommandAsync(static_cast<uint8_t>('g'), std::move(result));
-          return;
-        }
-      }
-      // Official commands.json: Yeti DistanceDC = raiseEvent 10 via IMU_DISTOCOM_RECEIVE (3AB10120)
+      // Official commands.json: Yeti (X3/X4) ALWAYS uses DistanceDC = raiseEvent 10 via IMU_DISTOCOM_RECEIVE (3AB10120).
+      // Sending legacy 'g' on DS_COMMAND (3AB10109) on X4 causes Error 245.
       WriteDistocomAsync("raiseEvent 10\r\n", std::move(result));
     } else {
       WriteDsCommandAsync(static_cast<uint8_t>('g'), std::move(result));
@@ -435,6 +428,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                 if (hz_cw < 0.0) hz_cw += 360.0;
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
                 self->last_hz_deg_ = hz_cw;
+                self->last_v_deg_ = 90.0 - pitch_deg;
                 self->has_quat_yaw_ = true;
               }
               updated = true;
@@ -697,7 +691,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
       }
 
       GattCharacteristic ds_cmd{nullptr}, ds_dist{nullptr}, ds_incl{nullptr}, ds_dir{nullptr}, ds_resp{nullptr};
-      GattCharacteristic imu_basic{nullptr}, imu_p2p{nullptr}, imu_quat{nullptr}, imu_acc_rot{nullptr};
+      GattCharacteristic imu_basic{nullptr}, imu_p2p{nullptr}, imu_quat{nullptr}, imu_acc_rot{nullptr}, imu_mag{nullptr};
       GattCharacteristic distocom_rx{nullptr}, distocom_tx{nullptr}, distocom_ev{nullptr};
       GattCharacteristic bat_ch{nullptr};
 
@@ -722,6 +716,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
           else if (cu == kImuP2PUuid) imu_p2p = ch;
           else if (cu == kImuQuaternionUuid) imu_quat = ch;
           else if (cu == kImuAccRotUuid) imu_acc_rot = ch;
+          else if (cu == kImuMagUuid) imu_mag = ch;
           else if (cu == kImuDistocomReceiveUuid) distocom_rx = ch;
           else if (cu == kImuDistocomTransmitUuid) distocom_tx = ch;
           else if (cu == kImuDistocomEventUuid) distocom_ev = ch;
@@ -916,6 +911,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                 if (hz_cw < 0.0) hz_cw += 360.0;
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
                 self->last_hz_deg_ = hz_cw;
+                self->last_v_deg_ = 90.0 - pitch_deg;
                 self->has_quat_yaw_ = true;
               }
               self->EmitBleDbg("IMU_QUATERNION: X=" + std::to_string(roll_deg) +
@@ -988,6 +984,33 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
               }
               if (should_emit) {
                 self->EmitTelemetry();
+              }
+            });
+      }
+
+      if (imu_mag) {
+        SubscribeCharacteristic(imu_mag, "IMU_MAGNETOMETER (3AB10112)",
+            [self](const std::vector<uint8_t>& buf) {
+              if (buf.size() < 12) return;
+              float mx = 0.0f, my = 0.0f, mz = 0.0f;
+              std::memcpy(&mx, buf.data(), 4);
+              std::memcpy(&my, buf.data() + 4, 4);
+              std::memcpy(&mz, buf.data() + 8, 4);
+              if (!std::isfinite(mx) || !std::isfinite(my) ||
+                  (std::abs(mx) < 1e-4f && std::abs(my) < 1e-4f)) return;
+              if (!self->dst360_attached_.load()) {
+                double heading = std::atan2(static_cast<double>(my), static_cast<double>(mx)) *
+                                 180.0 / 3.14159265358979323846;
+                if (heading < 0.0) heading += 360.0;
+                bool updated = false;
+                {
+                  std::lock_guard<std::mutex> lock(self->tel_mutex_);
+                  if (!self->has_quat_yaw_ && !self->has_acc_rot_time_) {
+                    self->last_hz_deg_ = heading;
+                    updated = true;
+                  }
+                }
+                if (updated) self->EmitTelemetry();
               }
             });
       }
