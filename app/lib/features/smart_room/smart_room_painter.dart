@@ -25,6 +25,7 @@ class SmartRoomPainter extends CustomPainter {
   final List<SmartRoomWallModel> guidedPreviewWalls;
   final double guidedClosureErrMm;
   final double? nextPreviewHeadingDeg;
+  final Offset? guidedOrigin;
   final List<Offset> activeSketchVertices;
   final Offset? hoverSketchWorld;
   final List<SnapGuide> snapGuides;
@@ -34,6 +35,7 @@ class SmartRoomPainter extends CustomPainter {
   final bool showPlanSimpleLayer;
   final String? selectedRoomId;
   final int? selectedWallIndex;
+  final int? selectedOpeningIndex;
   final double scale; // px per meter
   final Offset pan;
   final bool dark;
@@ -44,6 +46,7 @@ class SmartRoomPainter extends CustomPainter {
     this.guidedPreviewWalls = const [],
     this.guidedClosureErrMm = 0.0,
     this.nextPreviewHeadingDeg,
+    this.guidedOrigin,
     required this.activeSketchVertices,
     this.hoverSketchWorld,
     this.snapGuides = const [],
@@ -53,6 +56,7 @@ class SmartRoomPainter extends CustomPainter {
     required this.showPlanSimpleLayer,
     required this.selectedRoomId,
     required this.selectedWallIndex,
+    this.selectedOpeningIndex,
     required this.scale,
     required this.pan,
     required this.dark,
@@ -183,7 +187,7 @@ class SmartRoomPainter extends CustomPainter {
           final lenText = settings.formatLength(w.lengthM);
           _drawText(
             canvas,
-            w.note.isNotEmpty ? '$lenText 📝' : lenText,
+            w.isLocked ? '$lenText 🔒' : lenText,
             Offset((d1.dx + d2.dx) / 2, (d1.dy + d2.dy) / 2) + n * 10.0,
             color: isSelWall
                 ? Colors.amberAccent
@@ -193,17 +197,55 @@ class SmartRoomPainter extends CustomPainter {
             alignCenter: true,
           );
 
-          // Openings (architectural door swing arcs, double-pane windows, remarks)
+          // Openings (architectural door swing arcs, multi-pane windows, live sub-dimensions)
           final wallLen = w.lengthM;
-          if (wallLen > 1e-4) {
-            for (final op in w.openings) {
+          if (wallLen > 1e-4 && w.openings.isNotEmpty) {
+            final sortedOps = List<SmartRoomOpeningModel>.from(w.openings)
+              ..sort((a, b) => a.offsetFromStartM.compareTo(b.offsetFromStartM));
+
+            // Leica-style sub-dimension chain (left dist | opening width | right dist)
+            final subOffset = n * (halfT + 28.0);
+            final subPaint = Paint()
+              ..color = (dark ? Colors.white70 : Colors.black54)
+              ..strokeWidth = 0.9;
+            final breaks = <double>[0.0];
+            for (final op in sortedOps) {
+              final s0 = op.offsetFromStartM.clamp(0.0, wallLen);
+              final s1 = (op.offsetFromStartM + op.widthM).clamp(0.0, wallLen);
+              if (s0 > breaks.last + 0.01) breaks.add(s0);
+              if (s1 > breaks.last + 0.01) breaks.add(s1);
+            }
+            if (wallLen > breaks.last + 0.01) breaks.add(wallLen);
+            for (int k = 0; k < breaks.length - 1; k++) {
+              final b0 = breaks[k];
+              final b1 = breaks[k + 1];
+              final segM = b1 - b0;
+              if (segM < 0.02) continue;
+              final sp1 = p1 + u * (b0 * scale) + subOffset;
+              final sp2 = p1 + u * (b1 * scale) + subOffset;
+              canvas.drawLine(sp1, sp2, subPaint);
+              canvas.drawLine(sp1 - n * 3, sp1 + n * 3, subPaint);
+              canvas.drawLine(sp2 - n * 3, sp2 + n * 3, subPaint);
+              _drawText(
+                canvas,
+                settings.formatLength(segM),
+                Offset((sp1.dx + sp2.dx) / 2, (sp1.dy + sp2.dy) / 2) + n * 9.0,
+                color: dark ? Colors.amber.shade200 : Colors.grey.shade800,
+                fontSize: 9.0,
+                bold: true,
+                alignCenter: true,
+              );
+            }
+
+            for (int oi = 0; oi < w.openings.length; oi++) {
+              final op = w.openings[oi];
+              final isSelOp = isSelWall && selectedOpeningIndex == oi;
               final t0 = op.offsetFromStartM.clamp(0.0, wallLen);
               final t1 = (op.offsetFromStartM + op.widthM).clamp(0.0, wallLen);
               final o1 = p1 + u * (t0 * scale);
               final o2 = p1 + u * (t1 * scale);
 
               if (op.kind.startsWith('door')) {
-                // Cut wall gap
                 canvas.drawLine(
                   o1,
                   o2,
@@ -214,19 +256,23 @@ class SmartRoomPainter extends CustomPainter {
                 final rPx = ((t1 - t0) * scale).clamp(8.0, 140.0);
                 final sign = op.swingInward ? 1.0 : -1.0;
                 final doorPaint = Paint()
-                  ..color = dark ? Colors.lightGreenAccent : Colors.green.shade800
-                  ..strokeWidth = 1.8
+                  ..color = isSelOp
+                      ? Colors.amberAccent
+                      : (dark ? Colors.lightGreenAccent : Colors.green.shade800)
+                  ..strokeWidth = isSelOp ? 2.5 : 1.8
                   ..style = PaintingStyle.stroke;
 
-                if (op.kind == 'door_sliding') {
+                if (op.openingType == 'coulissante' ||
+                    op.kind == 'door_sliding') {
                   canvas.drawLine(
                     o1 + n * (halfT * 0.4),
                     o2 + n * (halfT * 0.4),
                     doorPaint..strokeWidth = 2.5,
                   );
-                } else if (op.kind == 'door_double') {
+                } else if (op.paneCount >= 2 || op.kind == 'door_double') {
                   final halfR = rPx / 2.0;
-                  final midO = Offset((o1.dx + o2.dx) / 2, (o1.dy + o2.dy) / 2);
+                  final midO =
+                      Offset((o1.dx + o2.dx) / 2, (o1.dy + o2.dy) / 2);
                   _drawDoorSwing(canvas, o1, midO, n * sign, halfR, doorPaint);
                   _drawDoorSwing(canvas, o2, midO, n * sign, halfR, doorPaint);
                 } else {
@@ -234,7 +280,7 @@ class SmartRoomPainter extends CustomPainter {
                   final latch = op.hingeLeft ? o2 : o1;
                   _drawDoorSwing(canvas, hinge, latch, n * sign, rPx, doorPaint);
                 }
-              } else if (op.kind == 'window' || op.kind == 'bay_window') {
+              } else {
                 canvas.drawLine(
                   o1,
                   o2,
@@ -243,16 +289,19 @@ class SmartRoomPainter extends CustomPainter {
                     ..strokeWidth = thickPx + 1.5,
                 );
                 final winPaint = Paint()
-                  ..color = dark ? Colors.lightBlueAccent : Colors.blue.shade700
-                  ..strokeWidth = 1.5;
-                canvas.drawLine(o1 + n * (halfT * 0.45), o2 + n * (halfT * 0.45), winPaint);
-                canvas.drawLine(o1 - n * (halfT * 0.45), o2 - n * (halfT * 0.45), winPaint);
-                canvas.drawLine(o1 + n * halfT, o1 - n * halfT, winPaint);
-                canvas.drawLine(o2 + n * halfT, o2 - n * halfT, winPaint);
-              } else {
-                canvas.drawCircle(o1, 5, Paint()..color = Colors.pinkAccent);
-                _drawText(canvas, op.label, o1 + const Offset(6, -6),
-                    color: Colors.pinkAccent, fontSize: 10);
+                  ..color = isSelOp
+                      ? Colors.amberAccent
+                      : (dark ? Colors.lightBlueAccent : Colors.blue.shade700)
+                  ..strokeWidth = isSelOp ? 2.2 : 1.5;
+                canvas.drawLine(
+                    o1 + n * (halfT * 0.45), o2 + n * (halfT * 0.45), winPaint);
+                canvas.drawLine(
+                    o1 - n * (halfT * 0.45), o2 - n * (halfT * 0.45), winPaint);
+                final panes = op.paneCount.clamp(1, 4);
+                for (int p = 0; p <= panes; p++) {
+                  final mp = o1 + (o2 - o1) * (p / panes);
+                  canvas.drawLine(mp + n * halfT, mp - n * halfT, winPaint);
+                }
               }
             }
           }
@@ -300,6 +349,20 @@ class SmartRoomPainter extends CustomPainter {
           '${d.id}: ${settings.formatLength(d.measuredLengthM)} ($sign${d.errorMm.toStringAsFixed(1)} mm)',
           midD,
           color: Colors.purpleAccent,
+          fontSize: 10.5,
+          bold: true,
+        );
+      }
+
+      // Free notes on the plan (draggable, Leica PDF style)
+      for (final fn in room.freeNotes) {
+        final np = _toScreen(fn.x, fn.y, size);
+        canvas.drawCircle(np, 3.5, Paint()..color = Colors.amberAccent);
+        _drawText(
+          canvas,
+          fn.text,
+          np + const Offset(6, -8),
+          color: dark ? Colors.amber.shade100 : Colors.black87,
           fontSize: 10.5,
           bold: true,
         );
@@ -379,11 +442,31 @@ class SmartRoomPainter extends CustomPainter {
       }
     }
 
+    // Movable Smart Room origin crosshair handle
+    if (guidedOrigin != null) {
+      final og = _toScreen(guidedOrigin!.dx, guidedOrigin!.dy, size);
+      final ogPaint = Paint()
+        ..color = Colors.lightGreenAccent
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke;
+      canvas.drawCircle(og, 9.0, ogPaint);
+      canvas.drawLine(og + const Offset(-13, 0), og + const Offset(13, 0), ogPaint);
+      canvas.drawLine(og + const Offset(0, -13), og + const Offset(0, 13), ogPaint);
+      _drawText(
+        canvas,
+        'Origine',
+        og + const Offset(12, -14),
+        color: Colors.lightGreenAccent,
+        fontSize: 10,
+        bold: true,
+      );
+    }
+
     // Live next-wall direction preview arrow (Smart Room)
     if (nextPreviewHeadingDeg != null) {
       final startW = guidedPreviewWalls.isNotEmpty
           ? Offset(guidedPreviewWalls.last.x2, guidedPreviewWalls.last.y2)
-          : Offset.zero;
+          : (guidedOrigin ?? Offset.zero);
       final rad = nextPreviewHeadingDeg! * math.pi / 180.0;
       final endW = Offset(
         startW.dx + 1.5 * math.sin(rad),

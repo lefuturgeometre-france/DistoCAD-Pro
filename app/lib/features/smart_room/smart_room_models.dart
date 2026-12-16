@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 class SmartRoomOpeningModel {
   String id;
-  String kind; // door_single, door_double, door_sliding, window, bay_window, remark
+  String kind; // door_single, door_double, door_sliding, window, bay_window
   String label;
   double offsetFromStartM;
   double widthM;
@@ -10,6 +10,9 @@ class SmartRoomOpeningModel {
   double sillHeightM;
   bool swingInward;
   bool hingeLeft;
+  int paneCount; // 1, 2, 3, 4 vantaux / vitres
+  String openingType; // battante | coulissante | oscillo | fixe
+  String note; // metadata for PDF
 
   SmartRoomOpeningModel({
     required this.id,
@@ -21,6 +24,9 @@ class SmartRoomOpeningModel {
     this.sillHeightM = 0.0,
     this.swingInward = true,
     this.hingeLeft = true,
+    this.paneCount = 1,
+    this.openingType = 'battante',
+    this.note = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -33,6 +39,9 @@ class SmartRoomOpeningModel {
         'sill_height_m': sillHeightM,
         'swing_inward': swingInward,
         'hinge_left': hingeLeft,
+        'pane_count': paneCount,
+        'opening_type': openingType,
+        'note': note,
       };
 
   factory SmartRoomOpeningModel.fromJson(Map<String, dynamic> j) =>
@@ -47,6 +56,9 @@ class SmartRoomOpeningModel {
         sillHeightM: (j['sill_height_m'] as num?)?.toDouble() ?? 0.0,
         swingInward: j['swing_inward'] as bool? ?? true,
         hingeLeft: j['hinge_left'] as bool? ?? true,
+        paneCount: (j['pane_count'] as num?)?.toInt() ?? 1,
+        openingType: j['opening_type'] as String? ?? 'battante',
+        note: j['note'] as String? ?? '',
       );
 }
 
@@ -65,6 +77,7 @@ class SmartRoomWallModel {
   String sideBNote;
   String note;
   bool isMeasured;
+  bool isLocked;
   List<SmartRoomOpeningModel> openings;
 
   SmartRoomWallModel({
@@ -82,8 +95,10 @@ class SmartRoomWallModel {
     this.sideBNote = '',
     this.note = '',
     this.isMeasured = true,
+    bool? isLocked,
     List<SmartRoomOpeningModel>? openings,
-  }) : openings = openings ?? [];
+  })  : isLocked = isLocked ?? isMeasured,
+        openings = openings ?? [];
 
   double get lengthM => math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
 
@@ -108,6 +123,7 @@ class SmartRoomWallModel {
         'side_b_note': sideBNote,
         'note': note,
         'is_measured': isMeasured,
+        'is_locked': isLocked,
         'openings': openings.map((o) => o.toJson()).toList(),
       };
 
@@ -127,6 +143,7 @@ class SmartRoomWallModel {
         sideBNote: j['side_b_note'] as String? ?? '',
         note: j['note'] as String? ?? '',
         isMeasured: j['is_measured'] as bool? ?? true,
+        isLocked: j['is_locked'] as bool?,
         openings: (j['openings'] as List<dynamic>? ?? [])
             .whereType<Map<String, dynamic>>()
             .map(SmartRoomOpeningModel.fromJson)
@@ -214,6 +231,30 @@ class SmartRoomDiagonalModel {
       );
 }
 
+class SmartRoomFreeNoteModel {
+  String id;
+  double x;
+  double y;
+  String text;
+
+  SmartRoomFreeNoteModel({
+    required this.id,
+    required this.x,
+    required this.y,
+    required this.text,
+  });
+
+  Map<String, dynamic> toJson() => {'id': id, 'x': x, 'y': y, 'text': text};
+
+  factory SmartRoomFreeNoteModel.fromJson(Map<String, dynamic> j) =>
+      SmartRoomFreeNoteModel(
+        id: j['id'] as String? ?? 'N1',
+        x: (j['x'] as num?)?.toDouble() ?? 0.0,
+        y: (j['y'] as num?)?.toDouble() ?? 0.0,
+        text: j['text'] as String? ?? '',
+      );
+}
+
 class SmartRoomModel {
   String id;
   int surveyId;
@@ -223,6 +264,7 @@ class SmartRoomModel {
   List<SmartRoomWallModel> walls;
   List<SmartRoomCeilingZoneModel> ceilingZones;
   List<SmartRoomDiagonalModel> diagonals;
+  List<SmartRoomFreeNoteModel> freeNotes;
   double closureErrorMm;
 
   SmartRoomModel({
@@ -234,10 +276,12 @@ class SmartRoomModel {
     List<SmartRoomWallModel>? walls,
     List<SmartRoomCeilingZoneModel>? ceilingZones,
     List<SmartRoomDiagonalModel>? diagonals,
+    List<SmartRoomFreeNoteModel>? freeNotes,
     this.closureErrorMm = 0.0,
   })  : walls = walls ?? [],
         ceilingZones = ceilingZones ?? [],
-        diagonals = diagonals ?? [];
+        diagonals = diagonals ?? [],
+        freeNotes = freeNotes ?? [];
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -248,6 +292,7 @@ class SmartRoomModel {
         'walls': walls.map((w) => w.toJson()).toList(),
         'ceiling_zones': ceilingZones.map((z) => z.toJson()).toList(),
         'diagonals': diagonals.map((d) => d.toJson()).toList(),
+        'free_notes': freeNotes.map((n) => n.toJson()).toList(),
         'closure_error_mm': closureErrorMm,
       };
 
@@ -268,6 +313,10 @@ class SmartRoomModel {
         diagonals: (j['diagonals'] as List<dynamic>? ?? [])
             .whereType<Map<String, dynamic>>()
             .map(SmartRoomDiagonalModel.fromJson)
+            .toList(),
+        freeNotes: (j['free_notes'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(SmartRoomFreeNoteModel.fromJson)
             .toList(),
         closureErrorMm: (j['closure_error_mm'] as num?)?.toDouble() ?? 0.0,
       );

@@ -43,10 +43,13 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
   ];
 
   bool _sideB = false; // Face A (Intérieur) vs Face B (Extérieur)
-  String? _distoTarget; // 'len' | 'hLeft' | 'hRight'
+  String? _distoTarget; // 'len' | 'hLeft' | 'hRight' | 'thick'
+  String _refEdgeMode = 'Bord bas'; // Bord bas (défaut) | Bord haut (épaisseur)
+  String _prevRefEdgeMode = 'Bord bas';
   int? _draggingCorner; // 0 = left top, 1 = right top
   StreamSubscription<RawDistoMeasurement>? _sub;
   late TextEditingController _lenCtrl;
+  late TextEditingController _thickCtrl;
   late TextEditingController _hLeftCtrl;
   late TextEditingController _hRightCtrl;
   late TextEditingController _noteCtrl;
@@ -57,6 +60,8 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
   void initState() {
     super.initState();
     _lenCtrl = TextEditingController(text: _wall.lengthM.toStringAsFixed(3));
+    _thickCtrl = TextEditingController(
+        text: (_wall.thicknessM * 100.0).toStringAsFixed(1));
     _hLeftCtrl =
         TextEditingController(text: _wall.heightStartM.toStringAsFixed(2));
     _hRightCtrl =
@@ -69,6 +74,7 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
   void dispose() {
     _sub?.cancel();
     _lenCtrl.dispose();
+    _thickCtrl.dispose();
     _hLeftCtrl.dispose();
     _hRightCtrl.dispose();
     _noteCtrl.dispose();
@@ -80,9 +86,30 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
     final target = _distoTarget!;
     _distoTarget = null;
     if (target == 'len') {
+      _wall.isMeasured = true;
+      _wall.isLocked = true;
       await widget.onRescaleLength(m.slopeDistM);
       if (mounted) {
         setState(() => _lenCtrl.text = _wall.lengthM.toStringAsFixed(3));
+      }
+    } else if (target == 'thick') {
+      final newThickM = m.slopeDistM.clamp(0.02, 2.0);
+      setState(() {
+        _wall.thicknessM = newThickM;
+        _thickCtrl.text = (newThickM * 100.0).toStringAsFixed(1);
+        // Restore previous reference edge (Bord bas) right after wall thickness shot
+        _refEdgeMode = _prevRefEdgeMode;
+      });
+      await widget.onSave();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              'Épaisseur mesurée : ${(newThickM * 100).toStringAsFixed(1)} cm — Retour en mode $_refEdgeMode',
+            ),
+          ),
+        );
       }
     } else if (target == 'hLeft') {
       setState(() {
@@ -122,7 +149,23 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
   }
 
   Future<void> _triggerDistoFor(String target) async {
-    setState(() => _distoTarget = target);
+    setState(() {
+      _distoTarget = target;
+      if (target == 'thick') {
+        _prevRefEdgeMode = _refEdgeMode;
+        _refEdgeMode = 'Bord haut';
+      }
+    });
+    if (target == 'thick' && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 3),
+          content: Text(
+            'Mode Réf. Bord haut activé pour l\'épaisseur — retour automatique en Bord bas après la mesure.',
+          ),
+        ),
+      );
+    }
     try {
       await widget.hardware.triggerSingleMeasurement();
     } catch (_) {}
@@ -155,9 +198,22 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Vue de face — Mur ${w.id} (${w.lengthM.toStringAsFixed(2)} m)',
+                      'Mur ${w.id} (${w.lengthM.toStringAsFixed(3)} m)',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
+                  ),
+                  IconButton(
+                    tooltip: w.isLocked
+                        ? 'Mur verrouillé (mesuré) — cliquer pour déverrouiller'
+                        : 'Mur libre — cliquer pour verrouiller',
+                    icon: Icon(
+                      w.isLocked ? Icons.lock : Icons.lock_open,
+                      color: w.isLocked ? Colors.amber : Colors.grey,
+                    ),
+                    onPressed: () async {
+                      setState(() => w.isLocked = !w.isLocked);
+                      await widget.onSave();
+                    },
                   ),
                   SegmentedButton<bool>(
                     showSelectedIcon: false,
@@ -283,6 +339,13 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                     label: Text(_distoTarget == 'len'
                         ? 'Visez longueur...'
                         : 'DISTO Longueur'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () => _triggerDistoFor('thick'),
+                    icon: const Icon(Icons.line_weight, size: 16),
+                    label: Text(_distoTarget == 'thick'
+                        ? 'Bord haut actif...'
+                        : 'DISTO Épaisseur (Bord haut)'),
                   ),
                   FilledButton.tonalIcon(
                     onPressed: () => _triggerDistoFor('hLeft'),
@@ -417,18 +480,34 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
               ),
               const SizedBox(height: 6),
               Wrap(
-                spacing: 6,
-                runSpacing: 4,
+                spacing: 8,
+                runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  for (final tCm in [10, 15, 20, 30])
-                    ChoiceChip(
-                      label: Text('$tCm cm', style: const TextStyle(fontSize: 11)),
-                      selected: (w.thicknessM * 100 - tCm).abs() < 1.0,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) =>
-                          setState(() => w.thicknessM = tCm / 100.0),
+                  SizedBox(
+                    width: 135,
+                    child: TextField(
+                      controller: _thickCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Épaisseur (cm)',
+                        isDense: true,
+                      ),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (v) {
+                        final cm = double.tryParse(v.replaceAll(',', '.'));
+                        if (cm != null && cm >= 2.0 && cm <= 200.0) {
+                          setState(() => w.thicknessM = cm / 100.0);
+                        }
+                      },
                     ),
+                  ),
+                  Chip(
+                    avatar: const Icon(Icons.vertical_align_top, size: 14),
+                    label: Text('Réf: $_refEdgeMode',
+                        style: const TextStyle(fontSize: 11)),
+                    visualDensity: VisualDensity.compact,
+                  ),
                   SegmentedButton<String>(
                     showSelectedIcon: false,
                     segments: const [
@@ -624,13 +703,17 @@ class _WallElevationPainter extends CustomPainter {
             ..strokeWidth = 1.6
             ..style = PaintingStyle.stroke,
         );
-        canvas.drawLine(
-          Offset((ox1 + ox2) / 2, oyTop),
-          Offset((ox1 + ox2) / 2, oyBot),
-          Paint()
-            ..color = Colors.lightBlueAccent
-            ..strokeWidth = 1.0,
-        );
+        final panes = op.paneCount.clamp(1, 4);
+        for (int p = 1; p < panes; p++) {
+          final mx = ox1 + (ox2 - ox1) * (p / panes);
+          canvas.drawLine(
+            Offset(mx, oyTop),
+            Offset(mx, oyBot),
+            Paint()
+              ..color = Colors.lightBlueAccent
+              ..strokeWidth = 1.2,
+          );
+        }
       }
     }
 

@@ -17,12 +17,9 @@ import 'wall_elevation_sheet.dart';
 
 enum PlanSimpleTool {
   select,
-  moveRoom,
   drawWall,
-  addRoom,
   diagonal,
-  opening,
-  note,
+  freeNote,
   eraser,
 }
 
@@ -52,14 +49,20 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
   bool _isPlanSimpleMode = false;
   bool _isSketching = false;
-  PlanSimpleTool _planTool = PlanSimpleTool.drawWall;
+  PlanSimpleTool _planTool = PlanSimpleTool.select;
   bool _magneticSnap = true;
-  double _defaultWallThicknessM = 0.15;
+  final double _defaultWallThicknessM = 0.15;
   final List<Offset> _sketchVertices = [];
   Offset? _hoverSketchWorld;
   List<SnapGuide> _snapGuides = [];
+  Offset _guidedOrigin = Offset.zero;
+  bool _draggingOrigin = false;
   String? _draggingRoomId;
   int? _draggingVertexIndex;
+  int? _selectedOpeningIndex;
+  int? _draggingOpeningWallIdx;
+  int? _draggingOpeningIdx;
+  int? _draggingNoteIdx;
   List<(double, double, double, double)>? _dragOrigWallCoords;
   Offset _dragAccumDelta = Offset.zero;
 
@@ -71,8 +74,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   final _hidFocusNode = FocusNode();
 
   bool _showP2P = true;
-  bool _showSmartRoom = true;
-  bool _showPlanSimple = true;
+  final bool _showSmartRoom = true;
+  final bool _showPlanSimple = true;
 
   String? _selectedRoomId;
   int? _selectedWallIndex;
@@ -157,7 +160,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
   (List<SmartRoomWallModel>, double) _computeGuidedPreview() {
     if (_guidedEntries.isEmpty) return (const [], 0.0);
-    double ox = 0.0, oy = 0.0;
+    final double ox = _guidedOrigin.dx, oy = _guidedOrigin.dy;
     final walls = <SmartRoomWallModel>[];
     double cx = ox, cy = oy;
     double headingDeg = 90.0;
@@ -326,6 +329,10 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         .map(SmartRoomWallModel.fromJson)
         .toList();
     room.walls = list;
+    if (idx < room.walls.length) {
+      room.walls[idx].isMeasured = true;
+      room.walls[idx].isLocked = true;
+    }
     await _saveRoom(room);
   }
 
@@ -400,111 +407,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     await _saveRoom(room);
   }
 
-  Future<void> _showAddRectRoomDialog() async {
-    final survey = widget.controller.activeSurvey;
-    if (survey == null) return;
-    final nameCtrl = TextEditingController(text: 'Pièce ${_rooms.length + 1}');
-    final wCtrl = TextEditingController(text: '4.00');
-    final hCtrl = TextEditingController(text: '3.00');
-    final tCtrl = TextEditingController(
-        text: (_defaultWallThicknessM * 100).toStringAsFixed(0));
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Ajouter une pièce rectangulaire'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Nom')),
-            const SizedBox(height: 6),
-            TextField(
-                controller: wCtrl,
-                decoration: const InputDecoration(labelText: 'Largeur (m)')),
-            const SizedBox(height: 6),
-            TextField(
-                controller: hCtrl,
-                decoration: const InputDecoration(labelText: 'Profondeur (m)')),
-            const SizedBox(height: 6),
-            TextField(
-                controller: tCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Épaisseur mur (cm)')),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Annuler')),
-          FilledButton(
-            onPressed: () async {
-              final w = double.tryParse(wCtrl.text.replaceAll(',', '.')) ?? 4.0;
-              final h = double.tryParse(hCtrl.text.replaceAll(',', '.')) ?? 3.0;
-              final tCm =
-                  double.tryParse(tCtrl.text.replaceAll(',', '.')) ?? 15.0;
-              final tM = (tCm / 100.0).clamp(0.05, 1.0);
-              final ox = _rooms.length * 0.8;
-              final oy = 0.0;
-              final room = SmartRoomModel(
-                id: 'PS_${DateTime.now().millisecondsSinceEpoch}',
-                surveyId: survey.id.toInt(),
-                name: nameCtrl.text.trim().isEmpty
-                    ? 'Pièce ${_rooms.length + 1}'
-                    : nameCtrl.text.trim(),
-                layerType: 'plan_simple',
-                ceilingHeightM: _pendingCeilingHeightM,
-                walls: [
-                  SmartRoomWallModel(
-                      id: 'W1',
-                      x1: ox,
-                      y1: oy,
-                      x2: ox + w,
-                      y2: oy,
-                      thicknessM: tM,
-                      isMeasured: false),
-                  SmartRoomWallModel(
-                      id: 'W2',
-                      x1: ox + w,
-                      y1: oy,
-                      x2: ox + w,
-                      y2: oy + h,
-                      thicknessM: tM,
-                      isMeasured: false),
-                  SmartRoomWallModel(
-                      id: 'W3',
-                      x1: ox + w,
-                      y1: oy + h,
-                      x2: ox,
-                      y2: oy + h,
-                      thicknessM: tM,
-                      isMeasured: false),
-                  SmartRoomWallModel(
-                      id: 'W4',
-                      x1: ox,
-                      y1: oy + h,
-                      x2: ox,
-                      y2: oy,
-                      thicknessM: tM,
-                      isMeasured: false),
-                ],
-              );
-              setState(() {
-                _rooms.add(room);
-                _selectedRoomId = room.id;
-                _selectedWallIndex = 0;
-                _planTool = PlanSimpleTool.moveRoom;
-                _isSketching = false;
-              });
-              await _saveRoom(room);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Créer'),
-          ),
-        ],
-      ),
-    );
-  }
+
 
   Offset _screenToWorld(Offset localPos, Size size) {
     return Offset(
@@ -654,8 +557,92 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     await dSub.cancel();
   }
 
+  Future<void> _promptFreeNoteAt(Offset worldPos) async {
+    final survey = widget.controller.activeSurvey;
+    if (survey == null) return;
+    final ctrl = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ajouter une note libre sur le plan'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Texte (ex: placard 116x61 ep6)',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () async {
+              final txt = ctrl.text.trim();
+              if (txt.isNotEmpty) {
+                SmartRoomModel target;
+                if (_selectedRoom != null) {
+                  target = _selectedRoom!;
+                } else if (_rooms.isNotEmpty) {
+                  target = _rooms.first;
+                } else {
+                  target = SmartRoomModel(
+                    id: 'NOTES_${DateTime.now().millisecondsSinceEpoch}',
+                    surveyId: survey.id.toInt(),
+                    name: 'Notes',
+                    layerType: 'plan_simple',
+                  );
+                  _rooms.add(target);
+                }
+                target.freeNotes.add(SmartRoomFreeNoteModel(
+                  id: 'N_${DateTime.now().millisecondsSinceEpoch}',
+                  x: worldPos.dx,
+                  y: worldPos.dy,
+                  text: txt,
+                ));
+                setState(() => _planTool = PlanSimpleTool.select);
+                await _saveRoom(target);
+              }
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Placer'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  (String, int, int)? _findOpeningAt(Offset w) {
+    for (final r in _rooms) {
+      for (int wi = 0; wi < r.walls.length; wi++) {
+        final wl = r.walls[wi];
+        final len = wl.lengthM;
+        if (len < 1e-4) continue;
+        final ux = (wl.x2 - wl.x1) / len;
+        final uy = (wl.y2 - wl.y1) / len;
+        for (int oi = 0; oi < wl.openings.length; oi++) {
+          final op = wl.openings[oi];
+          final o1 = Offset(wl.x1 + ux * op.offsetFromStartM,
+              wl.y1 + uy * op.offsetFromStartM);
+          final o2 = Offset(wl.x1 + ux * (op.offsetFromStartM + op.widthM),
+              wl.y1 + uy * (op.offsetFromStartM + op.widthM));
+          if (_distPointToSeg(w, o1, o2) < 0.35) {
+            return (r.id, wi, oi);
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   void _handleCanvasTap(Offset localPos, Size size) {
     final w = _screenToWorld(localPos, size);
+
+    // Free note placement tool
+    if (_planTool == PlanSimpleTool.freeNote) {
+      _promptFreeNoteAt(w);
+      return;
+    }
 
     // Touch Diagonal tool: tap 2 corners directly on the map!
     if (_planTool == PlanSimpleTool.diagonal) {
@@ -709,7 +696,6 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       }
       Offset snapped = w;
       if (_magneticSnap) {
-        // Snap to existing room corners
         for (final r in _rooms) {
           for (final wl in r.walls) {
             final c = Offset(wl.x1, wl.y1);
@@ -719,7 +705,6 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             }
           }
         }
-        // Snap to sketch vertices
         if (snapped == w) {
           for (final v in _sketchVertices) {
             if ((v - w).distance < 0.35) {
@@ -728,7 +713,6 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             }
           }
         }
-        // Perpendicular / 45° snap from last vertex
         if (_sketchVertices.isNotEmpty && snapped == w) {
           final prev = _sketchVertices.last;
           final dx = w.dx - prev.dx;
@@ -743,6 +727,42 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       }
       setState(() => _sketchVertices.add(snapped));
       return;
+    }
+
+    // Check if tapping a door / window directly on the plan
+    final hitOp = _findOpeningAt(w);
+    if (hitOp != null) {
+      final (rId, wi, oi) = hitOp;
+      final r = _rooms.firstWhere((e) => e.id == rId);
+      if (_planTool == PlanSimpleTool.eraser) {
+        setState(() {
+          r.walls[wi].openings.removeAt(oi);
+          _selectedOpeningIndex = null;
+        });
+        _saveRoom(r);
+        return;
+      }
+      setState(() {
+        _selectedRoomId = rId;
+        _selectedWallIndex = wi;
+        _selectedOpeningIndex = oi;
+      });
+      _showAddOpeningDialog(r.walls[wi].openings[oi].kind, editIndex: oi);
+      return;
+    }
+
+    // Check if erasing a free note
+    if (_planTool == PlanSimpleTool.eraser) {
+      for (final r in _rooms) {
+        for (int ni = 0; ni < r.freeNotes.length; ni++) {
+          if ((Offset(r.freeNotes[ni].x, r.freeNotes[ni].y) - w).distance <
+              0.45) {
+            setState(() => r.freeNotes.removeAt(ni));
+            _saveRoom(r);
+            return;
+          }
+        }
+      }
     }
 
     double bestDist = 0.45;
@@ -766,11 +786,10 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       setState(() {
         _selectedRoomId = bestRoom;
         _selectedWallIndex = bestWall;
+        _selectedOpeningIndex = null;
       });
       final room = _rooms.firstWhere((r) => r.id == bestRoom);
-      if (_planTool == PlanSimpleTool.opening) {
-        _showAddOpeningDialog('door_single');
-      } else if (_planTool == PlanSimpleTool.note || wasAlreadySelected) {
+      if (wasAlreadySelected && _planTool == PlanSimpleTool.select) {
         _openWallElevationSheet(room, bestWall);
       } else if (_planTool == PlanSimpleTool.eraser) {
         room.walls.removeAt(bestWall);
@@ -783,17 +802,25 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       return;
     }
 
-    // Also allow clicking inside a room polygon to select it
+    // Click inside a room polygon to select it
     for (final room in _rooms) {
       if (room.walls.length < 3) continue;
       if (_pointInRoom(w, room)) {
         setState(() {
           _selectedRoomId = room.id;
           _selectedWallIndex = null;
+          _selectedOpeningIndex = null;
         });
         return;
       }
     }
+
+    // Tap on empty canvas space -> DESELECT everything cleanly!
+    setState(() {
+      _selectedRoomId = null;
+      _selectedWallIndex = null;
+      _selectedOpeningIndex = null;
+    });
   }
 
   bool _pointInRoom(Offset p, SmartRoomModel room) {
@@ -811,16 +838,69 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   void _handlePanStart(Offset localPos, Size size) {
     final w = _screenToWorld(localPos, size);
     _dragOrigWallCoords = null;
+    _draggingOrigin = false;
     _draggingRoomId = null;
     _draggingVertexIndex = null;
+    _draggingOpeningWallIdx = null;
+    _draggingOpeningIdx = null;
+    _draggingNoteIdx = null;
     _dragAccumDelta = Offset.zero;
 
-    // 1. Check corner handle drag on selected room (in select mode)
+    // 0. Drag Smart Room movable origin crosshair
+    if (!_isPlanSimpleMode && (_guidedOrigin - w).distance < 0.42) {
+      _draggingOrigin = true;
+      return;
+    }
+
+    // 1. Slide an opening (door/window) directly along its wall in select mode
+    if (_planTool == PlanSimpleTool.select) {
+      final hitOp = _findOpeningAt(w);
+      if (hitOp != null) {
+        final (rId, wi, oi) = hitOp;
+        setState(() {
+          _selectedRoomId = rId;
+          _selectedWallIndex = wi;
+          _selectedOpeningIndex = oi;
+          _draggingRoomId = rId;
+          _draggingOpeningWallIdx = wi;
+          _draggingOpeningIdx = oi;
+        });
+        return;
+      }
+
+      // Drag a free note directly on the plan
+      for (final r in _rooms) {
+        for (int ni = 0; ni < r.freeNotes.length; ni++) {
+          if ((Offset(r.freeNotes[ni].x, r.freeNotes[ni].y) - w).distance <
+              0.42) {
+            setState(() {
+              _selectedRoomId = r.id;
+              _draggingRoomId = r.id;
+              _draggingNoteIdx = ni;
+            });
+            return;
+          }
+        }
+      }
+    }
+
+    // 2. Check corner handle drag on selected room (in select mode)
     if (_planTool == PlanSimpleTool.select && _selectedRoom != null) {
       final r = _selectedRoom!;
       for (int i = 0; i < r.walls.length; i++) {
         final corner = Offset(r.walls[i].x1, r.walls[i].y1);
         if ((corner - w).distance < 0.35) {
+          final prevIdx = (i - 1 + r.walls.length) % r.walls.length;
+          if (r.walls[i].isLocked || r.walls[prevIdx].isLocked) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                duration: Duration(seconds: 2),
+                content: Text(
+                    'Mur mesuré verrouillé — déverrouillez-le dans Vue Mur pour modifier ce coin.'),
+              ),
+            );
+            return;
+          }
           _draggingRoomId = r.id;
           _draggingVertexIndex = i;
           return;
@@ -828,15 +908,13 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       }
     }
 
-    // 2. Check room drag (always in moveRoom tool, or inside selected room in select mode)
-    if (_planTool == PlanSimpleTool.moveRoom || _planTool == PlanSimpleTool.select) {
+    // 3. Drag any room directly in select mode
+    if (_planTool == PlanSimpleTool.select) {
       for (final room in _rooms.reversed) {
         if (room.layerType == 'smart_room' && !_showSmartRoom) continue;
         if (room.layerType == 'plan_simple' && !_showPlanSimple) continue;
         if (room.walls.length < 3) continue;
-        final canDrag = _planTool == PlanSimpleTool.moveRoom ||
-            room.id == _selectedRoomId;
-        if (canDrag && _pointInRoom(w, room)) {
+        if (_pointInRoom(w, room)) {
           setState(() {
             _selectedRoomId = room.id;
             _draggingRoomId = room.id;
@@ -852,6 +930,64 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
   void _handlePanUpdate(DragUpdateDetails d) {
     final deltaWorld = Offset(d.delta.dx / _scale, -d.delta.dy / _scale);
+
+    // Dragging Smart Room origin
+    if (_draggingOrigin) {
+      var next = _guidedOrigin + deltaWorld;
+      final guides = <SnapGuide>[];
+      if (_magneticSnap) {
+        for (final r in _rooms) {
+          for (final wl in r.walls) {
+            final c = Offset(wl.x1, wl.y1);
+            if ((c - next).distance < 0.35) {
+              next = c;
+              guides.add(SnapGuide(fromWorld: c, toWorld: c, snapPointWorld: c));
+              break;
+            }
+          }
+        }
+      }
+      setState(() {
+        _guidedOrigin = next;
+        _snapGuides = guides;
+      });
+      return;
+    }
+
+    // Sliding a door/window directly along its wall!
+    if (_draggingRoomId != null &&
+        _draggingOpeningWallIdx != null &&
+        _draggingOpeningIdx != null) {
+      final rIdx = _rooms.indexWhere((r) => r.id == _draggingRoomId);
+      if (rIdx >= 0) {
+        final room = _rooms[rIdx];
+        final wl = room.walls[_draggingOpeningWallIdx!];
+        final op = wl.openings[_draggingOpeningIdx!];
+        final len = wl.lengthM;
+        if (len > 1e-4) {
+          final ux = (wl.x2 - wl.x1) / len;
+          final uy = (wl.y2 - wl.y1) / len;
+          final projDelta = deltaWorld.dx * ux + deltaWorld.dy * uy;
+          setState(() {
+            op.offsetFromStartM =
+                (op.offsetFromStartM + projDelta).clamp(0.0, math.max(0.0, len - op.widthM));
+          });
+        }
+        return;
+      }
+    }
+
+    // Dragging a free note on the plan
+    if (_draggingRoomId != null && _draggingNoteIdx != null) {
+      final rIdx = _rooms.indexWhere((r) => r.id == _draggingRoomId);
+      if (rIdx >= 0 && _draggingNoteIdx! < _rooms[rIdx].freeNotes.length) {
+        setState(() {
+          _rooms[rIdx].freeNotes[_draggingNoteIdx!].x += deltaWorld.dx;
+          _rooms[rIdx].freeNotes[_draggingNoteIdx!].y += deltaWorld.dy;
+        });
+        return;
+      }
+    }
 
     // Dragging a vertex corner handle
     if (_draggingRoomId != null && _draggingVertexIndex != null) {
@@ -999,8 +1135,12 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   Future<void> _handlePanEnd() async {
     final movedRoomId = _draggingRoomId;
     setState(() {
+      _draggingOrigin = false;
       _draggingRoomId = null;
       _draggingVertexIndex = null;
+      _draggingOpeningWallIdx = null;
+      _draggingOpeningIdx = null;
+      _draggingNoteIdx = null;
       _dragOrigWallCoords = null;
       _dragAccumDelta = Offset.zero;
       _snapGuides = [];
@@ -1056,276 +1196,116 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     return (p - proj).distance;
   }
 
-  Future<void> _showAddOrEditGuidedWallDialog({int? editIndex}) async {
-    final existing = editIndex != null ? _guidedEntries[editIndex] : null;
-    final lenCtrl = TextEditingController(
-        text: (existing?.lengthM ?? 4.0).toStringAsFixed(3));
-    final angCtrl = TextEditingController(
-      text: (existing?.angleDeg ?? (_guidedEntries.isEmpty ? 0.0 : 90.0))
-          .toStringAsFixed(1),
-    );
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(editIndex == null
-            ? 'Ajouter un mur'
-            : 'Modifier Mur ${editIndex + 1}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: lenCtrl,
-              decoration: const InputDecoration(labelText: 'Longueur (m)'),
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: angCtrl,
-              decoration: const InputDecoration(
-                labelText:
-                    'Angle de rotation (+90° droite / -90° rentrant)',
-              ),
-              keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true, signed: true),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Annuler')),
-          FilledButton(
-            onPressed: () {
-              final l =
-                  double.tryParse(lenCtrl.text.replaceAll(',', '.')) ?? 0;
-              final a =
-                  double.tryParse(angCtrl.text.replaceAll(',', '.')) ?? 0;
-              if (l > 0) {
-                setState(() {
-                  if (editIndex != null) {
-                    _guidedEntries[editIndex].lengthM = l;
-                    _guidedEntries[editIndex].angleDeg = a;
-                  } else {
-                    _guidedEntries
-                        .add(_GuidedWallEntry(lengthM: l, angleDeg: a));
-                  }
-                });
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('Valider'),
-          ),
-        ],
-      ),
-    );
-  }
 
-  Future<void> _showEditWallDialog(SmartRoomModel room, int idx) async {
-    if (idx >= room.walls.length) return;
-    final w = room.walls[idx];
-    final lenCtrl = TextEditingController(text: w.lengthM.toStringAsFixed(3));
-    final thickCtrl =
-        TextEditingController(text: w.thicknessM.toStringAsFixed(2));
-    final noteCtrl = TextEditingController(text: w.note);
-    String wallType = w.wallType;
 
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: Text('Éditer Mur W${idx + 1}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: lenCtrl,
-                  decoration: const InputDecoration(labelText: 'Longueur (m)'),
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: thickCtrl,
-                  decoration: const InputDecoration(labelText: 'Épaisseur (m)'),
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                ),
-                const SizedBox(height: 8),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'porteur', label: Text('Porteur')),
-                    ButtonSegment(value: 'cloison', label: Text('Cloison')),
-                  ],
-                  selected: {wallType},
-                  onSelectionChanged: (s) => setS(() => wallType = s.first),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: noteCtrl,
-                  maxLines: 2,
-                  decoration:
-                      const InputDecoration(labelText: 'Note sur le mur'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                final mx = (w.x1 + w.x2) / 2;
-                final my = (w.y1 + w.y2) / 2;
-                final w1 = SmartRoomWallModel(
-                  id: '${w.id}a',
-                  x1: w.x1,
-                  y1: w.y1,
-                  x2: mx,
-                  y2: my,
-                  thicknessM: w.thicknessM,
-                  wallType: w.wallType,
-                  note: w.note,
-                  isMeasured: w.isMeasured,
-                );
-                final w2 = SmartRoomWallModel(
-                  id: '${w.id}b',
-                  x1: mx,
-                  y1: my,
-                  x2: w.x2,
-                  y2: w.y2,
-                  thicknessM: w.thicknessM,
-                  wallType: w.wallType,
-                  isMeasured: w.isMeasured,
-                );
-                room.walls.replaceRange(idx, idx + 1, [w1, w2]);
-                await _saveRoom(room);
-              },
-              child: const Text('Scinder en 2'),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: Colors.red),
-              onPressed: room.walls.length <= 3
-                  ? null
-                  : () async {
-                      Navigator.pop(ctx);
-                      room.walls.removeAt(idx);
-                      _selectedWallIndex = null;
-                      await _saveRoom(room);
-                    },
-              child: const Text('Supprimer'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                w.thicknessM =
-                    double.tryParse(thickCtrl.text.replaceAll(',', '.')) ??
-                        w.thicknessM;
-                w.wallType = wallType;
-                w.note = noteCtrl.text.trim();
-                final newL =
-                    double.tryParse(lenCtrl.text.replaceAll(',', '.'));
-                Navigator.pop(ctx);
-                if (newL != null &&
-                    newL > 0 &&
-                    (newL - w.lengthM).abs() > 1e-4) {
-                  await _rescaleSelectedWall(newL);
-                } else {
-                  await _saveRoom(room);
-                }
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
-  Future<void> _showManualWallLengthDialog() async {
-    final room = _selectedRoom;
-    final idx = _selectedWallIndex;
-    if (room == null || idx == null || idx >= room.walls.length) return;
-    final ctrl = TextEditingController(
-        text: room.walls[idx].lengthM.toStringAsFixed(3));
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Longueur Mur W${idx + 1}'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Longueur réelle (m)'),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Annuler')),
-          FilledButton(
-            onPressed: () async {
-              final v = double.tryParse(ctrl.text.replaceAll(',', '.')) ?? 0;
-              Navigator.pop(ctx);
-              if (v > 0) await _rescaleSelectedWall(v);
-            },
-            child: const Text('Appliquer'),
-          ),
-        ],
-      ),
-    );
-  }
 
-  Future<void> _showAddOpeningDialog(String kind) async {
+  Future<void> _showAddOpeningDialog(String kind, {int? editIndex}) async {
     final room = _selectedRoom;
     final idx = _selectedWallIndex;
     if (room == null || idx == null || idx >= room.walls.length) return;
     final wall = room.walls[idx];
+    final existing = (editIndex != null && editIndex < wall.openings.length)
+        ? wall.openings[editIndex]
+        : null;
+    final initWidth = existing?.widthM ??
+        (kind == 'bay_window'
+            ? 2.40
+            : (kind == 'door_double' ? 1.60 : 0.90));
+    final initLeft = existing?.offsetFromStartM ??
+        math.max(0.0, (wall.lengthM - initWidth) / 2.0);
+    final initRight = math.max(0.0, wall.lengthM - initLeft - initWidth);
+
     final labelCtrl = TextEditingController(
-      text: switch (kind) {
-        'door_single' => 'Porte simple',
-        'door_double' => 'Porte double',
-        'door_sliding' => 'Porte coulissante',
-        'window' => 'Fenêtre',
-        'bay_window' => 'Baie vitrée',
-        _ => 'Prise / Remarque',
-      },
+      text: existing?.label ??
+          switch (kind) {
+            'door_single' => 'Porte',
+            'door_double' => 'Porte double',
+            'door_sliding' => 'Porte coulissante',
+            'window' => 'Fenêtre',
+            'bay_window' => 'Baie vitrée',
+            _ => 'Ouverture',
+          },
     );
-    final offCtrl =
-        TextEditingController(text: (wall.lengthM * 0.3).toStringAsFixed(2));
-    final wCtrl = TextEditingController(
-        text: kind == 'bay_window'
-            ? '2.40'
-            : (kind == 'door_double'
-                ? '1.60'
-                : (kind == 'remark' ? '0.20' : '0.90')));
+    final leftCtrl = TextEditingController(text: initLeft.toStringAsFixed(3));
+    final rightCtrl = TextEditingController(text: initRight.toStringAsFixed(3));
+    final wCtrl = TextEditingController(text: initWidth.toStringAsFixed(3));
     final hCtrl = TextEditingController(
-        text: kind.startsWith('door')
-            ? '2.04'
-            : (kind == 'remark' ? '0.00' : '1.20'));
-    final sillCtrl =
-        TextEditingController(text: kind == 'window' ? '0.90' : '0.00');
-    bool swingInward = true;
-    bool hingeLeft = true;
+        text: (existing?.heightM ?? (kind.startsWith('door') ? 2.04 : 1.20))
+            .toStringAsFixed(2));
+    final sillCtrl = TextEditingController(
+        text: (existing?.sillHeightM ?? (kind == 'window' ? 0.90 : 0.00))
+            .toStringAsFixed(2));
+    final noteCtrl = TextEditingController(text: existing?.note ?? '');
+    bool swingInward = existing?.swingInward ?? true;
+    bool hingeLeft = existing?.hingeLeft ?? true;
+    int paneCount = existing?.paneCount ?? (kind == 'window' ? 2 : 1);
+    String openingType = existing?.openingType ??
+        (kind == 'door_sliding' ? 'coulissante' : 'battante');
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: Text('Ajouter : ${labelCtrl.text}'),
+          title: Text(existing != null
+              ? 'Modifier : ${labelCtrl.text}'
+              : 'Ajouter : ${labelCtrl.text}'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
                   controller: labelCtrl,
-                  decoration: const InputDecoration(labelText: 'Libellé'),
+                  decoration: const InputDecoration(
+                      labelText: 'Libellé', isDense: true),
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: offCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Distance depuis l\'angle gauche (m)'),
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: leftCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'Depuis angle gauche (m)',
+                            isDense: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        onChanged: (v) {
+                          final l = double.tryParse(v.replaceAll(',', '.'));
+                          final w =
+                              double.tryParse(wCtrl.text.replaceAll(',', '.')) ??
+                                  initWidth;
+                          if (l != null) {
+                            rightCtrl.text = math
+                                .max(0.0, wall.lengthM - l - w)
+                                .toStringAsFixed(3);
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: rightCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'Depuis angle droit (m)', isDense: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        onChanged: (v) {
+                          final r = double.tryParse(v.replaceAll(',', '.'));
+                          final w =
+                              double.tryParse(wCtrl.text.replaceAll(',', '.')) ??
+                                  initWidth;
+                          if (r != null) {
+                            leftCtrl.text = math
+                                .max(0.0, wall.lengthM - r - w)
+                                .toStringAsFixed(3);
+                          }
+                        },
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -1333,8 +1313,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                     Expanded(
                       child: TextField(
                         controller: wCtrl,
-                        decoration:
-                            const InputDecoration(labelText: 'Largeur (m)'),
+                        decoration: const InputDecoration(
+                            labelText: 'Largeur (m)', isDense: true),
                         keyboardType: const TextInputType.numberWithOptions(
                             decimal: true),
                       ),
@@ -1343,61 +1323,124 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                     Expanded(
                       child: TextField(
                         controller: hCtrl,
-                        decoration:
-                            const InputDecoration(labelText: 'Hauteur (m)'),
+                        decoration: const InputDecoration(
+                            labelText: 'Hauteur (m)', isDense: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: sillCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'Allège (m)', isDense: true),
                         keyboardType: const TextInputType.numberWithOptions(
                             decimal: true),
                       ),
                     ),
                   ],
                 ),
-                if (kind == 'window' || kind == 'bay_window') ...[
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: sillCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Hauteur d\'allège (m)'),
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                  ),
-                ],
-                if (kind.startsWith('door')) ...[
+                const SizedBox(height: 10),
+                Text('Nombre de vitres / vantaux',
+                    style: Theme.of(ctx).textTheme.labelMedium),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final p in [1, 2, 3, 4])
+                      ChoiceChip(
+                        label: Text('$p'),
+                        selected: paneCount == p,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) => setS(() => paneCount = p),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text('Type d\'ouverture',
+                    style: Theme.of(ctx).textTheme.labelMedium),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final t in ['battante', 'coulissante', 'oscillo', 'fixe'])
+                      ChoiceChip(
+                        label: Text(t, style: const TextStyle(fontSize: 11)),
+                        selected: openingType == t,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) => setS(() => openingType = t),
+                      ),
+                  ],
+                ),
+                if (openingType == 'battante' || openingType == 'oscillo') ...[
                   SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
                     title: const Text('Ouverture vers l\'intérieur'),
                     value: swingInward,
                     onChanged: (v) => setS(() => swingInward = v),
                   ),
                   SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
                     title: const Text('Charnière à gauche'),
                     value: hingeLeft,
                     onChanged: (v) => setS(() => hingeLeft = v),
                   ),
                 ],
+                const SizedBox(height: 6),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Note / Remarque (PDF)', isDense: true),
+                ),
               ],
             ),
           ),
           actions: [
+            if (editIndex != null)
+              TextButton(
+                onPressed: () async {
+                  wall.openings.removeAt(editIndex);
+                  _selectedOpeningIndex = null;
+                  Navigator.pop(ctx);
+                  await _saveRoom(room);
+                },
+                child: const Text('Supprimer',
+                    style: TextStyle(color: Colors.redAccent)),
+              ),
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('Annuler')),
             FilledButton(
               onPressed: () async {
-                wall.openings.add(SmartRoomOpeningModel(
-                  id: 'OP_${DateTime.now().millisecondsSinceEpoch}',
+                final model = SmartRoomOpeningModel(
+                  id: existing?.id ??
+                      'OP_${DateTime.now().millisecondsSinceEpoch}',
                   kind: kind,
                   label: labelCtrl.text.trim(),
                   offsetFromStartM:
-                      double.tryParse(offCtrl.text.replaceAll(',', '.')) ??
-                          0.5,
+                      double.tryParse(leftCtrl.text.replaceAll(',', '.')) ??
+                          initLeft,
                   widthM:
-                      double.tryParse(wCtrl.text.replaceAll(',', '.')) ?? 0.9,
+                      double.tryParse(wCtrl.text.replaceAll(',', '.')) ??
+                          initWidth,
                   heightM:
                       double.tryParse(hCtrl.text.replaceAll(',', '.')) ?? 2.04,
                   sillHeightM:
                       double.tryParse(sillCtrl.text.replaceAll(',', '.')) ?? 0,
                   swingInward: swingInward,
                   hingeLeft: hingeLeft,
-                ));
+                  paneCount: paneCount,
+                  openingType: openingType,
+                  note: noteCtrl.text.trim(),
+                );
+                if (editIndex != null) {
+                  wall.openings[editIndex] = model;
+                } else {
+                  wall.openings.add(model);
+                }
                 Navigator.pop(ctx);
                 await _saveRoom(room);
               },
@@ -1527,129 +1570,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     );
   }
 
-  Future<void> _showAddDiagonalDialog() async {
-    final room = _selectedRoom;
-    if (room == null || room.walls.length < 3) return;
-    int c1 = 0;
-    int c2 = math.min(2, room.walls.length - 1);
-    final lenCtrl = TextEditingController();
-    double theoLen(int a, int b) {
-      final wa = room.walls[a];
-      final wb = room.walls[b];
-      return math.sqrt((wb.x1 - wa.x1) * (wb.x1 - wa.x1) +
-          (wb.y1 - wa.y1) * (wb.y1 - wa.y1));
-    }
 
-    lenCtrl.text = theoLen(c1, c2).toStringAsFixed(3);
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) {
-          final theo = theoLen(c1, c2);
-          final meas =
-              double.tryParse(lenCtrl.text.replaceAll(',', '.')) ?? theo;
-          final errMm = (meas - theo) * 1000.0;
-          return AlertDialog(
-            title: const Text('Ajouter une diagonale de contrôle'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<int>(
-                        initialValue: c1,
-                        decoration:
-                            const InputDecoration(labelText: 'Angle A'),
-                        items: List.generate(
-                          room.walls.length,
-                          (i) => DropdownMenuItem(
-                              value: i, child: Text('Angle ${i + 1}')),
-                        ),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setS(() {
-                              c1 = v;
-                              lenCtrl.text = theoLen(c1, c2).toStringAsFixed(3);
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<int>(
-                        initialValue: c2,
-                        decoration:
-                            const InputDecoration(labelText: 'Angle B'),
-                        items: List.generate(
-                          room.walls.length,
-                          (i) => DropdownMenuItem(
-                              value: i, child: Text('Angle ${i + 1}')),
-                        ),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setS(() {
-                              c2 = v;
-                              lenCtrl.text = theoLen(c1, c2).toStringAsFixed(3);
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: lenCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Diagonale mesurée (m)'),
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  onChanged: (_) => setS(() {}),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Théorique : ${theo.toStringAsFixed(3)} m  |  Écart : ${errMm >= 0 ? "+" : ""}${errMm.toStringAsFixed(1)} mm',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    color: errMm.abs() <= 10.0 ? Colors.green : Colors.orange,
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Annuler')),
-              FilledButton(
-                onPressed: c1 == c2
-                    ? null
-                    : () async {
-                        final mLen = double.tryParse(
-                                lenCtrl.text.replaceAll(',', '.')) ??
-                            theo;
-                        final tLen = theoLen(c1, c2);
-                        room.diagonals.add(SmartRoomDiagonalModel(
-                          id: 'D${room.diagonals.length + 1}',
-                          fromCorner: c1,
-                          toCorner: c2,
-                          measuredLengthM: mLen,
-                          theoreticalLengthM: tLen,
-                          errorMm: (mLen - tLen) * 1000.0,
-                        ));
-                        Navigator.pop(ctx);
-                        await _saveRoom(room);
-                      },
-                child: const Text('Enregistrer'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
 
   Future<void> _showImportFromSurveyDialog() async {
     final target = widget.controller.activeSurvey;
@@ -1750,27 +1671,106 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     );
   }
 
+
+  void _showMetricsBottomSheet() {
+    final settings = SettingsService.instance;
+    final room = _selectedRoom;
+    final metrics = room != null ? _metrics[room.id] : null;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  room != null ? 'Métrés — ${room.name}' : 'Métrés & Pièces',
+                  style: Theme.of(ctx).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                if (room != null && metrics != null) ...[
+                  Text('Surface sol : ${settings.formatArea(metrics.floorAreaM2)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text('Loi Carrez (> 1.80m) : ${settings.formatArea(metrics.carrezAreaM2)}'),
+                  Text('Périmètre : ${settings.formatLength(metrics.perimeterM)}'),
+                  Text('Murs nets : ${settings.formatArea(metrics.netWallAreaM2)}'),
+                  Text('Ouvertures : ${settings.formatArea(metrics.openingsAreaM2)}'),
+                  Text('Volume : ${metrics.volumeM3.toStringAsFixed(2)} m³'),
+                  if (room.closureErrorMm > 0)
+                    Text('Écart fermeture : ${room.closureErrorMm.toStringAsFixed(1)} mm'),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _showCeilingZoneDialog();
+                        },
+                        icon: const Icon(Icons.roofing, size: 16),
+                        label: const Text('Sous-pente / Faux plafond'),
+                      ),
+                    ],
+                  ),
+                ] else
+                  const Text('Sélectionnez une pièce sur le plan pour afficher ses métrés.'),
+                if (_rooms.isNotEmpty) ...[
+                  const Divider(height: 20),
+                  Text('Pièces (${_rooms.length})',
+                      style: Theme.of(ctx).textTheme.titleSmall),
+                  for (final r in _rooms)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(r.name),
+                      subtitle: Text('${r.walls.length} murs • H=${r.ceilingHeightM.toStringAsFixed(2)}m'),
+                      trailing: r.id == _selectedRoomId
+                          ? const Icon(Icons.check_circle, color: Colors.cyan)
+                          : null,
+                      onTap: () {
+                        setState(() {
+                          _selectedRoomId = r.id;
+                          _selectedWallIndex = null;
+                        });
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final isMobile = MediaQuery.of(context).size.width < 820;
     final room = _selectedRoom;
-    final metrics = room != null ? _metrics[room.id] : null;
     final settings = SettingsService.instance;
     final (guidedWalls, guidedErrMm) = _computeGuidedPreview();
 
     return Column(
       children: [
+        // Compact Top Bar: Mode + Layers + On-Demand Metrics
         Material(
           color: Theme.of(context).colorScheme.surfaceContainerLow,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
+              spacing: 6,
+              runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 SegmentedButton<bool>(
+                  showSelectedIcon: false,
                   segments: const [
                     ButtonSegment(value: false, label: Text('Smart Room')),
                     ButtonSegment(value: true, label: Text('Plan Simple')),
@@ -1779,10 +1779,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   onSelectionChanged: (s) {
                     setState(() {
                       _isPlanSimpleMode = s.first;
-                      _isSketching = s.first;
-                      if (!s.first) {
-                        _planTool = PlanSimpleTool.select;
-                      }
+                      _planTool = PlanSimpleTool.select;
+                      _isSketching = false;
                     });
                     if (s.first) {
                       widget.hardware.startBaseMode().catchError((_) {});
@@ -1791,597 +1789,279 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                     }
                   },
                 ),
-                FilterChip(
-                  label: const Text('P2P'),
-                  selected: _showP2P,
-                  onSelected: (v) => setState(() => _showP2P = v),
-                ),
-                FilterChip(
-                  label: const Text('Smart Room'),
-                  selected: _showSmartRoom,
-                  onSelected: (v) => setState(() => _showSmartRoom = v),
-                ),
-                FilterChip(
-                  label: const Text('Plan Simple'),
-                  selected: _showPlanSimple,
-                  onSelected: (v) => setState(() => _showPlanSimple = v),
+                FilledButton.tonalIcon(
+                  onPressed: _showMetricsBottomSheet,
+                  icon: const Icon(Icons.analytics_outlined, size: 16),
+                  label: const Text('Métrés'),
                 ),
                 OutlinedButton.icon(
                   onPressed: _showImportFromSurveyDialog,
-                  icon: const Icon(Icons.merge_type, size: 16),
-                  label: const Text('Importer d\'un autre plan'),
+                  icon: const Icon(Icons.merge_type, size: 15),
+                  label: const Text('Importer'),
+                ),
+                FilterChip(
+                  label: const Text('P2P', style: TextStyle(fontSize: 11)),
+                  selected: _showP2P,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (v) => setState(() => _showP2P = v),
                 ),
               ],
             ),
           ),
         ),
-        Expanded(
-          child: Row(
-            children: [
-              Expanded(
-                flex: 6,
-                child: Column(
-                  children: [
-                    if (_isPlanSimpleMode)
-                      Material(
-                        color: Theme.of(context).colorScheme.surfaceContainer,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              SegmentedButton<PlanSimpleTool>(
-                                showSelectedIcon: false,
-                                segments: const [
-                                  ButtonSegment(
-                                      value: PlanSimpleTool.select,
-                                      label: Text('Sélect.')),
-                                  ButtonSegment(
-                                      value: PlanSimpleTool.moveRoom,
-                                      label: Text('Déplacer')),
-                                  ButtonSegment(
-                                      value: PlanSimpleTool.drawWall,
-                                      label: Text('Tracer Mur')),
-                                  ButtonSegment(
-                                      value: PlanSimpleTool.addRoom,
-                                      label: Text('+ Pièce')),
-                                  ButtonSegment(
-                                      value: PlanSimpleTool.diagonal,
-                                      label: Text('Diag.')),
-                                  ButtonSegment(
-                                      value: PlanSimpleTool.opening,
-                                      label: Text('Porte/Fen.')),
-                                  ButtonSegment(
-                                      value: PlanSimpleTool.note,
-                                      label: Text('Cote/Note')),
-                                  ButtonSegment(
-                                      value: PlanSimpleTool.eraser,
-                                      label: Text('Gomme')),
-                                ],
-                                selected: {_planTool},
-                                onSelectionChanged: (s) => setState(() {
-                                  _planTool = s.first;
-                                  _isSketching = _planTool ==
-                                          PlanSimpleTool.drawWall ||
-                                      _planTool == PlanSimpleTool.addRoom;
-                                  if (_planTool == PlanSimpleTool.addRoom) {
-                                    _sketchVertices.clear();
-                                  }
-                                }),
-                              ),
-                              FilterChip(
-                                label: const Text('Aimant'),
-                                avatar: const Icon(Icons.attractions, size: 15),
-                                selected: _magneticSnap,
-                                onSelected: (v) =>
-                                    setState(() => _magneticSnap = v),
-                              ),
-                              DropdownButton<double>(
-                                value: _defaultWallThicknessM,
-                                isDense: true,
-                                underline: const SizedBox.shrink(),
-                                items: const [
-                                  DropdownMenuItem(
-                                      value: 0.10, child: Text('Mur 10 cm')),
-                                  DropdownMenuItem(
-                                      value: 0.15, child: Text('Mur 15 cm')),
-                                  DropdownMenuItem(
-                                      value: 0.20, child: Text('Mur 20 cm')),
-                                  DropdownMenuItem(
-                                      value: 0.30, child: Text('Mur 30 cm')),
-                                ],
-                                onChanged: (v) async {
-                                  if (v == null) return;
-                                  setState(() => _defaultWallThicknessM = v);
-                                  if (room != null &&
-                                      _selectedWallIndex != null &&
-                                      _selectedWallIndex! < room.walls.length) {
-                                    room.walls[_selectedWallIndex!].thicknessM =
-                                        v;
-                                    await _saveRoom(room);
-                                  }
-                                },
-                              ),
-                              FilledButton.tonalIcon(
-                                onPressed: _showAddRectRoomDialog,
-                                icon: const Icon(Icons.add_box_outlined,
-                                    size: 16),
-                                label: const Text('+ Pièce rect.'),
-                              ),
-                              if (room != null) ...[
-                                IconButton(
-                                  tooltip: 'Pivoter pièce -90°',
-                                  onPressed: () => _rotateSelectedRoom(90),
-                                  icon: const Icon(Icons.rotate_left, size: 18),
-                                ),
-                                IconButton(
-                                  tooltip: 'Pivoter pièce +90°',
-                                  onPressed: () => _rotateSelectedRoom(-90),
-                                  icon:
-                                      const Icon(Icons.rotate_right, size: 18),
-                                ),
-                              ],
-                              OutlinedButton.icon(
-                                onPressed: () => setState(() {
-                                  _pan = Offset.zero;
-                                  _scale = 50.0;
-                                }),
-                                icon: const Icon(Icons.center_focus_strong,
-                                    size: 15),
-                                label: const Text('Centrer'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (room != null &&
-                        _selectedWallIndex != null &&
-                        _selectedWallIndex! < room.walls.length)
-                      Material(
-                        color: Theme.of(context).colorScheme.secondaryContainer,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                'Mur W${_selectedWallIndex! + 1} (${settings.formatLength(room.walls[_selectedWallIndex!].lengthM)})',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 12),
-                              ),
-                              FilledButton.icon(
-                                onPressed: () => _openWallElevationSheet(
-                                    room, _selectedWallIndex!),
-                                icon: const Icon(Icons.view_in_ar, size: 15),
-                                label: const Text('Vue Mur (Face A/B)'),
-                              ),
-                              FilledButton.tonalIcon(
-                                onPressed: () async {
-                                  setState(() => _waitingDistoForWall = true);
-                                  try {
-                                    await widget.hardware
-                                        .triggerSingleMeasurement();
-                                  } catch (_) {}
-                                },
-                                icon: const Icon(Icons.radar, size: 15),
-                                label: const Text('Mesurer au DISTO'),
-                              ),
-                              OutlinedButton(
-                                onPressed: _showManualWallLengthDialog,
-                                child: const Text('Saisir longueur'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: () => _showEditWallDialog(
-                                    room, _selectedWallIndex!),
-                                icon: const Icon(Icons.edit, size: 15),
-                                label: const Text('Éditer mur'),
-                              ),
-                              SizedBox(
-                                width: 150,
-                                child: TextField(
-                                  controller: _hidInputCtrl,
-                                  focusNode: _hidFocusNode,
-                                  autofocus: true,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Clavier X4 (HID)',
-                                    hintText: 'Ex: 4.250 + Entrée',
-                                    isDense: true,
-                                  ),
-                                  onSubmitted: (val) async {
-                                    final d = double.tryParse(
-                                        val.trim().replaceAll(',', '.'));
-                                    _hidInputCtrl.clear();
-                                    _hidFocusNode.requestFocus();
-                                    if (d != null && d > 0) {
-                                      await _rescaleSelectedWall(d);
-                                    }
-                                  },
-                                ),
-                              ),
-                              ActionChip(
-                                label: const Text('+ Porte'),
-                                onPressed: () =>
-                                    _showAddOpeningDialog('door_single'),
-                              ),
-                              ActionChip(
-                                label: const Text('+ Fenêtre'),
-                                onPressed: () =>
-                                    _showAddOpeningDialog('window'),
-                              ),
-                              ActionChip(
-                                label: const Text('+ Remarque'),
-                                onPressed: () =>
-                                    _showAddOpeningDialog('remark'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (ctx, box) => MouseRegion(
-                          onHover: (ev) {
-                            if (_isPlanSimpleMode && _isSketching) {
-                              setState(() => _hoverSketchWorld =
-                                  _screenToWorld(ev.localPosition, box.biggest));
-                            }
-                          },
-                          child: GestureDetector(
-                            onTapUp: (d) =>
-                                _handleCanvasTap(d.localPosition, box.biggest),
-                            onPanStart: (d) =>
-                                _handlePanStart(d.localPosition, box.biggest),
-                            onPanUpdate: _handlePanUpdate,
-                            onPanEnd: (_) => _handlePanEnd(),
-                            child: Container(
-                              color: dark
-                                  ? const Color(0xFF0B131E)
-                                  : Colors.grey.shade100,
-                              child: CustomPaint(
-                                size: Size.infinite,
-                                painter: SmartRoomPainter(
-                                  rooms: _rooms,
-                                  metricsByRoom: _metrics,
-                                  guidedPreviewWalls: guidedWalls,
-                                  guidedClosureErrMm: guidedErrMm,
-                                  nextPreviewHeadingDeg: !_isPlanSimpleMode
-                                      ? _computeNextPreviewHeading()
-                                      : null,
-                                  activeSketchVertices: _sketchVertices,
-                                  hoverSketchWorld: _hoverSketchWorld,
-                                  snapGuides: _snapGuides,
-                                  p2pOverlayPoints: widget.controller.points,
-                                  showP2PLayer: _showP2P,
-                                  showSmartRoomLayer: _showSmartRoom,
-                                  showPlanSimpleLayer: _showPlanSimple,
-                                  selectedRoomId: _selectedRoomId,
-                                  selectedWallIndex: _selectedWallIndex,
-                                  scale: _scale,
-                                  pan: _pan,
-                                  dark: dark,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+
+        // Clean Touch Tool Bar (zero clutter, exit tool anytime)
+        Material(
+          color: Theme.of(context).colorScheme.surfaceContainer,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SegmentedButton<PlanSimpleTool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                        value: PlanSimpleTool.select, label: Text('Sélect.')),
+                    ButtonSegment(
+                        value: PlanSimpleTool.drawWall, label: Text('Mur')),
+                    ButtonSegment(
+                        value: PlanSimpleTool.diagonal, label: Text('Diag.')),
+                    ButtonSegment(
+                        value: PlanSimpleTool.freeNote, label: Text('Note')),
+                    ButtonSegment(
+                        value: PlanSimpleTool.eraser, label: Text('Gomme')),
                   ],
+                  selected: {_planTool},
+                  onSelectionChanged: (s) => setState(() {
+                    _planTool = s.first;
+                    _isSketching = _planTool == PlanSimpleTool.drawWall;
+                    if (_isSketching) {
+                      _isPlanSimpleMode = true;
+                    } else {
+                      _sketchVertices.clear();
+                    }
+                    _diagFirstRoomId = null;
+                    _diagFirstCornerIdx = null;
+                  }),
                 ),
-              ),
-              if (!isMobile) const VerticalDivider(width: 1),
-              if (!isMobile)
-                SizedBox(
-                  width: 330,
-                  child: ListView(
-                  padding: const EdgeInsets.all(10),
-                  children: [
-                    if (!_isPlanSimpleMode) ...[
-                      Text('Smart Room — Détection auto (DISTO)',
-                          style: Theme.of(context).textTheme.titleSmall),
-                      const SizedBox(height: 4),
-                      Chip(
-                        avatar: const Icon(Icons.explore, size: 16),
-                        label: Text(
-                          _liveDirectionBadge(),
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Plafond : ${_pendingCeilingHeightM.toStringAsFixed(2)} m  •  Hz : ${widget.hardware.latestTelemetry.hzDeg.toStringAsFixed(1)}°  •  V : ${widget.hardware.latestTelemetry.vDeg.toStringAsFixed(1)}°',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: () async {
-                              try {
-                                await widget.hardware
-                                    .triggerSingleMeasurement();
-                              } catch (_) {}
-                            },
-                            icon: const Icon(Icons.radar, size: 16),
-                            label: const Text('Mesurer mur'),
-                          ),
-                          FilledButton.tonalIcon(
-                            onPressed: () => _showAddOrEditGuidedWallDialog(),
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text('Saisir mur'),
-                          ),
-                          FilledButton(
-                            onPressed: _guidedEntries.length >= 3
-                                ? _finalizeGuidedRoom
-                                : null,
-                            child: const Text('Fermer la pièce'),
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 16),
-                      Text(
-                        'Détail des mesures (${_guidedEntries.length} murs)',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 4),
-                      if (_guidedEntries.isEmpty)
-                        const Text(
-                          'Mesurez les murs dans l\'ordre pour construire la pièce.',
-                          style: TextStyle(fontSize: 12),
-                        )
-                      else
-                        ...List.generate(_guidedEntries.length, (i) {
-                          final e = _guidedEntries[i];
-                          return ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              'Mur ${i + 1} : ${settings.formatLength(e.lengthM)} (${e.angleDeg.toStringAsFixed(1)}°)',
-                              style: const TextStyle(
-                                  fontFamily: 'monospace', fontSize: 12),
-                            ),
-                            trailing: Wrap(
-                              spacing: 0,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Re-mesurer au DISTO',
-                                  icon: const Icon(Icons.radar, size: 16),
-                                  onPressed: () async {
-                                    setState(() => _remeasureGuidedIndex = i);
-                                    try {
-                                      await widget.hardware
-                                          .triggerSingleMeasurement();
-                                    } catch (_) {}
-                                  },
-                                ),
-                                IconButton(
-                                  tooltip: 'Inverser angle (±90°)',
-                                  icon: const Icon(Icons.swap_horiz, size: 16),
-                                  onPressed: () => setState(
-                                      () => e.angleDeg = -e.angleDeg),
-                                ),
-                                IconButton(
-                                  tooltip: 'Modifier',
-                                  icon: const Icon(Icons.edit, size: 16),
-                                  onPressed: () =>
-                                      _showAddOrEditGuidedWallDialog(
-                                          editIndex: i),
-                                ),
-                                IconButton(
-                                  tooltip: 'Supprimer',
-                                  icon: const Icon(Icons.delete_outline,
-                                      size: 16),
-                                  onPressed: () => setState(
-                                      () => _guidedEntries.removeAt(i)),
-                                ),
-                              ],
-                            ),
-                          );
-                        }),
-                    ] else ...[
-                      Text('Croquis Plan Simple',
-                          style: Theme.of(context).textTheme.titleSmall),
-                      const SizedBox(height: 6),
-                      Text(
-                        _isSketching
-                            ? 'Touchez le plan pour placer les angles (${_sketchVertices.length} pts).'
-                            : 'Touchez un mur sur le plan pour le mesurer ou ajouter des ouvertures.',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: _sketchVertices.length >= 3
-                                ? _finalizeSketchRoom
-                                : null,
-                            icon: const Icon(Icons.check, size: 16),
-                            label: const Text('Fermer croquis'),
-                          ),
-                          OutlinedButton(
-                            onPressed: () => setState(() {
-                              _sketchVertices.clear();
-                              _isSketching = true;
-                            }),
-                            child: const Text('Nouveau tracé'),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const Divider(height: 16),
-                    Row(
-                      children: [
-                        IconButton(
-                          tooltip: 'Zoom +',
-                          onPressed: () => setState(
-                              () => _scale = (_scale * 1.2).clamp(15, 250)),
-                          icon: const Icon(Icons.zoom_in),
-                        ),
-                        IconButton(
-                          tooltip: 'Zoom -',
-                          onPressed: () => setState(
-                              () => _scale = (_scale / 1.2).clamp(15, 250)),
-                          icon: const Icon(Icons.zoom_out),
-                        ),
-                      ],
-                    ),
-                    if (room != null) ...[
-                      const Divider(),
-                      Text('Pièce enregistrée : ${room.name}',
-                          style: Theme.of(context).textTheme.titleSmall),
-                      if (room.closureErrorMm > 0)
-                        Text(
-                          'Écart de fermeture : ${room.closureErrorMm.toStringAsFixed(1)} mm',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: room.closureErrorMm <= 15
-                                ? Colors.green
-                                : Colors.orange,
-                          ),
-                        ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: _showCeilingZoneDialog,
-                            icon: const Icon(Icons.roofing, size: 16),
-                            label: const Text('Faux plafond / Sous-pente'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _showAddDiagonalDialog,
-                            icon: const Icon(Icons.linear_scale, size: 16),
-                            label: const Text('+ Diagonale'),
-                          ),
-                        ],
-                      ),
-                      if (room.diagonals.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        const Text('Diagonales de contrôle',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 12)),
-                        ...List.generate(room.diagonals.length, (i) {
-                          final d = room.diagonals[i];
-                          final sign = d.errorMm >= 0 ? '+' : '';
-                          return ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              '${d.id} (A${d.fromCorner + 1}↔A${d.toCorner + 1}): ${settings.formatLength(d.measuredLengthM)}',
-                              style: const TextStyle(
-                                  fontFamily: 'monospace', fontSize: 11.5),
-                            ),
-                            subtitle: Text(
-                              'Théo: ${settings.formatLength(d.theoreticalLengthM)} | Écart: $sign${d.errorMm.toStringAsFixed(1)} mm',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: d.errorMm.abs() <= 10.0
-                                    ? Colors.green
-                                    : Colors.orange,
-                              ),
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 16),
-                              onPressed: () async {
-                                room.diagonals.removeAt(i);
-                                await _saveRoom(room);
-                              },
-                            ),
-                          );
-                        }),
-                      ],
-                      if (metrics != null) ...[
-                        const SizedBox(height: 10),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('Métrés temps réel',
-                                    style:
-                                        TextStyle(fontWeight: FontWeight.bold)),
-                                const SizedBox(height: 4),
-                                Text(
-                                    'Surface sol : ${settings.formatArea(metrics.floorAreaM2)}'),
-                                Text(
-                                    'Loi Carrez (>1.80m) : ${settings.formatArea(metrics.carrezAreaM2)}'),
-                                Text(
-                                    'Périmètre : ${settings.formatLength(metrics.perimeterM)}'),
-                                Text(
-                                    'Murs nets : ${settings.formatArea(metrics.netWallAreaM2)}'),
-                                Text(
-                                    'Ouvertures : ${settings.formatArea(metrics.openingsAreaM2)}'),
-                                Text(
-                                    'Volume : ${metrics.volumeM3.toStringAsFixed(2)} m³'),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ],
+                if (_planTool != PlanSimpleTool.select)
+                  ActionChip(
+                    avatar: const Icon(Icons.close, size: 15),
+                    label: const Text('Quitter outil'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() {
+                      _planTool = PlanSimpleTool.select;
+                      _isSketching = false;
+                      _sketchVertices.clear();
+                      _diagFirstRoomId = null;
+                      _diagFirstCornerIdx = null;
+                    }),
+                  ),
+                FilterChip(
+                  label: const Text('Aimant', style: TextStyle(fontSize: 11)),
+                  avatar: const Icon(Icons.attractions, size: 14),
+                  selected: _magneticSnap,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (v) => setState(() => _magneticSnap = v),
                 ),
-              ),
-            ],
+                if (room != null) ...[
+                  IconButton(
+                    tooltip: 'Pivoter pièce -90°',
+                    onPressed: () => _rotateSelectedRoom(90),
+                    icon: const Icon(Icons.rotate_left, size: 18),
+                  ),
+                  IconButton(
+                    tooltip: 'Pivoter pièce +90°',
+                    onPressed: () => _rotateSelectedRoom(-90),
+                    icon: const Icon(Icons.rotate_right, size: 18),
+                  ),
+                ],
+                IconButton(
+                  tooltip: 'Zoom +',
+                  onPressed: () => setState(
+                      () => _scale = (_scale * 1.2).clamp(15.0, 250.0)),
+                  icon: const Icon(Icons.zoom_in, size: 18),
+                ),
+                IconButton(
+                  tooltip: 'Zoom -',
+                  onPressed: () => setState(
+                      () => _scale = (_scale / 1.2).clamp(15.0, 250.0)),
+                  icon: const Icon(Icons.zoom_out, size: 18),
+                ),
+                IconButton(
+                  tooltip: 'Centrer le plan',
+                  onPressed: () => setState(() {
+                    _pan = Offset.zero;
+                    _scale = 50.0;
+                  }),
+                  icon: const Icon(Icons.center_focus_strong, size: 18),
+                ),
+              ],
+            ),
           ),
         ),
-        if (isMobile)
+
+        // Selected Wall Quick Bar (direct access, zero nested sub-menus)
+        if (room != null &&
+            _selectedWallIndex != null &&
+            _selectedWallIndex! < room.walls.length)
           Material(
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () async {
-                          try {
-                            await widget.hardware.triggerSingleMeasurement();
-                          } catch (_) {}
-                        },
-                        icon: const Icon(Icons.radar, size: 18),
-                        label: Text(
-                          _isPlanSimpleMode
-                              ? 'MESURER'
-                              : 'MESURER (${_liveDirectionBadge()})',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Mur ${room.walls[_selectedWallIndex!].id} (${settings.formatLength(room.walls[_selectedWallIndex!].lengthM)})${room.walls[_selectedWallIndex!].isLocked ? " 🔒" : ""}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        _openWallElevationSheet(room, _selectedWallIndex!),
+                    icon: const Icon(Icons.view_in_ar, size: 15),
+                    label: const Text('Vue Mur'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () async {
+                      setState(() => _waitingDistoForWall = true);
+                      try {
+                        await widget.hardware.triggerSingleMeasurement();
+                      } catch (_) {}
+                    },
+                    icon: const Icon(Icons.radar, size: 15),
+                    label: Text(_waitingDistoForWall ? 'Visez...' : 'DISTO → Mur'),
+                  ),
+                  ActionChip(
+                    label: const Text('+ Porte'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _showAddOpeningDialog('door_single'),
+                  ),
+                  ActionChip(
+                    label: const Text('+ Fenêtre'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _showAddOpeningDialog('window'),
+                  ),
+                  IconButton(
+                    tooltip: 'Désélectionner',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => setState(() {
+                      _selectedWallIndex = null;
+                      _selectedOpeningIndex = null;
+                    }),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        // 100% Full-Screen Interactive Floorplan Canvas
+        Expanded(
+          child: LayoutBuilder(
+            builder: (ctx, box) => MouseRegion(
+              onHover: (ev) {
+                if (_isPlanSimpleMode && _isSketching) {
+                  setState(() => _hoverSketchWorld =
+                      _screenToWorld(ev.localPosition, box.biggest));
+                }
+              },
+              child: GestureDetector(
+                onTapUp: (d) => _handleCanvasTap(d.localPosition, box.biggest),
+                onPanStart: (d) => _handlePanStart(d.localPosition, box.biggest),
+                onPanUpdate: _handlePanUpdate,
+                onPanEnd: (_) => _handlePanEnd(),
+                child: Container(
+                  color: dark ? const Color(0xFF0B131E) : Colors.grey.shade100,
+                  child: CustomPaint(
+                    size: Size.infinite,
+                    painter: SmartRoomPainter(
+                      rooms: _rooms,
+                      metricsByRoom: _metrics,
+                      guidedPreviewWalls: guidedWalls,
+                      guidedClosureErrMm: guidedErrMm,
+                      nextPreviewHeadingDeg: !_isPlanSimpleMode
+                          ? _computeNextPreviewHeading()
+                          : null,
+                      guidedOrigin: !_isPlanSimpleMode ? _guidedOrigin : null,
+                      activeSketchVertices: _sketchVertices,
+                      hoverSketchWorld: _hoverSketchWorld,
+                      snapGuides: _snapGuides,
+                      p2pOverlayPoints: widget.controller.points,
+                      showP2PLayer: _showP2P,
+                      showSmartRoomLayer: _showSmartRoom,
+                      showPlanSimpleLayer: _showPlanSimple,
+                      selectedRoomId: _selectedRoomId,
+                      selectedWallIndex: _selectedWallIndex,
+                      selectedOpeningIndex: _selectedOpeningIndex,
+                      scale: _scale,
+                      pan: _pan,
+                      dark: dark,
                     ),
-                    const SizedBox(width: 8),
-                    if (!_isPlanSimpleMode && _guidedEntries.length >= 3) ...[
-                      FilledButton.tonal(
-                        onPressed: _finalizeGuidedRoom,
-                        child: const Text('Fermer'),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    if (room != null && _selectedWallIndex != null)
-                      IconButton.filledTonal(
-                        tooltip: 'Vue Mur (Face A/B)',
-                        onPressed: () =>
-                            _openWallElevationSheet(room, _selectedWallIndex!),
-                        icon: const Icon(Icons.view_in_ar, size: 20),
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
+        ),
+
+        // Bottom Thumb Action Bar
+        Material(
+          color: Theme.of(context).colorScheme.surfaceContainer,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        try {
+                          await widget.hardware.triggerSingleMeasurement();
+                        } catch (_) {}
+                      },
+                      icon: const Icon(Icons.radar, size: 18),
+                      label: Text(
+                        _isPlanSimpleMode
+                            ? 'MESURER (DISTO)'
+                            : 'MESURER (${_liveDirectionBadge()})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  if (!_isPlanSimpleMode && _guidedEntries.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    IconButton.outlined(
+                      tooltip: 'Annuler dernier mur',
+                      onPressed: () => setState(() => _guidedEntries.removeLast()),
+                      icon: const Icon(Icons.undo, size: 18),
+                    ),
+                  ],
+                  if (!_isPlanSimpleMode && _guidedEntries.length >= 3) ...[
+                    const SizedBox(width: 6),
+                    FilledButton.tonal(
+                      onPressed: _finalizeGuidedRoom,
+                      child: const Text('Fermer pièce'),
+                    ),
+                  ],
+                  if (_isPlanSimpleMode && _sketchVertices.length >= 3) ...[
+                    const SizedBox(width: 6),
+                    FilledButton.tonal(
+                      onPressed: _finalizeSketchRoom,
+                      child: const Text('Fermer tracé'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
