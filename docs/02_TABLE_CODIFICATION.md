@@ -61,8 +61,9 @@ Identifie la famille métier et le calque DXF de destination (voir tableau compl
 | `44` | `COFF` | Coffret technique *(param: larg. m)* | `RESEAUX_COFFRETS` | `#5C6BC0` / 5 | `none` | 0.5 |
 | `45` | `CAND` | Candélabre / Poteau | `MOBILIER_CANDELABRE` | `#FFEE58` / 2 | `circle` | 0.4 |
 | `46` | `BAC` | Bouche à clé | `RESEAUX_BAC` | `#26A69A` / 4 | `circle` | 0.3 |
+| `53` | `REF` | Référence / Cible *(marque auto `is_reference_point = true`)* | `TOPO_REFERENCES` | `#FFCA28` / 2 | `target` | 0.4 |
 
-*(Note : le parseur reste rétrocompatible avec les anciens codes alphabétiques de Phase 1/2 tels que `MUR D`, `MUR I`, `MUR C`, `ARBRE S 0.5`).*
+*(Note : le code `53` — ex. `5342` ou `REF` — marque automatiquement le point comme **Point de repère / Cible** utilisable pour les recalages Helmert et changements de station. Le parseur reste également rétrocompatible avec les anciens codes alphabétiques de Phase 1/2 tels que `MUR D`, `MUR I`, `MUR C`, `ARBRE S 0.5`.)*
 
 ---
 

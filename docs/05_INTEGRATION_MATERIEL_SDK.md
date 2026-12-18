@@ -95,7 +95,7 @@ Timer.periodic(1000 ms) → _pollSingleMeasurementForTracking()
 
 ## 5. Bulle P2P — décodage réel
 
-### Avec DST 360 (source `quaternion`)
+### Avec DST 360 (source `quaternion`) et orientation Smart Room (X4 seul)
 
 Paquet `IMU_QUATERNION` (18 octets) :
 
@@ -107,13 +107,24 @@ Paquet `IMU_QUATERNION` (18 octets) :
 [16..18] int16 timestampAndFlags
 ```
 
-Normalisation puis angles :
+Normalisation puis angles (`DecodeQuaternionLeicaYUp` en C++ / `handleQuaternion` en Kotlin) :
 
 ```
 roll  = atan2(2(qw·qx + qy·qz), 1 − 2(qx² + qy²))   → degrés
 pitch = asin(2(qw·qy − qz·qx))                      → degrés
+
+# Azimut horaire Smart Room (invariant au roulis ±90° sur le côté) :
+lx = 2(qx·qz + qw·qy)
+lz = 1 − 2(qx² + qy²)
+hzCw = atan2(lx, lz)                                → degrés [0..360[
+
+# Élévation verticale de l'axe laser local X (invariant au roulis !) :
+r10 = 2(qx·qy + qw·qz)
+elevDeg = acos(|r10|)                               → ~4°–9° sur mur horizontal, ~89° vers plafond
+lastVDeg = 90 − elevDeg                             → ~1° vers plafond (détecté ≥ 40° d'élévation)
 ```
 
+- **Sécurité sans DST 360** : si `dst360Attached == false`, le DISTO X4 seul ne fournit pas d'angles horizontaux absolus utilisables pour un levé topographique complet : l'onglet **Temps Réel** masque/désactive l'injection dans le levé et les mesures restent des mesures simples (utilisables en *Smart Room*, *Plan Simple*, *Photo Cotée* ou dans les champs texte/notes).
 - `tiltX` = **roll** (rotation autour de l'axe de visée) → déplacement horizontal de la bulle.
 - `tiltY` = **pitch** (rotation autour de l'axe latéral) → déplacement vertical de la bulle (inversé à l'écran : `dy = −tiltY`).
 - `tiltSource = "quaternion"`, `tiltValid = true` : la bulle est un **niveau 2 axes en direct**.

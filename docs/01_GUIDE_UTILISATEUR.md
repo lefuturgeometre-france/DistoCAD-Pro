@@ -150,11 +150,32 @@ Cliquez sur l'icône **Exporter** dans la barre supérieure :
 ## 8. Phase 7 — Smart Room, Plan Simple, Photo Cotée & Réglages Persistants
 
 ### Mode Unifié Smart Room & Plan Simple
-Accessible depuis le menu **Smart Room** :
-- **Smart Room (Guidé)** : mesurez les murs dans l'ordre avec le DISTO (ou saisie manuelle longueur + azimut), puis cliquez sur **Fermer pièce**. L'écart de fermeture est affiché en millimètres et l'option **Redresser à 90° (Orthogonal)** permet d'orthogonaliser la pièce.
-- **Plan Simple (Croquis assisté)** : dessinez au doigt/souris (accrochage magnétique et 45°/90°), puis touchez un mur et cliquez sur **Affecter mesure DISTO au mur** pour remettre le croquis à l'échelle automatiquement.
-- **Éléments architecturaux & Métrés** : ajoutez portes (simple, double, coulissante), fenêtres/baies et remarques sur chaque mur, ainsi que des zones de **faux plafond** ou **sous-pente** pour calculer en direct la **Surface au sol**, la **Surface Loi Carrez (> 1,80 m)**, les **Murs nets** et le **Volume ($m^3$)**.
-- **Mixage & Import partiel** : affichez simultanément les calques `P2P`, `Smart Room` et `Plan Simple`, ou importez des points d'un autre plan du projet (`Importer d'un autre plan` avec décalage `dX, dY` et rotation).
+Accessible depuis le menu **Smart Room** (disponible en vue **2D** et **3D**, avec épaisseur des murs rendue en 3D) :
+
+#### 1. Smart Room (Capture guidée par détection d'orientation)
+- **Principe** : visez les murs dans le sens horaire ou anti-horaire avec le Leica DISTO X4 (posé à plat ou couché sur le côté gauche/droit) :
+  - **2 mesures suffisent** pour générer automatiquement une pièce rectangulaire complète (le logiciel propose plusieurs variantes calculées : rectangle fermé, tracé ouvert, redressement orthogonal, etc.).
+  - **Liste de capture avant tracé** : chaque mesure est listée en clair avec le sens détecté (`Tout droit`, `Virage Gauche -90°`, `Virage Droite +90°`, `⭡ Hauteur plafond`, ou mesure inversée). Vous pouvez **refaire**, **modifier**, **déplacer** ou **supprimer** chaque mesure avant de cliquer sur **Dessiner le plan**.
+  - **Hauteur sous plafond** : une visée vers le haut est détectée automatiquement (`⭡ Hauteur plafond`) et traitée comme une entrée de la liste (modifiable/supprimable à tout moment).
+  - **Sens de départ & Origine** : déplacez la croix d'origine au doigt/souris et orientez le sens de départ du premier mur directement sur le plan (sans outil : **rotation à 2 doigts** en tactile, **clic droit glissé** à la souris, ou glissé sur la pointe de la flèche).
+
+#### 2. Plan Simple & Édition Directe sur le Plan
+- **Outils directs** : `Sélect.`, `Mur`, `Diag.` (diagonales d'ajustement pour pièces non rectangulaires), `Note` (notes libres sur le plan), `Gomme`, `Aimant` (accrochage sur sommets, perpendiculaires et alignements à distance), `Zoom +/-` et `Centrer`.
+- **Verrouillage des murs mesurés** : tout mur mesuré au DISTO est verrouillé (`🔒`) pour ne jamais être déformé accidentellement par un aimant ; un cadenas rapide dans la barre permet de verrouiller/déverrouiller en 1 clic.
+- **Épaisseur & Hauteur de mur mesurables** : lors de la mesure de l'épaisseur d'un mur depuis le DISTO, le logiciel bascule automatiquement la référence de mesure sur **Bord haut** puis revient sur **Bord bas** (ou la référence précédente) après réception.
+- **Vue Mur (Élévation)** : cliquez sur un mur puis **Vue Mur** pour éditer sa face avant :
+  - Réglage de la matière, épaisseur, hauteur gauche/droite (pentes et sous-pentes),
+  - Ajout et glissement direct sur le plan de **Portes**, **Fenêtres** et **Ouvertures** (nombre de vantaux/vitres, sens d'ouverture, distance depuis l'angle droit ou gauche),
+  - Tout champ sélectionné (ou champ texte/note) reçoit directement la mesure envoyée par le DISTO.
+
+#### 3. Gestes Tactiles & Souris (Sans Outil)
+| Cible | Tactile (Mobile / Tablette) | Souris (Windows / macOS) |
+| :--- | :--- | :--- |
+| **Nuage de points (Canvas 2D)** | **Rotation à 2 doigts** autour de la station active *(si station déverrouillée)* | **Clic droit glissé** autour de la station active |
+| **Pièce (Smart Room / Plan Simple)** | **Rotation à 2 doigts** (pièce sélectionnée) | **Clic droit glissé** sur la pièce |
+| **Sens de départ Smart Room** | **Rotation à 2 doigts** *(hors pièce)* ou glisser la pointe de flèche | **Clic droit glissé** *(hors pièce)* ou clic gauche sur la pointe de flèche |
+| **Zoom / Pan** | **Pincement 2 doigts** + glissement | **Molette** (zoom) + glissement |
+| **Multi-sélection** | Tap / sélection | **Maj + glisser** (cadre de sélection) + raccourcis clavier (`Suppr`, `Échap`, `S`, `M`, `D`, `N`, `3`) |
 
 ### Mode Photo Cotée
 Accessible depuis le menu **Photo Cotée** :

@@ -13,7 +13,8 @@ L'application repose sur une architecture hybride haute performance :
 ## Fonctionnalités clés
 
 - **Gestion de projets multi-relevés** : Plans 2D, Façades, Relevés 3D, photos géolocalisées/légendées, carnet de notes et transfert portable `.distocad` (`.zip`).
-- **Workflow Tachéomètre** : *Mesure d'abord, Codification ensuite* via un menu hiérarchique en liste 4 niveaux (`1-9`, `0` Retour, saisie rapide experte `2112`).
+- **Smart Room & Plan Simple (2D / 3D)** : Détection automatique du sens (gauche/droite/plafond) dès **2 murs mesurés**, liste de capture modifiable, vue Mur (portes/fenêtres/ouvertures/pentes), verrouillage des murs mesurés, rotation directe sans outil (2 doigts en tactile / clic droit à la souris).
+- **Workflow Tachéomètre** : *Mesure d'abord, Codification ensuite* via un menu hiérarchique en liste 4 niveaux (`1-9`, `0` Retour, saisie rapide experte `2112`, cible/repère `53` / `REF`).
 - **Recalage & Changement de station** : Retour sur station existante ou station libre par transformation de **Helmert 2D/3D** avec **détection automatique des 3 points de repère** par comparaison de triangles et affichage des résidus en millimètres.
 - **Vues temps réel** : Plan 2D (zoom/pan, édition manuelle, OSNAP), Élévation Façade $(U, V, W)$, Vue 3D orbitale et mode *Split 2D/3D* sur PC.
 - **Fonds de plan & Outils bureau** : Import DXF/CSV, Mode Implantation (guidage $\Delta Hz, \Delta D_h, \Delta Z$), calculs **COGO** (intersection, projection, décalage, division) et **Transfer PC** (*Keyboard Wedge* Win32).
