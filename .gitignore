@@ -17,3 +17,4 @@ app/android/local.properties
 # Staged native tools / installer outputs
 packaging/windows/bin/
 packaging/windows/output/
+/build_release
