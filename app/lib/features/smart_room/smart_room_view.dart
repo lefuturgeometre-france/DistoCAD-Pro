@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart'
-    show PointerScrollEvent, PointerSignalEvent;
+    show PointerScrollEvent, PointerSignalEvent, kSecondaryMouseButton;
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -73,7 +73,19 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   Offset? _hoverSketchWorld;
   List<SnapGuide> _snapGuides = [];
   Offset _guidedOrigin = Offset.zero;
+  double _guidedInitialHeadingDeg = 90.0;
   bool _draggingOrigin = false;
+  bool _draggingOriginHeading = false;
+  double _scaleStart2D = 50.0;
+  double _scaleStart3D = 42.0;
+  double _lastScaleRotation = 0.0;
+  bool _twoFingerRotating = false;
+  String? _twoFingerRotateRoomId;
+  bool _rightMouseRotating = false;
+  Offset? _rightMouseLastPos;
+  String? _rightMouseRotateRoomId;
+  bool _rightMouseRotateHeading = false;
+  String? _liveRotateBadgeText;
   String? _draggingRoomId;
   final Set<String> _selectedRoomIds = {};
   Offset? _marqueeStartScreen;
@@ -191,7 +203,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         List<_GuidedWallEntry> entries, bool closeLoop) {
       final out = <SmartRoomWallModel>[];
       double cx = ox, cy = oy;
-      double headingDeg = 90.0;
+      double headingDeg = _guidedInitialHeadingDeg;
       for (int i = 0; i < entries.length; i++) {
         if (i > 0) headingDeg += entries[i].angleDeg;
         final rad = headingDeg * math.pi / 180.0;
@@ -221,7 +233,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
     double errOf(List<_GuidedWallEntry> entries) {
       double cx = ox, cy = oy;
-      double headingDeg = 90.0;
+      double headingDeg = _guidedInitialHeadingDeg;
       for (int i = 0; i < entries.length; i++) {
         if (i > 0) headingDeg += entries[i].angleDeg;
         final rad = headingDeg * math.pi / 180.0;
@@ -634,7 +646,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     final double ox = _guidedOrigin.dx, oy = _guidedOrigin.dy;
     final walls = <SmartRoomWallModel>[];
     double cx = ox, cy = oy;
-    double headingDeg = 90.0;
+    double headingDeg = _guidedInitialHeadingDeg;
 
     for (int i = 0; i < _guidedEntries.length; i++) {
       final e = _guidedEntries[i];
@@ -661,7 +673,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   }
 
   double _computeNextPreviewHeading() {
-    double headingDeg = 90.0;
+    double headingDeg = _guidedInitialHeadingDeg;
     for (int i = 0; i < _guidedEntries.length; i++) {
       if (i > 0) headingDeg += _guidedEntries[i].angleDeg;
     }
@@ -1873,6 +1885,176 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     }
   }
 
+  Offset _worldToScreen(double wx, double wy, Size size) {
+    return Offset(
+      size.width / 2 + _pan.dx + wx * _scale,
+      size.height / 2 + _pan.dy - wy * _scale,
+    );
+  }
+
+  Offset _roomCentroid(SmartRoomModel room) {
+    if (room.walls.isEmpty) return Offset.zero;
+    double cx = 0, cy = 0;
+    for (final w in room.walls) {
+      cx += w.x1;
+      cy += w.y1;
+    }
+    return Offset(cx / room.walls.length, cy / room.walls.length);
+  }
+
+  void _rotateRoomSync(SmartRoomModel room, double angleDeg) {
+    if (room.walls.isEmpty) return;
+    final c = _roomCentroid(room);
+    final rad = angleDeg * math.pi / 180.0;
+    final cosA = math.cos(rad);
+    final sinA = math.sin(rad);
+    (double, double) rot(double x, double y) {
+      final dx = x - c.dx;
+      final dy = y - c.dy;
+      return (c.dx + dx * cosA - dy * sinA, c.dy + dx * sinA + dy * cosA);
+    }
+
+    setState(() {
+      for (final w in room.walls) {
+        final p1 = rot(w.x1, w.y1);
+        final p2 = rot(w.x2, w.y2);
+        w.x1 = p1.$1;
+        w.y1 = p1.$2;
+        w.x2 = p2.$1;
+        w.y2 = p2.$2;
+      }
+      for (final n in room.freeNotes) {
+        final pn = rot(n.x, n.y);
+        n.x = pn.$1;
+        n.y = pn.$2;
+      }
+    });
+  }
+
+  void _handleScaleStart(ScaleStartDetails details, Size size) {
+    _scaleStart2D = _scale;
+    _scaleStart3D = _zoom3D;
+    _lastScaleRotation = 0.0;
+    _twoFingerRotating = false;
+    _twoFingerRotateRoomId = null;
+    _draggingOriginHeading = false;
+    _lastCanvasSize = size;
+
+    if (details.pointerCount >= 2 || _rightMouseRotating) return;
+
+    if (!_is3DView && !_isPlanSimpleMode) {
+      final w = _screenToWorld(details.localFocalPoint, size);
+      final hRad = _guidedInitialHeadingDeg * math.pi / 180.0;
+      final tipLenM = (46.0 / _scale).clamp(0.4, 2.0);
+      final tipWorld = _guidedOrigin +
+          Offset(math.sin(hRad) * tipLenM, math.cos(hRad) * tipLenM);
+      if ((w - tipWorld).distance < 0.45 &&
+          (w - _guidedOrigin).distance > 0.22) {
+        _draggingOriginHeading = true;
+        return;
+      }
+    }
+
+    _handlePanStart(details.localFocalPoint, size);
+  }
+
+  void _handleScaleUpdate(ScaleUpdateDetails details) {
+    if (_rightMouseRotating) return;
+
+    if (_is3DView) {
+      setState(() {
+        if (details.pointerCount >= 2 && (details.scale - 1.0).abs() > 0.001) {
+          _zoom3D = (_scaleStart3D * details.scale).clamp(12.0, 200.0);
+        }
+        _orbitYaw += details.focalPointDelta.dx * 0.01;
+        _orbitPitch =
+            (_orbitPitch + details.focalPointDelta.dy * 0.01).clamp(0.1, 1.45);
+      });
+      return;
+    }
+
+    if (details.pointerCount >= 2) {
+      if ((details.scale - 1.0).abs() > 0.001) {
+        setState(() {
+          _scale = (_scaleStart2D * details.scale).clamp(12.0, 300.0);
+        });
+      }
+      if (_twoFingerRotating || details.rotation.abs() > 0.04) {
+        _twoFingerRotating = true;
+        final deltaRad = details.rotation - _lastScaleRotation;
+        _lastScaleRotation = details.rotation;
+        final deltaDeg = deltaRad * 180.0 / math.pi;
+
+        SmartRoomModel? target = _selectedRoom;
+        if (target == null && _isPlanSimpleMode && _rooms.length == 1) {
+          target = _rooms.first;
+          _selectedRoomId = target.id;
+        }
+        if (target != null) {
+          _twoFingerRotateRoomId = target.id;
+          _rotateRoomSync(target, -deltaDeg);
+          setState(() => _liveRotateBadgeText = 'Rotation pièce');
+        } else if (!_isPlanSimpleMode) {
+          setState(() {
+            _guidedInitialHeadingDeg =
+                (_guidedInitialHeadingDeg + deltaDeg + 360.0) % 360.0;
+            _liveRotateBadgeText =
+                'Départ mur: ${_guidedInitialHeadingDeg.round()}°';
+          });
+        }
+      }
+      setState(() => _pan += details.focalPointDelta);
+      return;
+    }
+
+    if (_draggingOriginHeading) {
+      final w = _screenToWorld(details.localFocalPoint, _lastCanvasSize);
+      final dx = w.dx - _guidedOrigin.dx;
+      final dy = w.dy - _guidedOrigin.dy;
+      if (dx * dx + dy * dy > 1e-4) {
+        final h = (math.atan2(dx, dy) * 180.0 / math.pi + 360.0) % 360.0;
+        setState(() {
+          _guidedInitialHeadingDeg = h;
+          _liveRotateBadgeText = 'Départ mur: ${h.round()}°';
+        });
+      }
+      return;
+    }
+
+    final hasActiveDrag = _draggingOrigin ||
+        _draggingRoomId != null ||
+        _draggingVertexIndex != null ||
+        _draggingOpeningWallIdx != null ||
+        _draggingNoteIdx != null ||
+        _marqueeStartScreen != null;
+    if (hasActiveDrag) {
+      _handlePanUpdate(DragUpdateDetails(
+        globalPosition: details.focalPoint,
+        localPosition: details.localFocalPoint,
+        delta: details.focalPointDelta,
+      ));
+    } else {
+      setState(() => _pan += details.focalPointDelta);
+    }
+  }
+
+  Future<void> _handleScaleEnd() async {
+    final rotRoomId = _twoFingerRotateRoomId;
+    setState(() {
+      _draggingOriginHeading = false;
+      _twoFingerRotating = false;
+      _twoFingerRotateRoomId = null;
+      _liveRotateBadgeText = null;
+    });
+    if (rotRoomId != null) {
+      final idx = _rooms.indexWhere((r) => r.id == rotRoomId);
+      if (idx >= 0) {
+        await _saveRoom(_rooms[idx]);
+      }
+    }
+    await _handlePanEnd();
+  }
+
   Future<void> _rotateSelectedRoom(double angleDeg) async {
     final room = _selectedRoom;
     if (room == null || room.walls.isEmpty) return;
@@ -2618,6 +2800,112 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             child: LayoutBuilder(
               builder: (ctx, box) => Listener(
               onPointerSignal: _onPointerSignal,
+              onPointerDown: (ev) {
+                if (!_is3DView && (ev.buttons & kSecondaryMouseButton) != 0) {
+                  _lastCanvasSize = box.biggest;
+                  final w = _screenToWorld(ev.localPosition, box.biggest);
+                  SmartRoomModel? hitRoom;
+                  for (final r in _rooms.reversed) {
+                    if (r.walls.length >= 3 && _pointInRoom(w, r)) {
+                      hitRoom = r;
+                      break;
+                    }
+                  }
+                  final targetRoom = hitRoom ?? _selectedRoom;
+                  if (targetRoom != null) {
+                    setState(() {
+                      _selectedRoomId = targetRoom.id;
+                      _rightMouseRotating = true;
+                      _rightMouseLastPos = ev.localPosition;
+                      _rightMouseRotateRoomId = targetRoom.id;
+                      _rightMouseRotateHeading = false;
+                    });
+                  } else if (!_isPlanSimpleMode) {
+                    setState(() {
+                      _rightMouseRotating = true;
+                      _rightMouseLastPos = ev.localPosition;
+                      _rightMouseRotateRoomId = null;
+                      _rightMouseRotateHeading = true;
+                    });
+                  }
+                }
+              },
+              onPointerMove: (ev) {
+                if (!_rightMouseRotating || _rightMouseLastPos == null) return;
+                final prev = _rightMouseLastPos!;
+                final curr = ev.localPosition;
+                _rightMouseLastPos = curr;
+
+                double angleDeltaRad(Offset centerScreen) {
+                  if ((curr - centerScreen).distance > 12.0 &&
+                      (prev - centerScreen).distance > 12.0) {
+                    final a1 = math.atan2(
+                        prev.dy - centerScreen.dy, prev.dx - centerScreen.dx);
+                    final a2 = math.atan2(
+                        curr.dy - centerScreen.dy, curr.dx - centerScreen.dx);
+                    double d = a2 - a1;
+                    while (d > math.pi) {
+                      d -= 2 * math.pi;
+                    }
+                    while (d < -math.pi) {
+                      d += 2 * math.pi;
+                    }
+                    return d;
+                  }
+                  return (curr.dx - prev.dx) * 0.008;
+                }
+
+                if (_rightMouseRotateRoomId != null) {
+                  final idx =
+                      _rooms.indexWhere((r) => r.id == _rightMouseRotateRoomId);
+                  if (idx >= 0) {
+                    final room = _rooms[idx];
+                    final c = _roomCentroid(room);
+                    final cScreen = _worldToScreen(c.dx, c.dy, _lastCanvasSize);
+                    final d = angleDeltaRad(cScreen);
+                    _rotateRoomSync(room, -d * 180.0 / math.pi);
+                    setState(() => _liveRotateBadgeText = 'Rotation pièce');
+                  }
+                } else if (_rightMouseRotateHeading) {
+                  final oScreen = _worldToScreen(
+                      _guidedOrigin.dx, _guidedOrigin.dy, _lastCanvasSize);
+                  final d = angleDeltaRad(oScreen);
+                  setState(() {
+                    _guidedInitialHeadingDeg =
+                        (_guidedInitialHeadingDeg + d * 180.0 / math.pi + 360.0) %
+                            360.0;
+                    _liveRotateBadgeText =
+                        'Départ mur: ${_guidedInitialHeadingDeg.round()}°';
+                  });
+                }
+              },
+              onPointerUp: (_) async {
+                if (_rightMouseRotating) {
+                  final rotId = _rightMouseRotateRoomId;
+                  setState(() {
+                    _rightMouseRotating = false;
+                    _rightMouseLastPos = null;
+                    _rightMouseRotateRoomId = null;
+                    _rightMouseRotateHeading = false;
+                    _liveRotateBadgeText = null;
+                  });
+                  if (rotId != null) {
+                    final idx = _rooms.indexWhere((r) => r.id == rotId);
+                    if (idx >= 0) await _saveRoom(_rooms[idx]);
+                  }
+                }
+              },
+              onPointerCancel: (_) {
+                if (_rightMouseRotating) {
+                  setState(() {
+                    _rightMouseRotating = false;
+                    _rightMouseLastPos = null;
+                    _rightMouseRotateRoomId = null;
+                    _rightMouseRotateHeading = false;
+                    _liveRotateBadgeText = null;
+                  });
+                }
+              },
               child: MouseRegion(
                 onHover: (ev) {
                   if (!_is3DView && _isPlanSimpleMode && _isSketching) {
@@ -2629,63 +2917,90 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   onTapUp: _is3DView
                       ? null
                       : (d) => _handleCanvasTap(d.localPosition, box.biggest),
-                  onPanStart: (d) =>
-                      _handlePanStart(d.localPosition, box.biggest),
-                  onPanUpdate: _handlePanUpdate,
-                  onPanEnd: (_) => _handlePanEnd(),
-                  child: Container(
-                    color: dark ? const Color(0xFF0B131E) : Colors.grey.shade100,
-                    child: _is3DView
-                        ? CustomPaint(
-                            size: Size.infinite,
-                            painter: SmartRoom3DPainter(
-                              rooms: _rooms,
-                              selectedRoomId: _selectedRoomId,
-                              yawRad: _orbitYaw,
-                              pitchRad: _orbitPitch,
-                              zoom: _zoom3D,
-                              dark: dark,
-                            ),
-                          )
-                        : CustomPaint(
-                            size: Size.infinite,
-                            painter: SmartRoomPainter(
-                              rooms: _rooms,
-                              metricsByRoom: _metrics,
-                              guidedPreviewWalls: (!_isPlanSimpleMode && !_smartRoomCaptureMode)
-                                  ? const []
-                                  : guidedWalls,
-                              guidedClosureErrMm: guidedErrMm,
-                              nextPreviewHeadingDeg: !_isPlanSimpleMode
-                                  ? _computeNextPreviewHeading()
-                                  : null,
-                              guidedOrigin:
-                                  !_isPlanSimpleMode ? _guidedOrigin : null,
-                              activeSketchVertices: _sketchVertices,
-                              hoverSketchWorld: _hoverSketchWorld,
-                              snapGuides: _snapGuides,
-                              p2pOverlayPoints: widget.controller.points,
-                              showP2PLayer: _showP2P,
-                              showSmartRoomLayer: _showSmartRoom,
-                              showPlanSimpleLayer: _showPlanSimple,
-                              selectedRoomId: _selectedRoomId,
-                              selectedRoomIds: _selectedRoomIds,
-                              selectedWallIndex: _selectedWallIndex,
-                              selectedOpeningIndex: _selectedOpeningIndex,
-                              marqueeScreenRect: (_marqueeStartScreen != null &&
-                                      _marqueeCurrentScreen != null)
-                                  ? Rect.fromPoints(_marqueeStartScreen!,
-                                      _marqueeCurrentScreen!)
-                                  : null,
-                              scale: _scale,
-                              pan: _pan,
-                              dark: dark,
+                  onScaleStart: (d) => _handleScaleStart(d, box.biggest),
+                  onScaleUpdate: _handleScaleUpdate,
+                  onScaleEnd: (_) => _handleScaleEnd(),
+                  child: Stack(
+                    children: [
+                      Container(
+                        color: dark ? const Color(0xFF0B131E) : Colors.grey.shade100,
+                        child: _is3DView
+                            ? CustomPaint(
+                                size: Size.infinite,
+                                painter: SmartRoom3DPainter(
+                                  rooms: _rooms,
+                                  selectedRoomId: _selectedRoomId,
+                                  yawRad: _orbitYaw,
+                                  pitchRad: _orbitPitch,
+                                  zoom: _zoom3D,
+                                  dark: dark,
+                                ),
+                              )
+                            : CustomPaint(
+                                size: Size.infinite,
+                                painter: SmartRoomPainter(
+                                  rooms: _rooms,
+                                  metricsByRoom: _metrics,
+                                  guidedPreviewWalls: (!_isPlanSimpleMode && !_smartRoomCaptureMode)
+                                      ? const []
+                                      : guidedWalls,
+                                  guidedClosureErrMm: guidedErrMm,
+                                  nextPreviewHeadingDeg: !_isPlanSimpleMode
+                                      ? _computeNextPreviewHeading()
+                                      : null,
+                                  guidedOrigin:
+                                      !_isPlanSimpleMode ? _guidedOrigin : null,
+                                  activeSketchVertices: _sketchVertices,
+                                  hoverSketchWorld: _hoverSketchWorld,
+                                  snapGuides: _snapGuides,
+                                  p2pOverlayPoints: widget.controller.points,
+                                  showP2PLayer: _showP2P,
+                                  showSmartRoomLayer: _showSmartRoom,
+                                  showPlanSimpleLayer: _showPlanSimple,
+                                  selectedRoomId: _selectedRoomId,
+                                  selectedRoomIds: _selectedRoomIds,
+                                  selectedWallIndex: _selectedWallIndex,
+                                  selectedOpeningIndex: _selectedOpeningIndex,
+                                  marqueeScreenRect: (_marqueeStartScreen != null &&
+                                          _marqueeCurrentScreen != null)
+                                      ? Rect.fromPoints(_marqueeStartScreen!,
+                                          _marqueeCurrentScreen!)
+                                      : null,
+                                  scale: _scale,
+                                  pan: _pan,
+                                  dark: dark,
+                                ),
+                              ),
+                      ),
+                      if (_liveRotateBadgeText != null)
+                        Positioned(
+                          top: 12,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: Colors.black87,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                _liveRotateBadgeText!,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12,
+                                ),
+                              ),
                             ),
                           ),
-                    ),
+                        ),
+                    ],
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ),

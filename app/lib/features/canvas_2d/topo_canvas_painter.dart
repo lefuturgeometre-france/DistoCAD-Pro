@@ -32,6 +32,7 @@ class TopoCanvasPainter extends CustomPainter {
   final bool isSunlight;
   final ({double x, double y, double z})? liveLaserPoint;
   final FacadePlaneDto? facadePlane;
+  final double stationPreviewRotationRad;
 
   TopoCanvasPainter({
     required this.stations,
@@ -56,6 +57,7 @@ class TopoCanvasPainter extends CustomPainter {
     this.isSunlight = false,
     this.liveLaserPoint,
     this.facadePlane,
+    this.stationPreviewRotationRad = 0.0,
   });
 
   bool _visible(String layer) => !hiddenLayers.contains(layer);
@@ -113,6 +115,16 @@ class TopoCanvasPainter extends CustomPainter {
       return;
     }
 
+    final bool rotateCloud =
+        stationPreviewRotationRad.abs() > 1e-6 && activeStation != null;
+    if (rotateCloud) {
+      final pivot = worldToScreen(activeStation!.x, activeStation!.y, size);
+      canvas.save();
+      canvas.translate(pivot.dx, pivot.dy);
+      canvas.rotate(stationPreviewRotationRad);
+      canvas.translate(-pivot.dx, -pivot.dy);
+    }
+
     if (_visible(AppConstants.sysLayerSightlines)) {
       _drawSightlines(canvas, size);
     }
@@ -127,6 +139,10 @@ class TopoCanvasPainter extends CustomPainter {
     _drawAreaBadgeOverlay(canvas, size);
     if (_visible(AppConstants.sysLayerStations)) {
       _drawStations(canvas, size);
+    }
+
+    if (rotateCloud) {
+      canvas.restore();
     }
     _drawLiveLaserCursor(canvas, size);
   }

@@ -36,7 +36,45 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
   bool _showFacadeDepth = true;
   bool _moveActiveStationMode = false;
   Offset _stationDragWorld = Offset.zero;
+  double _stationPreviewRotateRad = 0.0;
+  double _lastScaleRotation = 0.0;
+  bool _twoFingerRotating = false;
+  bool _rightMouseRotating = false;
+  Offset? _rightMouseLastPos;
+  bool _lockedWarnedThisGesture = false;
   Size _viewportSize = const Size(600, 500);
+
+  void _warnStationLockedOnce() {
+    if (_lockedWarnedThisGesture) return;
+    _lockedWarnedThisGesture = true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        duration: Duration(seconds: 2),
+        content: Text(
+            'Station verrouillée : déverrouillez-la pour pivoter le nuage de points.'),
+      ),
+    );
+  }
+
+  Future<void> _commitStationRotation() async {
+    final deltaRad = _stationPreviewRotateRad;
+    if (deltaRad.abs() <= 1e-4) {
+      if (_stationPreviewRotateRad != 0.0) {
+        setState(() => _stationPreviewRotateRad = 0.0);
+      }
+      return;
+    }
+    final st = widget.controller.activeStation;
+    setState(() => _stationPreviewRotateRad = 0.0);
+    if (st == null || st.isLocked) return;
+    await widget.controller.moveStationAndPoints(
+      station: st,
+      newX: st.x,
+      newY: st.y,
+      newZ: st.z,
+      newG0Rad: st.g0Orientation + deltaRad,
+    );
+  }
 
   @override
   void didUpdateWidget(covariant TopoCanvasView oldWidget) {
@@ -772,6 +810,58 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
             children: [
               Listener(
                 onPointerSignal: _onPointerSignal,
+                onPointerDown: (event) {
+                  if (!widget.isFacadeMode &&
+                      (event.buttons & kSecondaryMouseButton) != 0) {
+                    _rightMouseRotating = true;
+                    _rightMouseLastPos = event.localPosition;
+                    _lockedWarnedThisGesture = false;
+                    setState(() => _stationPreviewRotateRad = 0.0);
+                  }
+                },
+                onPointerMove: (event) {
+                  if (!_rightMouseRotating || _rightMouseLastPos == null) return;
+                  final st = widget.controller.activeStation;
+                  if (st == null) return;
+                  if (st.isLocked) {
+                    _warnStationLockedOnce();
+                    return;
+                  }
+                  final stPos = _worldToScreen(st.x, st.y, _viewportSize);
+                  final prev = _rightMouseLastPos!;
+                  final curr = event.localPosition;
+                  double d;
+                  if ((curr - stPos).distance > 12.0 &&
+                      (prev - stPos).distance > 12.0) {
+                    final a1 = math.atan2(prev.dy - stPos.dy, prev.dx - stPos.dx);
+                    final a2 = math.atan2(curr.dy - stPos.dy, curr.dx - stPos.dx);
+                    d = a2 - a1;
+                    while (d > math.pi) {
+                      d -= 2 * math.pi;
+                    }
+                    while (d < -math.pi) {
+                      d += 2 * math.pi;
+                    }
+                  } else {
+                    d = (curr.dx - prev.dx) * 0.008;
+                  }
+                  _rightMouseLastPos = curr;
+                  setState(() => _stationPreviewRotateRad += d);
+                },
+                onPointerUp: (_) async {
+                  if (_rightMouseRotating) {
+                    _rightMouseRotating = false;
+                    _rightMouseLastPos = null;
+                    await _commitStationRotation();
+                  }
+                },
+                onPointerCancel: (_) {
+                  if (_rightMouseRotating) {
+                    _rightMouseRotating = false;
+                    _rightMouseLastPos = null;
+                    setState(() => _stationPreviewRotateRad = 0.0);
+                  }
+                },
                 child: MouseRegion(
                   onHover: (event) {
                     setState(() {
@@ -785,12 +875,34 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                     onScaleStart: (_) {
                       _scaleStartPpm = _pixelsPerMeter;
                       _stationDragWorld = Offset.zero;
+                      _lastScaleRotation = 0.0;
+                      _twoFingerRotating = false;
+                      _lockedWarnedThisGesture = false;
                     },
                     onScaleUpdate: (details) {
+                      if (_rightMouseRotating) return;
                       final st = widget.controller.activeStation;
+                      if (!widget.isFacadeMode &&
+                          details.pointerCount >= 2 &&
+                          (_twoFingerRotating ||
+                              details.rotation.abs() > 0.05)) {
+                        _twoFingerRotating = true;
+                        final deltaRot = details.rotation - _lastScaleRotation;
+                        _lastScaleRotation = details.rotation;
+                        if (st != null) {
+                          if (st.isLocked) {
+                            _warnStationLockedOnce();
+                          } else {
+                            setState(() {
+                              _stationPreviewRotateRad += deltaRot;
+                            });
+                          }
+                        }
+                      }
                       if (_moveActiveStationMode &&
                           st != null &&
                           !st.isLocked &&
+                          details.pointerCount == 1 &&
                           (details.scale - 1.0).abs() <= 0.001) {
                         setState(() {
                           _stationDragWorld += Offset(
@@ -812,6 +924,8 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                       });
                     },
                     onScaleEnd: (_) async {
+                      _twoFingerRotating = false;
+                      await _commitStationRotation();
                       final st = widget.controller.activeStation;
                       if (_moveActiveStationMode &&
                           st != null &&
@@ -853,11 +967,36 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                         isSunlight: isSunlight,
                         liveLaserPoint: widget.controller.liveLaserPoint,
                         facadePlane: widget.controller.facadePlane,
+                        stationPreviewRotationRad: _stationPreviewRotateRad,
                       ),
                     ),
                   ),
                 ),
               ),
+              if (_stationPreviewRotateRad.abs() > 1e-4)
+                Positioned(
+                  top: 12,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.black87,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Pivot nuage: ${(_stationPreviewRotateRad * 180 / math.pi).toStringAsFixed(1)}°',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
 
               // Top-left toolbar: Manual editing (Plan 2D) OR Facade setup (Facade)
               Positioned(
