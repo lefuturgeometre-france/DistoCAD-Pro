@@ -78,6 +78,7 @@ pub fn default_coding_rules() -> Vec<CodingRuleDto> {
         // 0 - Dessin libre rapide
         ("LIBRE_LIGNE", "01", "DESSIN_LIBRE", "#FFA726", "none", 0.4, "Ligne libre"),
         ("LIBRE_ARC", "02", "DESSIN_LIBRE", "#29B6F6", "none", 0.4, "Arc libre"),
+        ("REF", "53", "TOPO_REFERENCES", "#FFCA28", "target", 0.4, "Référence / Cible"),
         // 1 - Voirie & Sols
         ("BORD_G", "11", "VOIRIE_BORDURE_G", "#9E9E9E", "none", 0.4, "Bordure Gauche"),
         ("BORD_D", "12", "VOIRIE_BORDURE_D", "#BDBDBD", "none", 0.4, "Bordure Droite"),

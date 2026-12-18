@@ -1168,11 +1168,13 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     pitch_deg = NormalizeTiltAxisDeg(std::asin(sin_pitch) * kRadToDeg);
 
     const double lx = 2.0 * (x * z + w * y);
-    const double ly = 2.0 * (y * z - w * x);
     const double lz = 1.0 - 2.0 * (x * x + y * y);
     hz_deg = std::fmod(std::atan2(lx, lz) * kRadToDeg + 360.0, 360.0);
-    const double sin_el = std::max(-1.0, std::min(1.0, -ly));
-    elev_deg = std::asin(sin_el) * kRadToDeg;
+    // R[1][0] = 2*(x*y + w*z) is the Y-component of local X (the laser axis).
+    // acos(|R[1][0]|) is invariant to roll and gives ~4-9 deg on horizontal
+    // wall shots and ~89 deg on vertical ceiling shots.
+    const double r10 = std::max(-1.0, std::min(1.0, 2.0 * (x * y + w * z)));
+    elev_deg = std::acos(std::abs(r10)) * kRadToDeg;
     return true;
   }
 

@@ -151,6 +151,7 @@ pub fn default_menu_tree() -> Vec<MenuNode> {
             children: vec![
                 object_node("cat_5", "1", "01", "Ligne libre", false, ""),
                 object_node("cat_5", "2", "02", "Arc libre", false, ""),
+                object_node("cat_5", "3", "53", "Référence / Cible", false, ""),
             ],
         },
     ]
@@ -220,5 +221,12 @@ mod tests {
         let (free_code, free_path) = resolve_fast_code(&tree, "0102").expect("0102 resolved");
         assert_eq!(free_code, "0102");
         assert_eq!(free_path, "Géométrie libre > Ligne libre > Ouverture > Ligne droite");
+
+        let (ref_code, ref_path) = resolve_fast_code(&tree, "5342").expect("5342 resolved");
+        assert_eq!(ref_code, "5342");
+        assert_eq!(
+            ref_path,
+            "Géométrie libre > Référence / Cible > Point isolé / Symbole > Ligne droite"
+        );
     }
 }

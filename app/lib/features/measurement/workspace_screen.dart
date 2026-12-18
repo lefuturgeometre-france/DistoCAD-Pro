@@ -283,11 +283,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       );
       return;
     }
+    final upper = code.trim().toUpperCase();
+    final isRefCode = upper == 'REF' || upper.startsWith('53');
     await widget.controller.updateObservationCoding(
       observationId: sel.observationId.toInt(),
       code: code,
       label: _labelCtrl.text.trim(),
-      isReferencePoint: sel.isReferencePoint,
+      isReferencePoint: sel.isReferencePoint || isRefCode,
     );
   }
 

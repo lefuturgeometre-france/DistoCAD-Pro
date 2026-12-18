@@ -888,6 +888,16 @@ class TopoProjectController extends ChangeNotifier {
         .observationId
         .toInt();
 
+    final trimmedCode = code.trim().toUpperCase();
+    if (trimmedCode == 'REF' || trimmedCode.startsWith('53')) {
+      await rust_api.updateObservationCoding(
+        observationId: currentObsId,
+        code: code.trim(),
+        label: label.trim(),
+        isReferencePoint: true,
+      );
+    }
+
     _pushUndo(
       _UndoAction(
         undo: () async {
