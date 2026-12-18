@@ -53,6 +53,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   final Map<String, RoomMetricsDto> _metrics = {};
 
   bool _isPlanSimpleMode = false;
+  bool _smartRoomCaptureMode = true;
+  String _smartWalkDir = 'auto'; // 'auto' | 'cw' | 'ccw'
   bool _is3DView = false;
   double _orbitYaw = 0.65;
   double _orbitPitch = 0.52;
@@ -142,6 +144,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       }
       if (_rooms.isNotEmpty && _selectedRoomId == null) {
         _selectedRoomId = _rooms.first.id;
+        _smartRoomCaptureMode = false;
       }
       if (mounted) setState(() {});
     } catch (_) {}
@@ -170,6 +173,437 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       if (r.id == _selectedRoomId) return r;
     }
     return null;
+  }
+
+  List<(String title, String subtitle, List<SmartRoomWallModel> walls, double errMm)>
+      _buildRoomVariants() {
+    final ox = _guidedOrigin.dx;
+    final oy = _guidedOrigin.dy;
+    final variants =
+        <(String, String, List<SmartRoomWallModel>, double)>[];
+
+    List<SmartRoomWallModel> buildFromEntries(
+        List<_GuidedWallEntry> entries, bool closeLoop) {
+      final out = <SmartRoomWallModel>[];
+      double cx = ox, cy = oy;
+      double headingDeg = 90.0;
+      for (int i = 0; i < entries.length; i++) {
+        if (i > 0) headingDeg += entries[i].angleDeg;
+        final rad = headingDeg * math.pi / 180.0;
+        final nx = cx + entries[i].lengthM * math.sin(rad);
+        final ny = cy + entries[i].lengthM * math.cos(rad);
+        out.add(SmartRoomWallModel(
+          id: 'W${i + 1}',
+          x1: cx,
+          y1: cy,
+          x2: nx,
+          y2: ny,
+          thicknessM: _defaultWallThicknessM,
+          heightStartM: _pendingCeilingHeightM,
+          heightEndM: _pendingCeilingHeightM,
+          isMeasured: true,
+          isLocked: true,
+        ));
+        cx = nx;
+        cy = ny;
+      }
+      if (closeLoop && out.length >= 3) {
+        out.last.x2 = ox;
+        out.last.y2 = oy;
+      }
+      return out;
+    }
+
+    double errOf(List<_GuidedWallEntry> entries) {
+      double cx = ox, cy = oy;
+      double headingDeg = 90.0;
+      for (int i = 0; i < entries.length; i++) {
+        if (i > 0) headingDeg += entries[i].angleDeg;
+        final rad = headingDeg * math.pi / 180.0;
+        cx += entries[i].lengthM * math.sin(rad);
+        cy += entries[i].lengthM * math.cos(rad);
+      }
+      return math.sqrt((cx - ox) * (cx - ox) + (cy - oy) * (cy - oy)) * 1000.0;
+    }
+
+    if (_guidedEntries.length == 2) {
+      final l1 = _guidedEntries[0].lengthM;
+      final l2 = _guidedEntries[1].lengthM;
+      final sign = _guidedEntries[1].angleDeg < 0 ? -1.0 : 1.0;
+      List<SmartRoomWallModel> makeRect(double s) {
+        final e = [
+          _GuidedWallEntry(lengthM: l1, angleDeg: 0.0),
+          _GuidedWallEntry(lengthM: l2, angleDeg: 90.0 * s),
+          _GuidedWallEntry(lengthM: l1, angleDeg: 90.0 * s),
+          _GuidedWallEntry(lengthM: l2, angleDeg: 90.0 * s),
+        ];
+        return buildFromEntries(e, true);
+      }
+
+      variants.add((
+        'Rectangle (${sign > 0 ? "Horaire" : "Anti-horaire"})',
+        '4 murs calculés à partir de 2 mesures (${l1.toStringAsFixed(2)} × ${l2.toStringAsFixed(2)} m)',
+        makeRect(sign),
+        0.0,
+      ));
+      variants.add((
+        'Rectangle inversé (${sign > 0 ? "Anti-horaire" : "Horaire"})',
+        'Sens opposé (${l1.toStringAsFixed(2)} × ${l2.toStringAsFixed(2)} m)',
+        makeRect(-sign),
+        0.0,
+      ));
+    } else if (_guidedEntries.length >= 3) {
+      double snap90(double a) {
+        if (a >= 40 && a <= 140) return 90.0;
+        if (a <= -40 && a >= -140) return -90.0;
+        if (a.abs() > 140) return 180.0;
+        return 0.0;
+      }
+
+      final ortho = _guidedEntries
+          .asMap()
+          .entries
+          .map((e) => _GuidedWallEntry(
+                lengthM: e.value.lengthM,
+                angleDeg: e.key == 0 ? 0.0 : snap90(e.value.angleDeg),
+              ))
+          .toList();
+      variants.add((
+        'Variante 1 — Orthogonalisée (90°)',
+        'Angles droits détectés et fermeture automatique',
+        buildFromEntries(ortho, true),
+        errOf(ortho),
+      ));
+
+      final inverted = ortho
+          .asMap()
+          .entries
+          .map((e) => _GuidedWallEntry(
+                lengthM: e.value.lengthM,
+                angleDeg: e.key == 0 ? 0.0 : -e.value.angleDeg,
+              ))
+          .toList();
+      variants.add((
+        'Variante 2 — Sens inversé',
+        'Symétrie (virages gauche ↔ droite inversés)',
+        buildFromEntries(inverted, true),
+        errOf(inverted),
+      ));
+
+      variants.add((
+        'Variante 3 — Angles bruts DISTO',
+        'Angles exacts mesurés sans redressement à 90°',
+        buildFromEntries(_guidedEntries, true),
+        errOf(_guidedEntries),
+      ));
+    }
+    return variants;
+  }
+
+  Future<void> _commitSmartRoomVariant(
+      List<SmartRoomWallModel> walls, double errMm) async {
+    final survey = widget.controller.activeSurvey;
+    if (survey == null || walls.length < 3) return;
+    final room = SmartRoomModel(
+      id: 'SR_${DateTime.now().millisecondsSinceEpoch}',
+      surveyId: survey.id.toInt(),
+      name: 'Pièce ${_rooms.length + 1}',
+      layerType: 'smart_room',
+      ceilingHeightM: _pendingCeilingHeightM,
+      walls: walls,
+      closureErrorMm: errMm,
+    );
+    setState(() {
+      _rooms.add(room);
+      _selectedRoomId = room.id;
+      _selectedWallIndex = 0;
+      _smartRoomCaptureMode = false;
+    });
+    await _saveRoom(room);
+  }
+
+  Future<void> _showRoomVariantsSheet() async {
+    final variants = _buildRoomVariants();
+    if (variants.isEmpty) return;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Choisir le tracé de la pièce (${variants.length} propositions)',
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: variants.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (ctx, i) {
+                    final (title, sub, walls, errMm) = variants[i];
+                    final tmpRoom = SmartRoomModel(
+                      id: 'V$i',
+                      surveyId: 0,
+                      name: title,
+                      walls: walls,
+                    );
+                    return Card(
+                      child: InkWell(
+                        onTap: () async {
+                          Navigator.pop(ctx);
+                          await _commitSmartRoomVariant(walls, errMm);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 88,
+                                height: 72,
+                                child: CustomPaint(
+                                  painter: _VariantMiniPainter(
+                                    room: tmpRoom,
+                                    dark: Theme.of(ctx).brightness ==
+                                        Brightness.dark,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(title,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.bold)),
+                                    Text(sub,
+                                        style: const TextStyle(fontSize: 11.5)),
+                                    Text(
+                                      '${walls.length} murs • Écart: ${errMm.toStringAsFixed(0)} mm',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: errMm <= 50
+                                            ? Colors.green
+                                            : Colors.orange,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.check_circle_outline),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSmartRoomCaptureScreen(BuildContext context) {
+    final settings = SettingsService.instance;
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.vertical_align_top, size: 18),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Hauteur sous plafond : ${_pendingCeilingHeightM.toStringAsFixed(2)} m',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final ctrl = TextEditingController(
+                            text: _pendingCeilingHeightM.toStringAsFixed(2));
+                        await showDialog(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Hauteur sous plafond (m)'),
+                            content: TextField(
+                              controller: ctrl,
+                              autofocus: true,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                            ),
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(ctx),
+                                  child: const Text('Annuler')),
+                              FilledButton(
+                                onPressed: () {
+                                  final v = double.tryParse(
+                                      ctrl.text.replaceAll(',', '.'));
+                                  if (v != null && v > 0.5) {
+                                    setState(
+                                        () => _pendingCeilingHeightM = v);
+                                  }
+                                  Navigator.pop(ctx);
+                                },
+                                child: const Text('OK'),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                      child: const Text('Modifier'),
+                    ),
+                  ],
+                ),
+                const Text(
+                  'Visez le plafond à tout moment avec le DISTO pour la mesurer automatiquement.',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: 'auto', label: Text('Auto (DISTO)')),
+                    ButtonSegment(value: 'cw', label: Text('Horaire ↱')),
+                    ButtonSegment(value: 'ccw', label: Text('Anti-hor. ↰')),
+                  ],
+                  selected: {_smartWalkDir},
+                  onSelectionChanged: (s) =>
+                      setState(() => _smartWalkDir = s.first),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Prochaine visée : ${_liveDirectionBadge()}  •  Hz=${widget.hardware.latestTelemetry.hzDeg.toStringAsFixed(1)}°  V=${widget.hardware.latestTelemetry.vDeg.toStringAsFixed(1)}°',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Mesures capturées (${_guidedEntries.length}) — min. 2 pour dessiner',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+            if (_rooms.isNotEmpty)
+              TextButton.icon(
+                onPressed: () =>
+                    setState(() => _smartRoomCaptureMode = false),
+                icon: const Icon(Icons.map_outlined, size: 16),
+                label: const Text('Voir le plan'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (_guidedEntries.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Text(
+                'Prenez vos mesures mur par mur dans le sens horaire ou anti-horaire avec le DISTO (2 mesures minimum suffisent).\n\nLe logiciel liste chaque mesure et le sens détecté avant de calculer les variantes de la pièce.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          )
+        else
+          for (int i = 0; i < _guidedEntries.length; i++)
+            Card(
+              color: _remeasureGuidedIndex == i
+                  ? Theme.of(context).colorScheme.primaryContainer
+                  : null,
+              child: ListTile(
+                leading: CircleAvatar(
+                  radius: 15,
+                  child: Text('${i + 1}', style: const TextStyle(fontSize: 12)),
+                ),
+                title: Text(
+                  settings.formatLength(_guidedEntries[i].lengthM),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      _turnLabel(i, _guidedEntries[i].angleDeg),
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    onPressed: i == 0
+                        ? null
+                        : () => setState(() {
+                              _guidedEntries[i].angleDeg =
+                                  _cycleTurnAngle(_guidedEntries[i].angleDeg);
+                            }),
+                  ),
+                ),
+                trailing: Wrap(
+                  spacing: 0,
+                  children: [
+                    IconButton(
+                      tooltip: 'Re-mesurer au DISTO',
+                      icon: const Icon(Icons.radar, size: 18),
+                      onPressed: () async {
+                        setState(() => _remeasureGuidedIndex = i);
+                        try {
+                          await widget.hardware.triggerSingleMeasurement();
+                        } catch (_) {}
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'Monter',
+                      icon: const Icon(Icons.arrow_upward, size: 18),
+                      onPressed: i == 0
+                          ? null
+                          : () => setState(() {
+                                final item = _guidedEntries.removeAt(i);
+                                _guidedEntries.insert(i - 1, item);
+                              }),
+                    ),
+                    IconButton(
+                      tooltip: 'Descendre',
+                      icon: const Icon(Icons.arrow_downward, size: 18),
+                      onPressed: i == _guidedEntries.length - 1
+                          ? null
+                          : () => setState(() {
+                                final item = _guidedEntries.removeAt(i);
+                                _guidedEntries.insert(i + 1, item);
+                              }),
+                    ),
+                    IconButton(
+                      tooltip: 'Supprimer',
+                      icon: const Icon(Icons.delete_outline,
+                          size: 18, color: Colors.redAccent),
+                      onPressed: () =>
+                          setState(() => _guidedEntries.removeAt(i)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+      ],
+    );
   }
 
   (List<SmartRoomWallModel>, double) _computeGuidedPreview() {
@@ -219,16 +653,34 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   }
 
   double _classifySmartRoomTurnDeg(double deltaHzDeg) {
+    if (_smartWalkDir == 'cw') return 90.0;
+    if (_smartWalkDir == 'ccw') return -90.0;
     if (widget.hardware.status.dst360Attached) return deltaHzDeg;
-    if (deltaHzDeg >= 45.0 && deltaHzDeg <= 135.0) return 90.0;
-    if (deltaHzDeg <= -45.0 && deltaHzDeg >= -135.0) return -90.0;
-    if (deltaHzDeg.abs() > 135.0) return 180.0;
+    if (deltaHzDeg >= 40.0 && deltaHzDeg <= 140.0) return 90.0;
+    if (deltaHzDeg <= -40.0 && deltaHzDeg >= -140.0) return -90.0;
+    if (deltaHzDeg.abs() > 140.0) return 180.0;
     return 0.0;
+  }
+
+  String _turnLabel(int index, double angleDeg) {
+    if (index == 0) return 'Départ';
+    if ((angleDeg - 90.0).abs() < 15.0) return '↱ Droite (+90°)';
+    if ((angleDeg + 90.0).abs() < 15.0) return '↰ Gauche (-90°)';
+    if (angleDeg.abs() < 15.0) return '↑ Tout droit (0°)';
+    if ((angleDeg.abs() - 180.0).abs() < 15.0) return '↺ Inversé (180°)';
+    return '${angleDeg >= 0 ? "+" : ""}${angleDeg.toStringAsFixed(0)}°';
+  }
+
+  double _cycleTurnAngle(double current) {
+    if ((current - 90.0).abs() < 15.0) return -90.0;
+    if ((current + 90.0).abs() < 15.0) return 0.0;
+    if (current.abs() < 15.0) return 180.0;
+    return 90.0;
   }
 
   String _liveDirectionBadge() {
     final t = widget.hardware.latestTelemetry;
-    if ((90.0 - t.vDeg).abs() >= 45.0) return '⭡ Plafond détecté';
+    if ((90.0 - t.vDeg).abs() >= 40.0) return '⭡ Plafond détecté';
     if (_guidedEntries.isEmpty || _lastGuidedHz == null) {
       return '→ Premier mur';
     }
@@ -288,8 +740,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   Future<void> _onDistoShot(RawDistoMeasurement m) async {
     if (!mounted || m.slopeDistM <= 0 || _modalHandlesDisto) return;
 
-    // 1. Vertical ceiling shot detection (elevation >= 45° from horizontal)
-    final isVertical = (90.0 - m.vDeg).abs() >= 45.0;
+    // 1. Vertical ceiling shot detection (elevation >= 40° from horizontal)
+    final isVertical = (90.0 - m.vDeg).abs() >= 40.0;
     if (isVertical) {
       await _applyCeilingHeight(m.slopeDistM);
       return;
@@ -308,6 +760,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
     if (!_isPlanSimpleMode) {
       setState(() {
+        _smartRoomCaptureMode = true;
         if (_remeasureGuidedIndex != null &&
             _remeasureGuidedIndex! < _guidedEntries.length) {
           _guidedEntries[_remeasureGuidedIndex!].lengthM = dist;
@@ -419,43 +872,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     return true;
   }
 
-  Future<void> _finalizeGuidedRoom() async {
-    final survey = widget.controller.activeSurvey;
-    if (survey == null || _guidedEntries.length < 3) return;
-    final (previewWalls, errMm) = _computeGuidedPreview();
-    if (previewWalls.length < 3) return;
 
-    final closed = [
-      for (int i = 0; i < previewWalls.length; i++)
-        SmartRoomWallModel(
-          id: 'W${i + 1}',
-          x1: previewWalls[i].x1,
-          y1: previewWalls[i].y1,
-          x2: i + 1 == previewWalls.length
-              ? previewWalls.first.x1
-              : previewWalls[i].x2,
-          y2: i + 1 == previewWalls.length
-              ? previewWalls.first.y1
-              : previewWalls[i].y2,
-          isMeasured: true,
-        ),
-    ];
-
-    final room = SmartRoomModel(
-      id: 'SR_${DateTime.now().millisecondsSinceEpoch}',
-      surveyId: survey.id.toInt(),
-      name: 'Pièce ${_rooms.length + 1}',
-      layerType: 'smart_room',
-      ceilingHeightM: _pendingCeilingHeightM,
-      walls: closed,
-      closureErrorMm: errMm,
-    );
-    _rooms.add(room);
-    _selectedRoomId = room.id;
-    _selectedWallIndex = 0;
-    _guidedEntries.clear();
-    await _saveRoom(room);
-  }
 
   Future<void> _finalizeSketchRoom() async {
     final survey = widget.controller.activeSurvey;
@@ -1945,6 +2362,19 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   icon: const Icon(Icons.analytics_outlined, size: 16),
                   label: const Text('Métrés'),
                 ),
+                if (!_isPlanSimpleMode)
+                  FilledButton.tonalIcon(
+                    onPressed: () => setState(
+                        () => _smartRoomCaptureMode = !_smartRoomCaptureMode),
+                    icon: Icon(
+                        _smartRoomCaptureMode
+                            ? Icons.map_outlined
+                            : Icons.straighten,
+                        size: 16),
+                    label: Text(_smartRoomCaptureMode
+                        ? 'Plan'
+                        : 'Mesures (${_guidedEntries.length})'),
+                  ),
                 OutlinedButton.icon(
                   onPressed: _showImportFromSurveyDialog,
                   icon: const Icon(Icons.merge_type, size: 15),
@@ -2140,9 +2570,11 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             ),
           ),
 
-        // 100% Full-Screen Interactive Floorplan Canvas (ClipRect prevents bleeding over toolbars!)
+        // Capture List Mode (Smart Room) OR Full-Screen 2D/3D Canvas
         Expanded(
-          child: ClipRect(
+          child: (!_isPlanSimpleMode && _smartRoomCaptureMode)
+              ? _buildSmartRoomCaptureScreen(context)
+              : ClipRect(
             child: LayoutBuilder(
               builder: (ctx, box) => Listener(
               onPointerSignal: _onPointerSignal,
@@ -2180,7 +2612,9 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                             painter: SmartRoomPainter(
                               rooms: _rooms,
                               metricsByRoom: _metrics,
-                              guidedPreviewWalls: guidedWalls,
+                              guidedPreviewWalls: (!_isPlanSimpleMode && !_smartRoomCaptureMode)
+                                  ? const []
+                                  : guidedWalls,
                               guidedClosureErrMm: guidedErrMm,
                               nextPreviewHeadingDeg: !_isPlanSimpleMode
                                   ? _computeNextPreviewHeading()
@@ -2250,11 +2684,14 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                       icon: const Icon(Icons.undo, size: 18),
                     ),
                   ],
-                  if (!_isPlanSimpleMode && _guidedEntries.length >= 3) ...[
+                  if (!_isPlanSimpleMode && _guidedEntries.length >= 2) ...[
                     const SizedBox(width: 6),
-                    FilledButton.tonal(
-                      onPressed: _finalizeGuidedRoom,
-                      child: const Text('Fermer pièce'),
+                    FilledButton.tonalIcon(
+                      onPressed: _showRoomVariantsSheet,
+                      icon: const Icon(Icons.auto_fix_high, size: 17),
+                      label: Text(_smartRoomCaptureMode
+                          ? 'Dessiner (${_guidedEntries.length})'
+                          : 'Redessiner'),
                     ),
                   ],
                   if (_isPlanSimpleMode && _sketchVertices.length >= 3) ...[
@@ -2273,4 +2710,58 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     ),
     );
   }
+}
+
+class _VariantMiniPainter extends CustomPainter {
+  final SmartRoomModel room;
+  final bool dark;
+
+  _VariantMiniPainter({required this.room, required this.dark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (room.walls.isEmpty) return;
+    double minX = double.infinity,
+        maxX = -double.infinity,
+        minY = double.infinity,
+        maxY = -double.infinity;
+    for (final w in room.walls) {
+      minX = math.min(minX, math.min(w.x1, w.x2));
+      maxX = math.max(maxX, math.max(w.x1, w.x2));
+      minY = math.min(minY, math.min(w.y1, w.y2));
+      maxY = math.max(maxY, math.max(w.y1, w.y2));
+    }
+    final spanX = math.max(0.5, maxX - minX);
+    final spanY = math.max(0.5, maxY - minY);
+    final sc = math.min((size.width - 12) / spanX, (size.height - 12) / spanY);
+    final cx = (minX + maxX) / 2;
+    final cy = (minY + maxY) / 2;
+    Offset pt(double x, double y) => Offset(
+          size.width / 2 + (x - cx) * sc,
+          size.height / 2 - (y - cy) * sc,
+        );
+
+    final path = Path();
+    for (int i = 0; i < room.walls.length; i++) {
+      final p1 = pt(room.walls[i].x1, room.walls[i].y1);
+      if (i == 0) path.moveTo(p1.dx, p1.dy);
+      final p2 = pt(room.walls[i].x2, room.walls[i].y2);
+      path.lineTo(p2.dx, p2.dy);
+    }
+    path.close();
+    canvas.drawPath(
+      path,
+      Paint()..color = Colors.cyan.withValues(alpha: 0.20),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = dark ? Colors.cyanAccent : Colors.blue.shade800
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _VariantMiniPainter old) => false;
 }

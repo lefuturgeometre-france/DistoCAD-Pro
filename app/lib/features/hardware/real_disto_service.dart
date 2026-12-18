@@ -106,10 +106,12 @@ class RealDistoService extends DistoHardwareService {
         dst360Attached: dst360,
       );
       if (connected && (_lastConnectedMac ?? '').isNotEmpty) {
+        _reconnectTimer?.cancel();
+        _reconnectTimer = null;
         SettingsService.instance.saveDistoDevice(
           _status.deviceName,
           _lastConnectedMac!,
-          makeDefault: SettingsService.instance.savedDevices.isEmpty,
+          makeDefault: true,
         );
       }
       if (!connected) {
@@ -122,6 +124,9 @@ class RealDistoService extends DistoHardwareService {
           tiltValid: false,
           tiltSource: DistoTiltSource.none,
         );
+        if (!_userDisconnected && (_lastConnectedMac ?? '').isNotEmpty) {
+          _scheduleReconnect();
+        }
       }
       _connStateCtrl.add(state);
       _telemetryCtrl.add(_telemetry);
@@ -222,6 +227,8 @@ class RealDistoService extends DistoHardwareService {
   }
 
   Timer? _trackingTimer;
+  Timer? _reconnectTimer;
+  bool _userDisconnected = false;
   bool _isMeasurementInFlight = false;
   DateTime? _inFlightStartedAt;
   bool _measurementRequestedByLoop = false;
@@ -312,12 +319,34 @@ class RealDistoService extends DistoHardwareService {
 
   Future<void> connectToAddress(String address) => connect(address);
 
+  void _scheduleReconnect() {
+    if (_userDisconnected || (_lastConnectedMac ?? '').isEmpty) return;
+    if (_reconnectTimer?.isActive ?? false) return;
+    DiagnosticsService.instance.log(
+      'BLE',
+      'Reconnexion automatique planifiée vers $_lastConnectedMac...',
+    );
+    _reconnectTimer = Timer.periodic(const Duration(seconds: 4), (t) {
+      if (_userDisconnected ||
+          _status.isConnected ||
+          (_lastConnectedMac ?? '').isEmpty) {
+        t.cancel();
+        _reconnectTimer = null;
+        return;
+      }
+      if (_status.connectionState != DistoConnectionState.connecting) {
+        connect(_lastConnectedMac);
+      }
+    });
+  }
+
   @override
   Future<void> connect([String? deviceId]) async {
     if (deviceId == null || deviceId.isEmpty) {
       await startScan();
       return;
     }
+    _userDisconnected = false;
     _isScanning = false;
     _lastConnectedMac = deviceId;
     _status = _status.copyWith(connectionState: DistoConnectionState.connecting);
@@ -329,23 +358,32 @@ class RealDistoService extends DistoHardwareService {
     } on PlatformException catch (e) {
       _status = _status.copyWith(
         isConnected: false,
-        connectionState: DistoConnectionState.disconnected,
+        connectionState: _userDisconnected
+            ? DistoConnectionState.disconnected
+            : DistoConnectionState.reconnecting,
       );
-      _connStateCtrl.add(DistoConnectionState.disconnected);
+      _connStateCtrl.add(_status.connectionState);
       DiagnosticsService.instance
           .log('BLE_ERR', 'Connexion échouée (${e.code}): ${e.message}');
       notifyListeners();
+      if (!_userDisconnected) {
+        _scheduleReconnect();
+      }
     }
   }
 
   @override
   Future<void> disconnect() async {
+    _userDisconnected = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _trackingTimer?.cancel();
     _trackingTimer = null;
     _isMeasurementInFlight = false;
     _connStateCtrl.add(DistoConnectionState.disconnected);
     _status = _status.copyWith(
       isConnected: false,
+      connectionState: DistoConnectionState.disconnected,
       dst360Attached: false,
       bubbleLevelOk: false,
     );
@@ -526,6 +564,7 @@ class RealDistoService extends DistoHardwareService {
   @override
   void dispose() {
     _trackingTimer?.cancel();
+    _reconnectTimer?.cancel();
     _sub?.cancel();
     _scanCtrl.close();
     _connStateCtrl.close();

@@ -58,7 +58,7 @@ class SettingsService extends ChangeNotifier {
 
   // 2. Appareils & Connexion Auto
   List<SavedDistoDevice> savedDevices = [];
-  bool autoConnectOnStartup = false;
+  bool autoConnectOnStartup = true;
 
   // 3. Unités & Précision
   LengthUnit lengthUnit = LengthUnit.m;
@@ -106,7 +106,7 @@ class SettingsService extends ChangeNotifier {
             .map(SavedDistoDevice.fromJson)
             .where((d) => d.mac.isNotEmpty)
             .toList();
-        autoConnectOnStartup = map['autoConnectOnStartup'] as bool? ?? false;
+        autoConnectOnStartup = map['autoConnectOnStartup'] as bool? ?? true;
         lengthUnit = _parseLengthUnit(map['lengthUnit'] as String?);
         decimals = ((map['decimals'] as num?)?.toInt() ?? 3).clamp(2, 3);
         areaUnit = _parseAreaUnit(map['areaUnit'] as String?);

@@ -816,7 +816,7 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
                 if (valid_dist) {
                   self->last_dist_m_ = static_cast<double>(dist_m);
                 }
-                if (valid_incl) {
+                if (valid_incl && !self->has_quat_yaw_) {
                   self->last_v_deg_ = zenith_v_deg;
                 }
                 if (valid_dir) {

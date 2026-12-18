@@ -44,7 +44,10 @@ class _DistoCadAppState extends State<DistoCadApp> {
   void initState() {
     super.initState();
     _controller.initialize();
-    final defaultDev = _settings.defaultDevice;
+    final defaultDev = _settings.defaultDevice ??
+        (_settings.savedDevices.isNotEmpty
+            ? _settings.savedDevices.first
+            : null);
     if (_settings.autoConnectOnStartup && defaultDev != null) {
       _useRealHardware = true;
       Future.microtask(() async {

@@ -563,7 +563,7 @@ class LeicaDistoPlugin(
                     if (dist.isFinite() && dist > 0.0 && dist < 1000.0) {
                         lastDistM = dist
                     }
-                    if (incl.isFinite() && kotlin.math.abs(incl) < 1000.0) {
+                    if (incl.isFinite() && kotlin.math.abs(incl) < 1000.0 && !hasQuatYaw) {
                         val inclDeg = if (inclUnit == 0) incl * RAD_TO_DEG else incl
                         // IMU_BASIC inclination is 0°-centered elevation; convert to zenithal V (90° = horizontal).
                         lastVDeg = 90.0 - inclDeg
