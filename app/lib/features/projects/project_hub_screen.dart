@@ -124,8 +124,8 @@ class _ProjectHubScreenState extends State<ProjectHubScreen>
     );
   }
 
-  Future<String?> _askCaption() async {
-    final ctrl = TextEditingController();
+  Future<String?> _askCaption({String initial = ''}) async {
+    final ctrl = TextEditingController(text: initial);
     final res = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -493,6 +493,23 @@ class _ProjectHubScreenState extends State<ProjectHubScreen>
                                               ),
                                             ),
                                             IconButton(
+                                              tooltip: 'Renommer',
+                                              icon: const Icon(
+                                                Icons.edit_outlined,
+                                                size: 16,
+                                              ),
+                                              onPressed: () async {
+                                                final next =
+                                                    await _askCaption(
+                                                        initial: ph.caption);
+                                                if (next != null) {
+                                                  await widget.controller
+                                                      .renamePhoto(ph, next);
+                                                }
+                                              },
+                                            ),
+                                            IconButton(
+                                              tooltip: 'Supprimer',
                                               icon: const Icon(
                                                 Icons.delete_outline,
                                                 size: 16,

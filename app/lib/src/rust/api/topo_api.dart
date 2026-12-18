@@ -93,6 +93,14 @@ Future<ProjectPhotoDto> addProjectPhoto({
 Future<void> deleteProjectPhoto({required PlatformInt64 photoId}) =>
     RustLib.instance.api.crateApiTopoApiDeleteProjectPhoto(photoId: photoId);
 
+Future<void> updateProjectPhotoCaption({
+  required PlatformInt64 photoId,
+  required String caption,
+}) => RustLib.instance.api.crateApiTopoApiUpdateProjectPhotoCaption(
+  photoId: photoId,
+  caption: caption,
+);
+
 Future<List<ProjectNoteDto>> listProjectNotes({
   required PlatformInt64 projectId,
 }) =>

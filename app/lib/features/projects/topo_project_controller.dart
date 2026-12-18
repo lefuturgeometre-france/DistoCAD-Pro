@@ -691,6 +691,14 @@ class TopoProjectController extends ChangeNotifier {
     await _refreshProjectHub();
   }
 
+  Future<void> renamePhoto(ProjectPhotoDto photo, String newCaption) async {
+    await rust_api.updateProjectPhotoCaption(
+      photoId: photo.id,
+      caption: newCaption.trim(),
+    );
+    await _refreshProjectHub();
+  }
+
   Future<void> addNote(String title, String content) async {
     final project = _activeProject;
     if (project == null) return;

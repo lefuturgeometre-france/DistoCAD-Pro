@@ -31,7 +31,12 @@ enum PlanSimpleTool {
 class _GuidedWallEntry {
   double lengthM;
   double angleDeg;
-  _GuidedWallEntry({required this.lengthM, required this.angleDeg});
+  bool isCeiling;
+  _GuidedWallEntry({
+    required this.lengthM,
+    required this.angleDeg,
+    this.isCeiling = false,
+  });
 }
 
 class SmartRoomView extends StatefulWidget {
@@ -226,10 +231,16 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       return math.sqrt((cx - ox) * (cx - ox) + (cy - oy) * (cy - oy)) * 1000.0;
     }
 
-    if (_guidedEntries.length == 2) {
-      final l1 = _guidedEntries[0].lengthM;
-      final l2 = _guidedEntries[1].lengthM;
-      final sign = _guidedEntries[1].angleDeg < 0 ? -1.0 : 1.0;
+    final wallEntries = _guidedEntries.where((e) => !e.isCeiling).toList();
+    final ceilingEntries = _guidedEntries.where((e) => e.isCeiling).toList();
+    final ceilingH = ceilingEntries.isNotEmpty
+        ? ceilingEntries.last.lengthM
+        : _pendingCeilingHeightM;
+
+    if (wallEntries.length == 2) {
+      final l1 = wallEntries[0].lengthM;
+      final l2 = wallEntries[1].lengthM;
+      final sign = wallEntries[1].angleDeg < 0 ? -1.0 : 1.0;
       List<SmartRoomWallModel> makeRect(double s) {
         final e = [
           _GuidedWallEntry(lengthM: l1, angleDeg: 0.0),
@@ -237,7 +248,11 @@ class _SmartRoomViewState extends State<SmartRoomView> {
           _GuidedWallEntry(lengthM: l1, angleDeg: 90.0 * s),
           _GuidedWallEntry(lengthM: l2, angleDeg: 90.0 * s),
         ];
-        return buildFromEntries(e, true);
+        return buildFromEntries(e, true)
+            .map((w) => w
+              ..heightStartM = ceilingH
+              ..heightEndM = ceilingH)
+            .toList();
       }
 
       variants.add((
@@ -252,7 +267,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         makeRect(-sign),
         0.0,
       ));
-    } else if (_guidedEntries.length >= 3) {
+    } else if (wallEntries.length >= 3) {
       double snap90(double a) {
         if (a >= 40 && a <= 140) return 90.0;
         if (a <= -40 && a >= -140) return -90.0;
@@ -260,7 +275,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         return 0.0;
       }
 
-      final ortho = _guidedEntries
+      final ortho = wallEntries
           .asMap()
           .entries
           .map((e) => _GuidedWallEntry(
@@ -293,8 +308,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       variants.add((
         'Variante 3 — Angles bruts DISTO',
         'Angles exacts mesurés sans redressement à 90°',
-        buildFromEntries(_guidedEntries, true),
-        errOf(_guidedEntries),
+        buildFromEntries(wallEntries, true),
+        errOf(wallEntries),
       ));
     }
     return variants;
@@ -547,15 +562,23 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                   child: ActionChip(
                     visualDensity: VisualDensity.compact,
                     label: Text(
-                      _turnLabel(i, _guidedEntries[i].angleDeg),
+                      _guidedEntries[i].isCeiling
+                          ? '⭡ Hauteur plafond'
+                          : _turnLabel(i, _guidedEntries[i].angleDeg),
                       style: const TextStyle(fontSize: 11),
                     ),
-                    onPressed: i == 0
-                        ? null
-                        : () => setState(() {
-                              _guidedEntries[i].angleDeg =
-                                  _cycleTurnAngle(_guidedEntries[i].angleDeg);
-                            }),
+                    onPressed: () => setState(() {
+                      final cur = _guidedEntries[i];
+                      if (cur.isCeiling) {
+                        cur.isCeiling = false;
+                        cur.angleDeg = 90.0;
+                      } else if ((cur.angleDeg.abs() - 180.0).abs() < 15.0) {
+                        cur.isCeiling = true;
+                        _pendingCeilingHeightM = cur.lengthM;
+                      } else {
+                        cur.angleDeg = _cycleTurnAngle(cur.angleDeg);
+                      }
+                    }),
                   ),
                 ),
                 trailing: Wrap(
@@ -703,7 +726,6 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   }
 
   Future<void> _applyCeilingHeight(double heightM) async {
-    final prevH = _selectedRoom?.ceilingHeightM ?? _pendingCeilingHeightM;
     setState(() {
       _pendingCeilingHeightM = heightM;
       if (_selectedRoom != null) {
@@ -713,28 +735,6 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     if (_selectedRoom != null) {
       await _saveRoom(_selectedRoom!);
     }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Hauteur sous plafond détectée : ${heightM.toStringAsFixed(2)} m — Appliquée',
-        ),
-        action: SnackBarAction(
-          label: 'Annuler',
-          onPressed: () async {
-            setState(() {
-              _pendingCeilingHeightM = prevH;
-              if (_selectedRoom != null) {
-                _selectedRoom!.ceilingHeightM = prevH;
-              }
-            });
-            if (_selectedRoom != null) {
-              await _saveRoom(_selectedRoom!);
-            }
-          },
-        ),
-      ),
-    );
   }
 
   Future<void> _onDistoShot(RawDistoMeasurement m) async {
@@ -743,6 +743,24 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     // 1. Vertical ceiling shot detection (elevation >= 40° from horizontal)
     final isVertical = (90.0 - m.vDeg).abs() >= 40.0;
     if (isVertical) {
+      if (!_isPlanSimpleMode) {
+        setState(() {
+          _smartRoomCaptureMode = true;
+          _pendingCeilingHeightM = m.slopeDistM;
+          if (_remeasureGuidedIndex != null &&
+              _remeasureGuidedIndex! < _guidedEntries.length) {
+            _guidedEntries[_remeasureGuidedIndex!].lengthM = m.slopeDistM;
+            _guidedEntries[_remeasureGuidedIndex!].isCeiling = true;
+            _remeasureGuidedIndex = null;
+          } else {
+            _guidedEntries.add(_GuidedWallEntry(
+              lengthM: m.slopeDistM,
+              angleDeg: 0.0,
+              isCeiling: true,
+            ));
+          }
+        });
+      }
       await _applyCeilingHeight(m.slopeDistM);
       return;
     }
@@ -1073,55 +1091,77 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     final survey = widget.controller.activeSurvey;
     if (survey == null) return;
     final ctrl = TextEditingController();
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Ajouter une note libre sur le plan'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Texte (ex: placard 116x61 ep6)',
+    _modalHandlesDisto = true;
+    final sub = widget.hardware.measurementStream.listen((m) {
+      if (m.slopeDistM > 0) {
+        final token = '${m.slopeDistM.toStringAsFixed(3)} m';
+        final cur = ctrl.text.trim();
+        ctrl.text = cur.isEmpty ? token : '$cur $token';
+      }
+    });
+    try {
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Ajouter une note libre sur le plan'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Texte (ex: placard 116x61) — mesure DISTO acceptée',
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Annuler')),
-          FilledButton(
-            onPressed: () async {
-              final txt = ctrl.text.trim();
-              if (txt.isNotEmpty) {
-                SmartRoomModel target;
-                if (_selectedRoom != null) {
-                  target = _selectedRoom!;
-                } else if (_rooms.isNotEmpty) {
-                  target = _rooms.first;
-                } else {
-                  target = SmartRoomModel(
-                    id: 'NOTES_${DateTime.now().millisecondsSinceEpoch}',
-                    surveyId: survey.id.toInt(),
-                    name: 'Notes',
-                    layerType: 'plan_simple',
-                  );
-                  _rooms.add(target);
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Annuler')),
+            OutlinedButton.icon(
+              onPressed: () async {
+                try {
+                  await widget.hardware.triggerSingleMeasurement();
+                } catch (_) {}
+              },
+              icon: const Icon(Icons.radar, size: 16),
+              label: const Text('DISTO'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final txt = ctrl.text.trim();
+                if (txt.isNotEmpty) {
+                  SmartRoomModel target;
+                  if (_selectedRoom != null) {
+                    target = _selectedRoom!;
+                  } else if (_rooms.isNotEmpty) {
+                    target = _rooms.first;
+                  } else {
+                    target = SmartRoomModel(
+                      id: 'NOTES_${DateTime.now().millisecondsSinceEpoch}',
+                      surveyId: survey.id.toInt(),
+                      name: 'Notes',
+                      layerType: 'plan_simple',
+                    );
+                    _rooms.add(target);
+                  }
+                  target.freeNotes.add(SmartRoomFreeNoteModel(
+                    id: 'N_${DateTime.now().millisecondsSinceEpoch}',
+                    x: worldPos.dx,
+                    y: worldPos.dy,
+                    text: txt,
+                  ));
+                  setState(() => _planTool = PlanSimpleTool.select);
+                  await _saveRoom(target);
                 }
-                target.freeNotes.add(SmartRoomFreeNoteModel(
-                  id: 'N_${DateTime.now().millisecondsSinceEpoch}',
-                  x: worldPos.dx,
-                  y: worldPos.dy,
-                  text: txt,
-                ));
-                setState(() => _planTool = PlanSimpleTool.select);
-                await _saveRoom(target);
-              }
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Placer'),
-          ),
-        ],
-      ),
-    );
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Placer'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      await sub.cancel();
+      _modalHandlesDisto = false;
+    }
   }
 
   (String, int, int)? _findOpeningAt(Offset w) {
@@ -2684,13 +2724,14 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                       icon: const Icon(Icons.undo, size: 18),
                     ),
                   ],
-                  if (!_isPlanSimpleMode && _guidedEntries.length >= 2) ...[
+                  if (!_isPlanSimpleMode &&
+                      _guidedEntries.where((e) => !e.isCeiling).length >= 2) ...[
                     const SizedBox(width: 6),
                     FilledButton.tonalIcon(
                       onPressed: _showRoomVariantsSheet,
                       icon: const Icon(Icons.auto_fix_high, size: 17),
                       label: Text(_smartRoomCaptureMode
-                          ? 'Dessiner (${_guidedEntries.length})'
+                          ? 'Dessiner (${_guidedEntries.where((e) => !e.isCeiling).length})'
                           : 'Redessiner'),
                     ),
                   ],

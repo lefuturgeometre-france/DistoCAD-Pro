@@ -144,6 +144,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         !m.vDeg.isFinite) {
       return;
     }
+    // Without DST 360, simple distance measurements MUST NOT touch the P2P survey!
+    if (!widget.hardware.isSimulated &&
+        !widget.hardware.status.dst360Attached) {
+      return;
+    }
     // Only "Levé & Codes" records automatically. Temps Réel, Implantation and
     // the other menus are display-only. The 1 s continuous loop never records.
     if (_activeMenu != WorkspaceMenu.leve) return;
@@ -353,7 +358,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       listenable: widget.hardware,
       builder: (_, _) {
         final t = widget.hardware.latestTelemetry;
-        final livePt = widget.controller.computeLivePoint(t);
+        final hasAngles =
+            widget.hardware.isSimulated || widget.hardware.status.dst360Attached;
+        final livePt =
+            hasAngles ? widget.controller.computeLivePoint(t) : null;
         return Container(
           margin: const EdgeInsets.fromLTRB(8, 6, 8, 0),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -369,11 +377,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       color: Colors.cyanAccent,
                       fontFamily: 'monospace',
                       fontWeight: FontWeight.bold)),
-              Text('Hz: ${t.hzDeg.toStringAsFixed(2)}°',
-                  style: const TextStyle(
-                      color: Colors.white, fontFamily: 'monospace')),
               Text(
-                livePt == null
+                'Hz: ${hasAngles ? "${t.hzDeg.toStringAsFixed(2)}°" : "--"}',
+                style: const TextStyle(
+                    color: Colors.white, fontFamily: 'monospace'),
+              ),
+              Text(
+                !hasAngles || livePt == null
                     ? 'Z: --'
                     : 'X:${livePt.x.toStringAsFixed(2)} Y:${livePt.y.toStringAsFixed(2)} Z:${livePt.z.toStringAsFixed(2)}',
                 style: const TextStyle(
@@ -727,6 +737,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// Compact live banner for phones.
   Widget _buildCompactTelemetryBanner() {
     final t = widget.hardware.latestTelemetry;
+    final hasAngles =
+        widget.hardware.isSimulated || widget.hardware.status.dst360Attached;
     return Material(
       color: const Color(0xFF101923),
       child: InkWell(
@@ -749,8 +761,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       _bannerValue(
                           'Di', '${t.distanceM.toStringAsFixed(3)} m'),
                       _bannerValue(
-                          'Hz', '${t.hzDeg.toStringAsFixed(2)}°'),
-                      _bannerValue('V', '${t.vDeg.toStringAsFixed(2)}°'),
+                          'Hz', hasAngles ? '${t.hzDeg.toStringAsFixed(2)}°' : '--'),
+                      _bannerValue(
+                          'V', hasAngles ? '${t.vDeg.toStringAsFixed(2)}°' : '--'),
                       _bannerValue(
                         'Bulle',
                         t.tiltValid

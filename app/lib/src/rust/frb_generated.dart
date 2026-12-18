@@ -79,7 +79,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1006473797;
+  int get rustContentHash => -556830764;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -531,6 +531,11 @@ abstract class RustLibApi extends BaseApi {
     required PlatformInt64 noteId,
     required String title,
     required String content,
+  });
+
+  Future<void> crateApiTopoApiUpdateProjectPhotoCaption({
+    required PlatformInt64 photoId,
+    required String caption,
   });
 
   Future<BigInt> crateApiTopoApiUpdateStationOrientation({
@@ -3647,6 +3652,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiTopoApiUpdateProjectPhotoCaption({
+    required PlatformInt64 photoId,
+    required String caption,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(photoId, serializer);
+          sse_encode_String(caption, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 83,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTopoApiUpdateProjectPhotoCaptionConstMeta,
+        argValues: [photoId, caption],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTopoApiUpdateProjectPhotoCaptionConstMeta =>
+      const TaskConstMeta(
+        debugName: "update_project_photo_caption",
+        argNames: ["photoId", "caption"],
+      );
+
+  @override
   Future<BigInt> crateApiTopoApiUpdateStationOrientation({
     required PlatformInt64 stationId,
     required double g0Orientation,
@@ -3660,7 +3700,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 83,
+            funcId: 84,
             port: port_,
           );
         },
@@ -3695,7 +3735,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 84,
+            funcId: 85,
             port: port_,
           );
         },
@@ -3728,7 +3768,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 85,
+            funcId: 86,
             port: port_,
           );
         },
@@ -3759,7 +3799,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 86,
+            funcId: 87,
             port: port_,
           );
         },

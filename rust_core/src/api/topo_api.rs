@@ -99,6 +99,10 @@ pub fn delete_project_photo(photo_id: i64) -> Result<(), String> {
     sqlite::delete_project_photo(photo_id)
 }
 
+pub fn update_project_photo_caption(photo_id: i64, caption: String) -> Result<(), String> {
+    sqlite::update_project_photo_caption(photo_id, &caption)
+}
+
 pub fn list_project_notes(project_id: i64) -> Result<Vec<ProjectNoteDto>, String> {
     sqlite::list_project_notes(project_id)
 }

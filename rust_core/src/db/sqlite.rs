@@ -918,6 +918,17 @@ pub fn delete_project_photo(photo_id: i64) -> Result<(), String> {
     })
 }
 
+pub fn update_project_photo_caption(photo_id: i64, caption: &str) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE project_photos SET caption = ?1 WHERE id = ?2",
+            params![caption, photo_id],
+        )
+        .map_err(|e| format!("Failed to rename photo {photo_id}: {e}"))?;
+        Ok(())
+    })
+}
+
 pub fn list_project_notes(project_id: i64) -> Result<Vec<ProjectNoteDto>, String> {
     with_conn(|conn| list_project_notes_on(conn, project_id))
 }

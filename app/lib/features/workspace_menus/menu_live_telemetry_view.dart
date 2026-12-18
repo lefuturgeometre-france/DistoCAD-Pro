@@ -75,8 +75,11 @@ class _MenuLiveTelemetryViewState extends State<MenuLiveTelemetryView> {
       listenable: Listenable.merge([widget.hardware, widget.controller]),
       builder: (context, _) {
         final t = widget.hardware.latestTelemetry;
-        final livePt = widget.controller.computeLivePoint(t);
-        final canSave = t.distanceM > 0 && !_saving;
+        final hasAngles =
+            widget.hardware.isSimulated || widget.hardware.status.dst360Attached;
+        final livePt =
+            hasAngles ? widget.controller.computeLivePoint(t) : null;
+        final canSave = hasAngles && t.distanceM > 0 && !_saving;
 
         return SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -114,15 +117,23 @@ class _MenuLiveTelemetryViewState extends State<MenuLiveTelemetryView> {
                   children: [
                     _lcdBlock('Distance inclinée (Di)',
                         '${t.distanceM.toStringAsFixed(4)} m'),
-                    _lcdBlock('Distance horizontale (Dh)',
-                        '${t.horizontalDistM.toStringAsFixed(4)} m'),
                     _lcdBlock(
-                        'Angle Horizontal (Hz)', '${t.hzDeg.toStringAsFixed(3)}°'),
+                      'Distance horizontale (Dh)',
+                      hasAngles
+                          ? '${t.horizontalDistM.toStringAsFixed(4)} m'
+                          : '-- (sans DST 360)',
+                    ),
                     _lcdBlock(
-                        'Angle Vertical (V)', '${t.vDeg.toStringAsFixed(3)}°'),
+                      'Angle Horizontal (Hz)',
+                      hasAngles ? '${t.hzDeg.toStringAsFixed(3)}°' : '--',
+                    ),
+                    _lcdBlock(
+                      'Angle Vertical (V)',
+                      hasAngles ? '${t.vDeg.toStringAsFixed(3)}°' : '--',
+                    ),
                     _lcdBlock(
                       'Coordonnées directes (X, Y, Z)',
-                      livePt == null
+                      !hasAngles || livePt == null
                           ? '--'
                           : 'X=${livePt.x.toStringAsFixed(3)}  Y=${livePt.y.toStringAsFixed(3)}  Z=${livePt.z.toStringAsFixed(3)}',
                     ),

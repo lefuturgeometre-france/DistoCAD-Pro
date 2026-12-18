@@ -57,6 +57,7 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
   final FocusNode _thickFocus = FocusNode();
   final FocusNode _hLeftFocus = FocusNode();
   final FocusNode _hRightFocus = FocusNode();
+  final FocusNode _noteFocus = FocusNode();
 
   SmartRoomWallModel get _wall => widget.room.walls[widget.wallIndex];
 
@@ -89,6 +90,9 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
     _hRightFocus.addListener(() {
       if (_hRightFocus.hasFocus) setState(() => _distoTarget = 'hRight');
     });
+    _noteFocus.addListener(() {
+      if (_noteFocus.hasFocus) setState(() => _distoTarget = 'note');
+    });
     _sub = widget.hardware.measurementStream.listen(_onDistoShot);
   }
 
@@ -104,6 +108,7 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
     _thickFocus.dispose();
     _hLeftFocus.dispose();
     _hRightFocus.dispose();
+    _noteFocus.dispose();
     super.dispose();
   }
 
@@ -169,6 +174,12 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
         }
       });
       await widget.onSave();
+    } else if (target == 'note') {
+      final token = '${m.slopeDistM.toStringAsFixed(3)} m';
+      final cur = _noteCtrl.text.trim();
+      setState(() {
+        _noteCtrl.text = cur.isEmpty ? token : '$cur $token';
+      });
     }
   }
 
@@ -563,9 +574,10 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
               const SizedBox(height: 8),
               TextField(
                 controller: _noteCtrl,
+                focusNode: _noteFocus,
                 decoration: InputDecoration(
                   labelText:
-                      'Note ${_sideB ? "Face B (extérieur)" : "Face A (intérieur)"}',
+                      'Note ${_sideB ? "Face B (extérieur)" : "Face A (intérieur)"} — mesure DISTO acceptée',
                   isDense: true,
                 ),
               ),
