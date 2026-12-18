@@ -123,17 +123,22 @@ class SmartRoom3DPainter extends CustomPainter {
     quads.sort((a, b) => b.$1.compareTo(a.$1));
 
     for (final (_, r, w) in quads) {
-      final p00 = _project(w.x1, w.y1, 0, cx, cy, size);
-      final p10 = _project(w.x2, w.y2, 0, cx, cy, size);
-      final p11 = _project(w.x2, w.y2, w.heightEndM, cx, cy, size);
-      final p01 = _project(w.x1, w.y1, w.heightStartM, cx, cy, size);
+      final len = w.lengthM;
+      if (len < 1e-4) continue;
+      final nx = -(w.y2 - w.y1) / len;
+      final ny = (w.x2 - w.x1) / len;
+      final halfT = w.thicknessM / 2.0;
 
-      final path = Path()
-        ..moveTo(p00.dx, p00.dy)
-        ..lineTo(p10.dx, p10.dy)
-        ..lineTo(p11.dx, p11.dy)
-        ..lineTo(p01.dx, p01.dy)
-        ..close();
+      // 8 corners of the 3D wall prism (with real thicknessM and sloped heights!)
+      final f00 = _project(w.x1 + nx * halfT, w.y1 + ny * halfT, 0, cx, cy, size);
+      final f10 = _project(w.x2 + nx * halfT, w.y2 + ny * halfT, 0, cx, cy, size);
+      final f11 = _project(w.x2 + nx * halfT, w.y2 + ny * halfT, w.heightEndM, cx, cy, size);
+      final f01 = _project(w.x1 + nx * halfT, w.y1 + ny * halfT, w.heightStartM, cx, cy, size);
+
+      final b00 = _project(w.x1 - nx * halfT, w.y1 - ny * halfT, 0, cx, cy, size);
+      final b10 = _project(w.x2 - nx * halfT, w.y2 - ny * halfT, 0, cx, cy, size);
+      final b11 = _project(w.x2 - nx * halfT, w.y2 - ny * halfT, w.heightEndM, cx, cy, size);
+      final b01 = _project(w.x1 - nx * halfT, w.y1 - ny * halfT, w.heightStartM, cx, cy, size);
 
       final baseColor = switch (w.material) {
         'Béton' => Colors.blueGrey,
@@ -143,24 +148,36 @@ class SmartRoom3DPainter extends CustomPainter {
         'Parpaing' => Colors.grey,
         _ => Colors.cyan,
       };
+      final alpha = r.id == selectedRoomId ? 0.45 : 0.30;
+      final strokePaint = Paint()
+        ..color = (dark ? Colors.white70 : Colors.black87)
+        ..strokeWidth = 1.1
+        ..style = PaintingStyle.stroke;
 
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = baseColor.withValues(
-              alpha: r.id == selectedRoomId ? 0.42 : 0.28)
-          ..style = PaintingStyle.fill,
-      );
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = (dark ? Colors.white70 : Colors.black87)
-          ..strokeWidth = 1.4
-          ..style = PaintingStyle.stroke,
-      );
+      void drawQuad(Offset a, Offset b, Offset c, Offset d, double shade) {
+        final p = Path()
+          ..moveTo(a.dx, a.dy)
+          ..lineTo(b.dx, b.dy)
+          ..lineTo(c.dx, c.dy)
+          ..lineTo(d.dx, d.dy)
+          ..close();
+        canvas.drawPath(
+          p,
+          Paint()
+            ..color = baseColor.withValues(alpha: (alpha * shade).clamp(0.15, 0.85))
+            ..style = PaintingStyle.fill,
+        );
+        canvas.drawPath(p, strokePaint);
+      }
+
+      // Back face, front face, start/end caps, and sloped top thickness cap
+      drawQuad(b00, b10, b11, b01, 0.85);
+      drawQuad(f00, f10, f11, f01, 1.0);
+      drawQuad(f00, b00, b01, f01, 0.9);
+      drawQuad(f10, b10, b11, f11, 0.9);
+      drawQuad(f01, f11, b11, b01, 1.25);
 
       // Render doors / windows / openings on the 3D wall
-      final len = w.lengthM;
       if (len > 1e-4) {
         for (final op in w.openings) {
           final t0 = (op.offsetFromStartM / len).clamp(0.0, 1.0);

@@ -420,15 +420,13 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
             auto r = DataReader::FromBuffer(res.Value());
             std::vector<uint8_t> buf(r.UnconsumedBufferLength());
             r.ReadBytes(buf);
-            double roll_deg = 0.0, pitch_deg = 0.0, yaw_deg = 0.0;
-            if (DecodeQuaternionRollPitchYaw(buf, roll_deg, pitch_deg, yaw_deg)) {
+            double roll_deg = 0.0, pitch_deg = 0.0, hz_deg = 0.0, elev_deg = 0.0;
+            if (DecodeQuaternionLeicaYUp(buf, roll_deg, pitch_deg, hz_deg, elev_deg)) {
               self->SetTilt(roll_deg, pitch_deg, "quaternion");
-              if (!self->dst360_attached_.load() && std::abs(yaw_deg) > 0.5) {
-                double hz_cw = std::fmod(-yaw_deg, 360.0);
-                if (hz_cw < 0.0) hz_cw += 360.0;
+              if (!self->dst360_attached_.load()) {
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
-                self->last_hz_deg_ = hz_cw;
-                self->last_v_deg_ = 90.0 - pitch_deg;
+                self->last_hz_deg_ = hz_deg;
+                self->last_v_deg_ = 90.0 - elev_deg;
                 self->has_quat_yaw_ = true;
               }
               updated = true;
@@ -901,22 +899,19 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
       if (imu_quat) {
         SubscribeCharacteristic(imu_quat, "IMU_QUATERNION (3AB10110)",
             [self](const std::vector<uint8_t>& buf) {
-              double roll_deg = 0.0, pitch_deg = 0.0, yaw_deg = 0.0;
-              if (!DecodeQuaternionRollPitchYaw(buf, roll_deg, pitch_deg, yaw_deg)) return;
-              // X = roll about the sighting axis, Y = pitch about the lateral
-              // axis. This is the real physical level of the DST 360 / X4 IMU.
+              double roll_deg = 0.0, pitch_deg = 0.0, hz_deg = 0.0, elev_deg = 0.0;
+              if (!DecodeQuaternionLeicaYUp(buf, roll_deg, pitch_deg, hz_deg, elev_deg)) return;
               self->SetTilt(roll_deg, pitch_deg, "quaternion");
-              if (!self->dst360_attached_.load() && std::abs(yaw_deg) > 0.5) {
-                double hz_cw = std::fmod(-yaw_deg, 360.0);
-                if (hz_cw < 0.0) hz_cw += 360.0;
+              if (!self->dst360_attached_.load()) {
                 std::lock_guard<std::mutex> lock(self->tel_mutex_);
-                self->last_hz_deg_ = hz_cw;
-                self->last_v_deg_ = 90.0 - pitch_deg;
+                self->last_hz_deg_ = hz_deg;
+                self->last_v_deg_ = 90.0 - elev_deg;
                 self->has_quat_yaw_ = true;
               }
-              self->EmitBleDbg("IMU_QUATERNION: X=" + std::to_string(roll_deg) +
-                               "° Y=" + std::to_string(pitch_deg) +
-                               "° Yaw=" + std::to_string(yaw_deg) + "°");
+              self->EmitBleDbg("IMU_QUATERNION: Hz=" + std::to_string(hz_deg) +
+                               "° Elev=" + std::to_string(elev_deg) +
+                               "° X=" + std::to_string(roll_deg) +
+                               "° Y=" + std::to_string(pitch_deg) + "°");
               self->EmitTelemetry();
             });
       }
@@ -1138,10 +1133,17 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
   // YetiQuaternion packet (little-endian, from ReceivedYetiDataPacket):
   // [0..4] float qX  [4..8] float qY  [8..12] float qZ  [12..16] float qW
   // [16..18] int16 timestampAndFlags
-  static bool DecodeQuaternionRollPitchYaw(const std::vector<uint8_t>& buf,
-                                           double& roll_deg,
-                                           double& pitch_deg,
-                                           double& yaw_deg) {
+  // Verified on real Leica DISTO X4 quaternion data:
+  // World vertical axis is +Y (Y-up frame); horizontal plane is (X, Z).
+  // Laser vector (body +Z) in world frame:
+  //   Lx = 2*(x*z + w*y), Ly = 2*(y*z - w*x), Lz = 1 - 2*(x*x + y*y).
+  // Horizontal clockwise azimuth Hz = atan2(Lx, Lz) (invariant to 90° roll!).
+  // Vertical elevation = asin(-Ly) (~0° on walls, >= +45° when aiming up at ceiling).
+  static bool DecodeQuaternionLeicaYUp(const std::vector<uint8_t>& buf,
+                                       double& roll_deg,
+                                       double& pitch_deg,
+                                       double& hz_deg,
+                                       double& elev_deg) {
     if (buf.size() < 16) return false;
     float q[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     std::memcpy(q, buf.data(), 16);
@@ -1164,8 +1166,13 @@ class LeicaDistoBridge : public std::enable_shared_from_this<LeicaDistoBridge> {
     double sin_pitch = 2.0 * (w * y - z * x);
     sin_pitch = std::max(-1.0, std::min(1.0, sin_pitch));
     pitch_deg = NormalizeTiltAxisDeg(std::asin(sin_pitch) * kRadToDeg);
-    yaw_deg = std::atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)) *
-              kRadToDeg;
+
+    const double lx = 2.0 * (x * z + w * y);
+    const double ly = 2.0 * (y * z - w * x);
+    const double lz = 1.0 - 2.0 * (x * x + y * y);
+    hz_deg = std::fmod(std::atan2(lx, lz) * kRadToDeg + 360.0, 360.0);
+    const double sin_el = std::max(-1.0, std::min(1.0, -ly));
+    elev_deg = std::asin(sin_el) * kRadToDeg;
     return true;
   }
 

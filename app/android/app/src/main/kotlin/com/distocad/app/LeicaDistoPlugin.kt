@@ -699,14 +699,19 @@ class LeicaDistoPlugin(
             val roll = atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)) * RAD_TO_DEG
             val sinPitch = (2.0 * (w * y - z * x)).coerceIn(-1.0, 1.0)
             val pitch = asin(sinPitch) * RAD_TO_DEG
-            val yawDeg = atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)) * RAD_TO_DEG
-            // X = roll about the sighting axis, Y = pitch about the lateral axis.
+            // Verified on real Leica DISTO X4 quaternions (Y-up world frame):
+            // Laser vector L = R(q) * (0,0,1) => Hz = atan2(Lx, Lz), Elev = asin(-Ly).
+            // Invariant to holding the DISTO flat or lying on its left/right side!
+            val lx = 2.0 * (x * z + w * y)
+            val ly = 2.0 * (y * z - w * x)
+            val lz = 1.0 - 2.0 * (x * x + y * y)
+            var hzCw = (atan2(lx, lz) * RAD_TO_DEG) % 360.0
+            if (hzCw < 0.0) hzCw += 360.0
+            val elevDeg = asin((-ly).coerceIn(-1.0, 1.0)) * RAD_TO_DEG
             setTilt(roll, pitch, "quaternion")
-            if (!dst360Attached && kotlin.math.abs(yawDeg) > 0.5) {
-                var hzCw = (-yawDeg) % 360.0
-                if (hzCw < 0.0) hzCw += 360.0
+            if (!dst360Attached) {
                 lastHzDeg = hzCw
-                lastVDeg = 90.0 - pitch
+                lastVDeg = 90.0 - elevDeg
                 hasQuatYaw = true
             }
             emitTelemetry()

@@ -228,7 +228,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
 
   String _liveDirectionBadge() {
     final t = widget.hardware.latestTelemetry;
-    if ((90.0 - t.vDeg).abs() >= 60.0) return '⭡ Plafond détecté';
+    if ((90.0 - t.vDeg).abs() >= 45.0) return '⭡ Plafond détecté';
     if (_guidedEntries.isEmpty || _lastGuidedHz == null) {
       return '→ Premier mur';
     }
@@ -288,8 +288,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   Future<void> _onDistoShot(RawDistoMeasurement m) async {
     if (!mounted || m.slopeDistM <= 0 || _modalHandlesDisto) return;
 
-    // 1. Vertical ceiling shot detection (elevation >= 60° from horizontal)
-    final isVertical = (90.0 - m.vDeg).abs() >= 60.0;
+    // 1. Vertical ceiling shot detection (elevation >= 45° from horizontal)
+    final isVertical = (90.0 - m.vDeg).abs() >= 45.0;
     if (isVertical) {
       await _applyCeilingHeight(m.slopeDistM);
       return;
@@ -1241,17 +1241,19 @@ class _SmartRoomViewState extends State<SmartRoomView> {
               }
             }
           }
-          // Snap orthogonal X/Y to adjacent vertices
-          final adjA = Offset(room.walls[prevIdx].x1, room.walls[prevIdx].y1);
-          final adjB = Offset(room.walls[vIdx].x2, room.walls[vIdx].y2);
-          for (final adj in [adjA, adjB]) {
-            if ((nextPos.dx - adj.dx).abs() < 0.12) {
-              nextPos = Offset(adj.dx, nextPos.dy);
-              guides.add(SnapGuide(fromWorld: adj, toWorld: nextPos));
-            }
-            if ((nextPos.dy - adj.dy).abs() < 0.12) {
-              nextPos = Offset(nextPos.dx, adj.dy);
-              guides.add(SnapGuide(fromWorld: adj, toWorld: nextPos));
+          // Distant X/Y alignment snap against ALL walls & corners across the entire plan!
+          for (final other in _rooms) {
+            for (int j = 0; j < other.walls.length; j++) {
+              if (other.id == room.id && j == vIdx) continue;
+              final ref = Offset(other.walls[j].x1, other.walls[j].y1);
+              if ((nextPos.dx - ref.dx).abs() < 0.16) {
+                nextPos = Offset(ref.dx, nextPos.dy);
+                guides.add(SnapGuide(fromWorld: ref, toWorld: nextPos));
+              }
+              if ((nextPos.dy - ref.dy).abs() < 0.16) {
+                nextPos = Offset(nextPos.dx, ref.dy);
+                guides.add(SnapGuide(fromWorld: ref, toWorld: nextPos));
+              }
             }
           }
         }
@@ -1897,9 +1899,10 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       onKeyEvent: _handleKeyEvent,
       child: Column(
       children: [
-        // Compact Top Bar: Mode + 2D/3D + Layers + On-Demand Metrics
+        // Compact Top Bar: Mode + 2D/3D + Layers + On-Demand Metrics (Opaque!)
         Material(
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          elevation: 2,
+          color: Theme.of(context).colorScheme.surface,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             child: Wrap(
@@ -1958,9 +1961,10 @@ class _SmartRoomViewState extends State<SmartRoomView> {
           ),
         ),
 
-        // Clean Touch Tool Bar (zero clutter, exit tool anytime)
+        // Clean Touch Tool Bar (Opaque, zero bleed-through!)
         Material(
-          color: Theme.of(context).colorScheme.surfaceContainer,
+          elevation: 2,
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: Wrap(
@@ -2052,11 +2056,12 @@ class _SmartRoomViewState extends State<SmartRoomView> {
           ),
         ),
 
-        // Selected Wall Quick Bar (direct access, zero nested sub-menus)
+        // Selected Wall Quick Bar (direct access + 1-tap Lock/Unlock padlock!)
         if (room != null &&
             _selectedWallIndex != null &&
             _selectedWallIndex! < room.walls.length)
           Material(
+            elevation: 2,
             color: Theme.of(context).colorScheme.secondaryContainer,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -2066,9 +2071,30 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    'Mur ${room.walls[_selectedWallIndex!].id} (${settings.formatLength(room.walls[_selectedWallIndex!].lengthM)})${room.walls[_selectedWallIndex!].isLocked ? " 🔒" : ""}',
+                    'Mur ${room.walls[_selectedWallIndex!].id} (${settings.formatLength(room.walls[_selectedWallIndex!].lengthM)})',
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                  IconButton.filledTonal(
+                    tooltip: room.walls[_selectedWallIndex!].isLocked
+                        ? 'Déverrouiller ce mur'
+                        : 'Verrouiller ce mur',
+                    icon: Icon(
+                      room.walls[_selectedWallIndex!].isLocked
+                          ? Icons.lock
+                          : Icons.lock_open,
+                      size: 16,
+                      color: room.walls[_selectedWallIndex!].isLocked
+                          ? Colors.amber.shade800
+                          : Colors.green.shade700,
+                    ),
+                    onPressed: () async {
+                      setState(() {
+                        room.walls[_selectedWallIndex!].isLocked =
+                            !room.walls[_selectedWallIndex!].isLocked;
+                      });
+                      await _saveRoom(room);
+                    },
                   ),
                   FilledButton.icon(
                     onPressed: () =>
@@ -2114,10 +2140,11 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             ),
           ),
 
-        // 100% Full-Screen Interactive Floorplan Canvas (2D or 3D + Scroll Zoom)
+        // 100% Full-Screen Interactive Floorplan Canvas (ClipRect prevents bleeding over toolbars!)
         Expanded(
-          child: LayoutBuilder(
-            builder: (ctx, box) => Listener(
+          child: ClipRect(
+            child: LayoutBuilder(
+              builder: (ctx, box) => Listener(
               onPointerSignal: _onPointerSignal,
               child: MouseRegion(
                 onHover: (ev) {
@@ -2181,6 +2208,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                               dark: dark,
                             ),
                           ),
+                    ),
                   ),
                 ),
               ),
@@ -2188,9 +2216,10 @@ class _SmartRoomViewState extends State<SmartRoomView> {
           ),
         ),
 
-        // Bottom Thumb Action Bar
+        // Bottom Thumb Action Bar (Opaque!)
         Material(
-          color: Theme.of(context).colorScheme.surfaceContainer,
+          elevation: 2,
+          color: Theme.of(context).colorScheme.surface,
           child: SafeArea(
             top: false,
             child: Padding(

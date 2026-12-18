@@ -343,14 +343,22 @@ class RealDistoService extends DistoHardwareService {
     _trackingTimer?.cancel();
     _trackingTimer = null;
     _isMeasurementInFlight = false;
+    _connStateCtrl.add(DistoConnectionState.disconnected);
+    _status = _status.copyWith(
+      isConnected: false,
+      dst360Attached: false,
+      bubbleLevelOk: false,
+    );
     _telemetry = _telemetry.copyWith(
       isTracking: false,
       tiltValid: false,
       tiltSource: DistoTiltSource.none,
     );
     _telemetryCtrl.add(_telemetry);
-    await _methodChannel.invokeMethod('disconnect');
     notifyListeners();
+    try {
+      await _methodChannel.invokeMethod('disconnect');
+    } catch (_) {}
   }
 
   @override

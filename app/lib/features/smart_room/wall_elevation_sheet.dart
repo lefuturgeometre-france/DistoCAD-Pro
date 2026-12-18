@@ -377,13 +377,6 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                         : 'DISTO Longueur'),
                   ),
                   FilledButton.tonalIcon(
-                    onPressed: () => _triggerDistoFor('thick'),
-                    icon: const Icon(Icons.line_weight, size: 16),
-                    label: Text(_distoTarget == 'thick'
-                        ? 'Bord haut actif...'
-                        : 'DISTO Épaisseur (Bord haut)'),
-                  ),
-                  FilledButton.tonalIcon(
                     onPressed: () => _triggerDistoFor('hLeft'),
                     icon: const Icon(Icons.height, size: 16),
                     label: Text(_distoTarget == 'hLeft'
@@ -554,12 +547,6 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                         }
                       },
                     ),
-                  ),
-                  Chip(
-                    avatar: const Icon(Icons.vertical_align_top, size: 14),
-                    label: Text('Réf: $_refEdgeMode',
-                        style: const TextStyle(fontSize: 11)),
-                    visualDensity: VisualDensity.compact,
                   ),
                   SegmentedButton<String>(
                     showSelectedIcon: false,

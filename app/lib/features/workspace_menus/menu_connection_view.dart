@@ -127,9 +127,13 @@ class _MenuConnectionViewState extends State<MenuConnectionView> {
                                 : 'Scanner Bluetooth'),
                           ),
                           if (st.isConnected)
-                            OutlinedButton.icon(
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.red.shade700,
+                                foregroundColor: Colors.white,
+                              ),
                               onPressed: widget.hardware.disconnect,
-                              icon: const Icon(Icons.link_off),
+                              icon: const Icon(Icons.bluetooth_disabled),
                               label: const Text('Déconnecter'),
                             ),
                           if (st.isConnected)
