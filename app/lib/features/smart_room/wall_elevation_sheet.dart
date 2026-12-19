@@ -374,56 +374,86 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                   },
                 ),
               ),
-              const SizedBox(height: 10),
-              // Quick DISTO measurement buttons for length & both corner heights
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
+              const SizedBox(height: 8),
+              // Simplified 1-line action bar: DISTO -> focused field + "+ Ajouter" menu
+              Row(
                 children: [
-                  FilledButton.tonalIcon(
-                    onPressed: () => _triggerDistoFor('len'),
-                    icon: const Icon(Icons.straighten, size: 16),
-                    label: Text(_distoTarget == 'len'
-                        ? 'Visez longueur...'
-                        : 'DISTO Longueur'),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () => _triggerDistoFor(_distoTarget ?? 'len'),
+                      icon: const Icon(Icons.radar, size: 17),
+                      label: Text(
+                        _distoTarget == 'thick'
+                            ? 'DISTO → Épaisseur'
+                            : _distoTarget == 'hLeft'
+                                ? 'DISTO → H. Gauche'
+                                : _distoTarget == 'hRight'
+                                    ? 'DISTO → H. Droite'
+                                    : _distoTarget == 'note'
+                                        ? 'DISTO → Note'
+                                        : 'DISTO → Longueur',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
-                  FilledButton.tonalIcon(
-                    onPressed: () => _triggerDistoFor('hLeft'),
-                    icon: const Icon(Icons.height, size: 16),
-                    label: Text(_distoTarget == 'hLeft'
-                        ? 'Visez H. gauche...'
-                        : 'DISTO H. Gauche'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () => _triggerDistoFor('hRight'),
-                    icon: const Icon(Icons.height, size: 16),
-                    label: Text(_distoTarget == 'hRight'
-                        ? 'Visez H. droite...'
-                        : 'DISTO H. Droite'),
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.door_front_door, size: 15),
-                    label: const Text('+ Porte'),
-                    onPressed: () async {
-                      await widget.onAddOpening('door_single');
+                  const SizedBox(width: 8),
+                  PopupMenuButton<String>(
+                    tooltip: 'Ajouter porte, fenêtre ou ouverture',
+                    onSelected: (kind) async {
+                      await widget.onAddOpening(kind);
                       if (mounted) setState(() {});
                     },
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.window, size: 15),
-                    label: const Text('+ Fenêtre'),
-                    onPressed: () async {
-                      await widget.onAddOpening('window');
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.crop_portrait, size: 15),
-                    label: const Text('+ Ouverture'),
-                    onPressed: () async {
-                      await widget.onAddOpening('opening');
-                      if (mounted) setState(() {});
-                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'door_single',
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.door_front_door_outlined),
+                          title: Text('+ Porte'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'window',
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.window_outlined),
+                          title: Text('+ Fenêtre'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'opening',
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.crop_free),
+                          title: Text('+ Ouverture'),
+                        ),
+                      ),
+                    ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primary,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.add,
+                              size: 16,
+                              color: Theme.of(context).colorScheme.onPrimary),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Ajouter',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -512,17 +542,25 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                 'Matière (${_sideB ? "Face B" : "Face A"}) & Épaisseur',
                 style: Theme.of(context).textTheme.labelMedium,
               ),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
+              const SizedBox(height: 8),
+              Row(
                 children: [
-                  for (final mat in _materials)
-                    ChoiceChip(
-                      label: Text(mat, style: const TextStyle(fontSize: 11)),
-                      selected: activeMat == mat,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) {
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _materials.contains(activeMat)
+                          ? activeMat
+                          : _materials.first,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Matière',
+                        isDense: true,
+                      ),
+                      items: [
+                        for (final mat in _materials)
+                          DropdownMenuItem(value: mat, child: Text(mat)),
+                      ],
+                      onChanged: (mat) {
+                        if (mat == null) return;
                         setState(() {
                           if (_sideB) {
                             w.sideBMaterial = mat;
@@ -532,16 +570,9 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                         });
                       },
                     ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 135,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
                     child: TextField(
                       controller: _thickCtrl,
                       focusNode: _thickFocus,
@@ -559,17 +590,18 @@ class _WallElevationSheetState extends State<WallElevationSheet> {
                       },
                     ),
                   ),
-                  SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: 'porteur', label: Text('Porteur')),
-                      ButtonSegment(value: 'cloison', label: Text('Cloison')),
-                    ],
-                    selected: {w.wallType},
-                    onSelectionChanged: (s) =>
-                        setState(() => w.wallType = s.first),
-                  ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'porteur', label: Text('Porteur')),
+                  ButtonSegment(value: 'cloison', label: Text('Cloison')),
+                ],
+                selected: {w.wallType},
+                onSelectionChanged: (s) =>
+                    setState(() => w.wallType = s.first),
               ),
               const SizedBox(height: 8),
               TextField(

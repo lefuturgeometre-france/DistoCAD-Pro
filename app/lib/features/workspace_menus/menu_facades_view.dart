@@ -262,45 +262,69 @@ class _MenuFacadesViewState extends State<MenuFacadesView> {
                                 .primaryContainer
                                 .withValues(alpha: 0.35)
                             : null,
-                        child: ListTile(
-                          leading: Icon(
-                            isActive
-                                ? Icons.check_circle
-                                : Icons.view_quilt_outlined,
-                            color: isActive ? Colors.greenAccent : null,
-                          ),
-                          title: Text(
-                            f.name,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Text(
-                            'Origine (${f.originX.toStringAsFixed(2)}, ${f.originY.toStringAsFixed(2)}) • Tolérance W: ±${f.thicknessTolerance.toStringAsFixed(2)} m',
-                          ),
-                          trailing: Wrap(
-                            spacing: 4,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              FilledButton.tonal(
-                                onPressed: () async {
-                                  await widget.controller.selectFacade(f);
-                                  widget.onOpenFacadeOnCanvas();
-                                },
-                                child: const Text('Afficher'),
+                              Row(
+                                children: [
+                                  Icon(
+                                    isActive
+                                        ? Icons.check_circle
+                                        : Icons.view_quilt_outlined,
+                                    color: isActive ? Colors.greenAccent : null,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      f.name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              IconButton(
-                                tooltip: 'Tolérance W',
-                                icon: const Icon(Icons.tune),
-                                onPressed: () => _toleranceDialog(f),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Origine (${f.originX.toStringAsFixed(2)}, ${f.originY.toStringAsFixed(2)}) • Tolérance W : ±${f.thicknessTolerance.toStringAsFixed(2)} m',
+                                style: Theme.of(context).textTheme.bodySmall,
                               ),
-                              IconButton(
-                                tooltip: 'Renommer',
-                                icon: const Icon(Icons.edit_outlined),
-                                onPressed: () => _renameDialog(f),
-                              ),
-                              IconButton(
-                                tooltip: 'Supprimer',
-                                icon: const Icon(Icons.delete_outline),
-                                onPressed: () => widget.controller
-                                    .deleteFacade(f.id.toInt()),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  FilledButton.tonalIcon(
+                                    onPressed: () async {
+                                      await widget.controller.selectFacade(f);
+                                      widget.onOpenFacadeOnCanvas();
+                                    },
+                                    icon: const Icon(Icons.visibility_outlined,
+                                        size: 16),
+                                    label: const Text('Afficher'),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Tolérance W',
+                                    icon: const Icon(Icons.tune),
+                                    onPressed: () => _toleranceDialog(f),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Renommer',
+                                    icon: const Icon(Icons.edit_outlined),
+                                    onPressed: () => _renameDialog(f),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Supprimer',
+                                    icon: const Icon(Icons.delete_outline,
+                                        color: Colors.redAccent),
+                                    onPressed: () => widget.controller
+                                        .deleteFacade(f.id.toInt()),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

@@ -266,6 +266,7 @@ class SmartRoomModel {
   List<SmartRoomDiagonalModel> diagonals;
   List<SmartRoomFreeNoteModel> freeNotes;
   double closureErrorMm;
+  bool isLocked;
 
   SmartRoomModel({
     required this.id,
@@ -278,6 +279,7 @@ class SmartRoomModel {
     List<SmartRoomDiagonalModel>? diagonals,
     List<SmartRoomFreeNoteModel>? freeNotes,
     this.closureErrorMm = 0.0,
+    this.isLocked = false,
   })  : walls = walls ?? [],
         ceilingZones = ceilingZones ?? [],
         diagonals = diagonals ?? [],
@@ -294,6 +296,7 @@ class SmartRoomModel {
         'diagonals': diagonals.map((d) => d.toJson()).toList(),
         'free_notes': freeNotes.map((n) => n.toJson()).toList(),
         'closure_error_mm': closureErrorMm,
+        'is_locked': isLocked,
       };
 
   factory SmartRoomModel.fromJson(Map<String, dynamic> j) => SmartRoomModel(
@@ -319,5 +322,6 @@ class SmartRoomModel {
             .map(SmartRoomFreeNoteModel.fromJson)
             .toList(),
         closureErrorMm: (j['closure_error_mm'] as num?)?.toDouble() ?? 0.0,
+        isLocked: j['is_locked'] as bool? ?? false,
       );
 }

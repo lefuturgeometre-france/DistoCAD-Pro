@@ -302,31 +302,35 @@ class _PhotoMeasureViewState extends State<PhotoMeasureView> {
                       if (p != null) _selectPhoto(p);
                     },
                   ),
-                SegmentedButton<PhotoTool>(
-                  segments: const [
-                    ButtonSegment(
-                        value: PhotoTool.select,
-                        icon: Icon(Icons.touch_app, size: 16),
-                        label: Text('Sél.')),
-                    ButtonSegment(
-                        value: PhotoTool.dimension,
-                        icon: Icon(Icons.straighten, size: 16),
-                        label: Text('Cote')),
-                    ButtonSegment(
-                        value: PhotoTool.rectangle,
-                        icon: Icon(Icons.crop_square, size: 16),
-                        label: Text('Rect.')),
-                    ButtonSegment(
-                        value: PhotoTool.circle,
-                        icon: Icon(Icons.circle_outlined, size: 16),
-                        label: Text('Cercle')),
-                    ButtonSegment(
-                        value: PhotoTool.text,
-                        icon: Icon(Icons.text_fields, size: 16),
-                        label: Text('Texte')),
-                  ],
-                  selected: {_tool},
-                  onSelectionChanged: (s) => setState(() => _tool = s.first),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SegmentedButton<PhotoTool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(
+                          value: PhotoTool.select,
+                          icon: Icon(Icons.touch_app, size: 16),
+                          tooltip: 'Sélectionner'),
+                      ButtonSegment(
+                          value: PhotoTool.dimension,
+                          icon: Icon(Icons.straighten, size: 16),
+                          tooltip: 'Cote'),
+                      ButtonSegment(
+                          value: PhotoTool.rectangle,
+                          icon: Icon(Icons.crop_square, size: 16),
+                          tooltip: 'Rectangle'),
+                      ButtonSegment(
+                          value: PhotoTool.circle,
+                          icon: Icon(Icons.circle_outlined, size: 16),
+                          tooltip: 'Cercle'),
+                      ButtonSegment(
+                          value: PhotoTool.text,
+                          icon: Icon(Icons.text_fields, size: 16),
+                          tooltip: 'Texte'),
+                    ],
+                    selected: {_tool},
+                    onSelectionChanged: (s) => setState(() => _tool = s.first),
+                  ),
                 ),
                 if (selItem != null)
                   FilledButton.icon(

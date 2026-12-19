@@ -156,8 +156,9 @@ class MenuControlView extends StatelessWidget {
     required String subtitle,
     required VoidCallback onTap,
   }) {
+    final isCompact = MediaQuery.of(context).size.width < 600;
     return SizedBox(
-      width: 260,
+      width: isCompact ? double.infinity : 260,
       child: Card(
         clipBehavior: Clip.antiAlias,
         child: InkWell(

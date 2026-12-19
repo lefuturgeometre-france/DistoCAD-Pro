@@ -322,8 +322,8 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
             TabBar(
               controller: _tabCtrl,
               tabs: const [
-                Tab(text: 'Mode A : Revenir sur station existante'),
-                Tab(text: 'Mode B : Station Libre (Auto-détection 3 repères)'),
+                Tab(text: 'Station existante'),
+                Tab(text: 'Station libre (Auto)'),
               ],
             ),
             const SizedBox(height: 12),
@@ -457,32 +457,35 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Expanded(
+                            SizedBox(
+                              width: 120,
                               child: TextField(
                                 controller: _stationNameCtrl,
                                 decoration: const InputDecoration(
-                                    labelText: 'Nouvelle station'),
+                                    labelText: 'Station', isDense: true),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
+                            SizedBox(
+                              width: 80,
                               child: TextField(
                                 controller: _hiCtrl,
-                                decoration:
-                                    const InputDecoration(labelText: 'hi (m)'),
+                                decoration: const InputDecoration(
+                                    labelText: 'hi (m)', isDense: true),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
+                            SizedBox(
+                              width: 95,
                               child: TextField(
                                 controller: _tolCmCtrl,
                                 decoration: const InputDecoration(
-                                    labelText: 'Tolérance (cm)'),
+                                    labelText: 'Tol. (cm)', isDense: true),
                               ),
                             ),
-                            const SizedBox(width: 8),
                             OutlinedButton.icon(
                               onPressed: () {
                                 setState(() {
@@ -502,56 +505,73 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
                             margin: const EdgeInsets.only(bottom: 6),
                             child: Padding(
                               padding: const EdgeInsets.all(8),
-                              child: Row(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  SizedBox(
-                                    width: 110,
-                                    child: Text(
-                                      r.matchedLabel == null
-                                          ? 'Visée ${idx + 1}'
-                                          : 'Visée ${idx + 1} → ${r.matchedLabel}',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: r.matchedLabel != null
-                                            ? Colors.green
-                                            : null,
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          r.matchedLabel == null
+                                              ? 'Visée ${idx + 1}'
+                                              : 'Visée ${idx + 1} → ${r.matchedLabel}',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: r.matchedLabel != null
+                                                ? Colors.green
+                                                : null,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      FilledButton.tonalIcon(
+                                        style: FilledButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10),
+                                        ),
+                                        onPressed: () => _measureSighting(r),
+                                        icon: Icon(
+                                          r.measured
+                                              ? Icons.check_circle
+                                              : Icons.radar,
+                                          size: 16,
+                                          color:
+                                              r.measured ? Colors.green : null,
+                                        ),
+                                        label: const Text('Mesurer'),
+                                      ),
+                                    ],
                                   ),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: r.hzCtrl,
-                                      decoration: const InputDecoration(
-                                          labelText: 'Hz (°)'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: r.vCtrl,
-                                      decoration: const InputDecoration(
-                                          labelText: 'V (°)'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: r.diCtrl,
-                                      decoration: const InputDecoration(
-                                          labelText: 'Di (m)'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  FilledButton.tonalIcon(
-                                    onPressed: () => _measureSighting(r),
-                                    icon: Icon(
-                                      r.measured
-                                          ? Icons.check_circle
-                                          : Icons.radar,
-                                      size: 16,
-                                      color: r.measured ? Colors.green : null,
-                                    ),
-                                    label: const Text('Mesurer'),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: r.hzCtrl,
+                                          decoration: const InputDecoration(
+                                              labelText: 'Hz (°)',
+                                              isDense: true),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: r.vCtrl,
+                                          decoration: const InputDecoration(
+                                              labelText: 'V (°)',
+                                              isDense: true),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: r.diCtrl,
+                                          decoration: const InputDecoration(
+                                              labelText: 'Di (m)',
+                                              isDense: true),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),

@@ -70,6 +70,7 @@ class SettingsService extends ChangeNotifier {
   // 4. Paramètres Chantier
   double defaultInstrumentHeight = AppConstants.defaultInstrumentHeight;
   double defaultTargetHeight = AppConstants.defaultTargetHeight;
+  double defaultWallThicknessCm = 15.0;
   String pointPrefix = 'P';
   int pointStep = 1;
   double helmertToleranceMm = 5.0;
@@ -118,6 +119,9 @@ class SettingsService extends ChangeNotifier {
         defaultTargetHeight =
             (map['defaultTargetHeight'] as num?)?.toDouble() ??
                 AppConstants.defaultTargetHeight;
+        defaultWallThicknessCm =
+            ((map['defaultWallThicknessCm'] as num?)?.toDouble() ?? 15.0)
+                .clamp(1.0, 200.0);
         pointPrefix = map['pointPrefix'] as String? ?? 'P';
         pointStep = ((map['pointStep'] as num?)?.toInt() ?? 1).clamp(1, 100);
         helmertToleranceMm =
@@ -157,6 +161,7 @@ class SettingsService extends ChangeNotifier {
         'slopeInPercent': slopeInPercent,
         'defaultInstrumentHeight': defaultInstrumentHeight,
         'defaultTargetHeight': defaultTargetHeight,
+        'defaultWallThicknessCm': defaultWallThicknessCm,
         'pointPrefix': pointPrefix,
         'pointStep': pointStep,
         'helmertToleranceMm': helmertToleranceMm,

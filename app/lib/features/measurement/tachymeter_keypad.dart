@@ -327,27 +327,32 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
           ),
           const SizedBox(height: 6),
 
-          // Recent 4 codes bar
+          // Breadcrumb + live code display (fixed height: recent codes moved to fixed slot)
           if (_recentCodes.isNotEmpty) ...[
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: _recentCodes.map((c) {
-                return ActionChip(
-                  label: Text(
-                    c,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
+            SizedBox(
+              height: 30,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _recentCodes.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 4),
+                itemBuilder: (_, i) {
+                  final c = _recentCodes[i];
+                  return ActionChip(
+                    label: Text(
+                      c,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => widget.onApplyCode(c),
-                );
-              }).toList(),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => widget.onApplyCode(c),
+                  );
+                },
+              ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
           ],
 
           // Breadcrumb + live code display
@@ -407,93 +412,82 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
           ),
           const SizedBox(height: 6),
 
-          // Hierarchical list menu (touch + 1..9 keyboard)
-          Container(
-            constraints: BoxConstraints(maxHeight: widget.compact ? 215 : 225),
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
+          // Hierarchical list menu (touch + 1..9 keyboard) — FIXED height so keypad never shifts!
+          SizedBox(
+            height: widget.compact ? 175 : 210,
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
+                ),
+                borderRadius: BorderRadius.circular(8),
               ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: items.isEmpty
-                ? const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text('Chargement du menu...',
-                          style: TextStyle(fontSize: 12)),
-                    ),
-                  )
-                : ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: items.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (ctx, i) {
-                      final node = items[i];
-                      return InkWell(
-                        onTap: () => _selectNode(node),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: widget.compact ? 5 : 7,
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 22,
-                                height: 22,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .primaryContainer,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  node.codeDigit,
-                                  style: const TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
+              child: items.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text('Chargement du menu...',
+                            style: TextStyle(fontSize: 12)),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (ctx, i) {
+                        final node = items[i];
+                        return InkWell(
+                          onTap: () => _selectNode(node),
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: widget.compact ? 5 : 7,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 22,
+                                  height: 22,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primaryContainer,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    node.codeDigit,
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  node.label,
-                                  style: const TextStyle(fontSize: 12.5),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    node.label,
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
                                 ),
-                              ),
-                              Icon(
-                                node.children.isNotEmpty
-                                    ? Icons.chevron_right
-                                    : Icons.check_circle_outline,
-                                size: 16,
-                              ),
-                            ],
+                                Icon(
+                                  node.children.isNotEmpty
+                                      ? Icons.chevron_right
+                                      : Icons.check_circle_outline,
+                                  size: 16,
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
+                        );
+                      },
+                    ),
+            ),
           ),
 
-          if (_needsParam) ...[
-            const SizedBox(height: 4),
-            TextField(
-              controller: _paramCtrl,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: _paramHint,
-                isDense: true,
-              ),
-            ),
-          ],
           const SizedBox(height: 6),
 
-          // Compact numeric keypad (1..9, 0 = Retour/0, Backspace, OK)
+          // Compact numeric keypad (1..9, 0 = Retour/0, Backspace, OK) — pinned position!
           GridView.count(
             crossAxisCount: 4,
             shrinkWrap: true,
@@ -579,6 +573,18 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
                       ),
             ],
           ),
+          if (_needsParam) ...[
+            const SizedBox(height: 6),
+            TextField(
+              controller: _paramCtrl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: _paramHint,
+                isDense: true,
+              ),
+            ),
+          ],
         ],
       ),
     );

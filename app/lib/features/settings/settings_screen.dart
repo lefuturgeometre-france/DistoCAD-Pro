@@ -20,6 +20,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _helmertTolCtrl;
   late final TextEditingController _stakeoutTolCtrl;
   late final TextEditingController _bubbleTolCtrl;
+  late final TextEditingController _wallThickCtrl;
   late final TextEditingController _exportDirCtrl;
 
   @override
@@ -37,6 +38,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         TextEditingController(text: _settings.stakeoutToleranceMm.toStringAsFixed(1));
     _bubbleTolCtrl =
         TextEditingController(text: _settings.bubbleToleranceDeg.toStringAsFixed(1));
+    _wallThickCtrl = TextEditingController(
+        text: _settings.defaultWallThicknessCm.toStringAsFixed(1));
     _exportDirCtrl = TextEditingController(text: _settings.defaultExportDir);
   }
 
@@ -49,6 +52,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _helmertTolCtrl.dispose();
     _stakeoutTolCtrl.dispose();
     _bubbleTolCtrl.dispose();
+    _wallThickCtrl.dispose();
     _exportDirCtrl.dispose();
     super.dispose();
   }
@@ -74,6 +78,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _settings.bubbleToleranceDeg =
         double.tryParse(_bubbleTolCtrl.text.replaceAll(',', '.')) ??
             _settings.bubbleToleranceDeg;
+    _settings.defaultWallThicknessCm =
+        (double.tryParse(_wallThickCtrl.text.replaceAll(',', '.')) ??
+                _settings.defaultWallThicknessCm)
+            .clamp(1.0, 200.0);
     _settings.defaultExportDir = _exportDirCtrl.text.trim();
     await _settings.save();
     if (mounted) {
@@ -261,11 +269,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         },
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           const Text('Décimales : ',
                               style: TextStyle(fontWeight: FontWeight.w600)),
-                          const SizedBox(width: 8),
                           ChoiceChip(
                             label: const Text('2 décimales'),
                             selected: _settings.decimals == 2,
@@ -274,7 +284,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               _settings.save();
                             },
                           ),
-                          const SizedBox(width: 8),
                           ChoiceChip(
                             label: const Text('3 décimales'),
                             selected: _settings.decimals == 3,
@@ -414,6 +423,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _wallThickCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Épaisseur de mur par défaut (cm)',
+                          border: OutlineInputBorder(),
+                        ),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
                       ),
                       const SizedBox(height: 10),
                       Row(

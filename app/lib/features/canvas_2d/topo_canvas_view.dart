@@ -998,49 +998,57 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                   ),
                 ),
 
-              // Top-left toolbar: Manual editing (Plan 2D) OR Facade setup (Facade)
+              // Top toolbar: Manual editing / Facade setup + Zoom étendu (never overlapping!)
               Positioned(
-                top: 10,
-                left: 10,
-                child: widget.isFacadeMode
-                    ? Card(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
-                          child: Wrap(
-                            spacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              FilledButton.tonalIcon(
-                                onPressed: _showFacadeSetupDialog,
-                                icon: const Icon(Icons.straighten, size: 16),
-                                label: Text(
-                                  widget.controller.facadePlane == null
-                                      ? 'Définir plan de façade'
-                                      : 'Redéfinir façade',
+                top: 8,
+                left: 8,
+                right: 8,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: widget.isFacadeMode
+                            ? Card(
+                                margin: EdgeInsets.zero,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      FilledButton.tonalIcon(
+                                        onPressed: _showFacadeSetupDialog,
+                                        icon: const Icon(Icons.straighten,
+                                            size: 16),
+                                        label: Text(
+                                          widget.controller.facadePlane == null
+                                              ? 'Définir façade'
+                                              : 'Redéfinir façade',
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      FilterChip(
+                                        label: const Text('Profondeur W',
+                                            style: TextStyle(fontSize: 11)),
+                                        selected: _showFacadeDepth,
+                                        onSelected: (v) => setState(
+                                            () => _showFacadeDepth = v),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              FilterChip(
-                                label: const Text('Profondeur W',
-                                    style: TextStyle(fontSize: 11)),
-                                selected: _showFacadeDepth,
-                                onSelected: (v) =>
-                                    setState(() => _showFacadeDepth = v),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    : Card(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 4),
-                          child: Wrap(
-                            spacing: 4,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
+                              )
+                            : Card(
+                                margin: EdgeInsets.zero,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 4),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
                               ChoiceChip(
                                 label: const Text('Relier',
                                     style: TextStyle(fontSize: 11)),
@@ -1157,6 +1165,16 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                           ),
                         ),
                       ),
+                    ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton.filledTonal(
+                      tooltip: 'Zoom étendu',
+                      onPressed: _zoomExtents,
+                      icon: const Icon(Icons.fit_screen, size: 20),
+                    ),
+                  ],
+                ),
               ),
 
               if (widget.isFacadeMode && widget.controller.facadePlane == null)
@@ -1183,15 +1201,7 @@ class _TopoCanvasViewState extends State<TopoCanvasView> {
                   ),
                 ),
 
-              Positioned(
-                top: 10,
-                right: 10,
-                child: FilledButton.tonalIcon(
-                  onPressed: _zoomExtents,
-                  icon: const Icon(Icons.fit_screen, size: 18),
-                  label: const Text('Zoom étendu'),
-                ),
-              ),
+              // Zoom étendu integrated in top toolbar above.
               Positioned(
                 bottom: 10,
                 left: 10,

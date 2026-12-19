@@ -70,7 +70,8 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   bool _modalHandlesDisto = false;
   PlanSimpleTool _planTool = PlanSimpleTool.select;
   bool _magneticSnap = true;
-  final double _defaultWallThicknessM = 0.15;
+  double get _defaultWallThicknessM =>
+      SettingsService.instance.defaultWallThicknessCm / 100.0;
   final List<Offset> _sketchVertices = [];
   Offset? _hoverSketchWorld;
   List<SnapGuide> _snapGuides = [];
@@ -1578,12 +1579,13 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         final corner = Offset(r.walls[i].x1, r.walls[i].y1);
         if ((corner - w).distance < 0.35) {
           final prevIdx = (i - 1 + r.walls.length) % r.walls.length;
-          if (r.walls[i].isLocked || r.walls[prevIdx].isLocked) {
+          if (r.isLocked || r.walls[i].isLocked || r.walls[prevIdx].isLocked) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                duration: Duration(seconds: 2),
-                content: Text(
-                    'Mur mesuré verrouillé — déverrouillez-le dans Vue Mur pour modifier ce coin.'),
+              SnackBar(
+                duration: const Duration(seconds: 2),
+                content: Text(r.isLocked
+                    ? 'Pièce verrouillée — déverrouillez-la pour modifier ce coin.'
+                    : 'Mur mesuré verrouillé — déverrouillez-le pour modifier ce coin.'),
               ),
             );
             return;
@@ -1602,6 +1604,10 @@ class _SmartRoomViewState extends State<SmartRoomView> {
         if (room.layerType == 'plan_simple' && !_showPlanSimple) continue;
         if (room.walls.length < 3) continue;
         if (_pointInRoom(w, room)) {
+          if (room.isLocked) {
+            setState(() => _selectedRoomId = room.id);
+            return;
+          }
           setState(() {
             _selectedRoomId = room.id;
             _draggingRoomId = room.id;
@@ -1905,7 +1911,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   }
 
   void _rotateRoomSync(SmartRoomModel room, double angleDeg) {
-    if (room.walls.isEmpty) return;
+    if (room.walls.isEmpty || room.isLocked) return;
     final c = _roomCentroid(room);
     final rad = angleDeg * math.pi / 180.0;
     final cosA = math.cos(rad);
@@ -2465,6 +2471,170 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   }
 
 
+  void _showRoomInfoSheet(SmartRoomModel room) {
+    final settings = SettingsService.instance;
+    final m = _metrics[room.id];
+    final nameCtrl = TextEditingController(text: room.name);
+    final ceilCtrl =
+        TextEditingController(text: room.ceilingHeightM.toStringAsFixed(2));
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 14,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          room.name,
+                          style: Theme.of(ctx).textTheme.titleMedium,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: room.isLocked
+                            ? 'Déverrouiller la pièce'
+                            : 'Verrouiller la pièce',
+                        icon: Icon(
+                          room.isLocked ? Icons.lock : Icons.lock_open,
+                          color: room.isLocked
+                              ? Colors.amber.shade800
+                              : Colors.green.shade700,
+                        ),
+                        onPressed: () async {
+                          setState(() => room.isLocked = !room.isLocked);
+                          setS(() {});
+                          await _saveRoom(room);
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (m != null) ...[
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      children: [
+                        Text(
+                          'Surface sol : ${settings.formatArea(m.floorAreaM2)}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        Text('Carrez : ${settings.formatArea(m.carrezAreaM2)}'),
+                        Text('Périmètre : ${settings.formatLength(m.perimeterM)}'),
+                        Text('Murs nets : ${settings.formatArea(m.netWallAreaM2)}'),
+                        Text('Volume : ${m.volumeM3.toStringAsFixed(2)} m³'),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: nameCtrl,
+                          enabled: !room.isLocked,
+                          decoration: const InputDecoration(
+                            labelText: 'Nom de la pièce',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: ceilCtrl,
+                          enabled: !room.isLocked,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'H. plafond (m)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (!room.isLocked) ...[
+                        OutlinedButton.icon(
+                          onPressed: () => _rotateSelectedRoom(90),
+                          icon: const Icon(Icons.rotate_left, size: 16),
+                          label: const Text('-90°'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _rotateSelectedRoom(-90),
+                          icon: const Icon(Icons.rotate_right, size: 16),
+                          label: const Text('+90°'),
+                        ),
+                      ],
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.redAccent),
+                        onPressed: () async {
+                          setState(() {
+                            _rooms.removeWhere((r) => r.id == room.id);
+                            _selectedRoomId = null;
+                            _selectedRoomIds.remove(room.id);
+                            _selectedWallIndex = null;
+                          });
+                          Navigator.pop(ctx);
+                          final survey = widget.controller.activeSurvey;
+                          if (survey != null) {
+                            await rust_api.deleteSmartRoom(roomId: room.id);
+                          }
+                        },
+                        icon: const Icon(Icons.delete_outline, size: 16),
+                        label: const Text('Supprimer'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () async {
+                      if (!room.isLocked) {
+                        final newName = nameCtrl.text.trim();
+                        if (newName.isNotEmpty) room.name = newName;
+                        final newH = double.tryParse(
+                            ceilCtrl.text.replaceAll(',', '.'));
+                        if (newH != null && newH >= 0.5 && newH <= 10.0) {
+                          room.ceilingHeightM = newH;
+                          for (final wl in room.walls) {
+                            wl.heightStartM = newH;
+                            wl.heightEndM = newH;
+                          }
+                        }
+                        await _saveRoom(room);
+                      }
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: const Text('Enregistrer'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showMetricsBottomSheet() {
     final settings = SettingsService.instance;
     final room = _selectedRoom;
@@ -2985,6 +3155,65 @@ class _SmartRoomViewState extends State<SmartRoomView> {
           ),
         ),
         ],
+
+        // Selected Room Quick Bar (when a room is selected without a wall selected)
+        if (room != null &&
+            (_selectedWallIndex == null ||
+                _selectedWallIndex! >= room.walls.length))
+          Material(
+            elevation: 2,
+            color: Theme.of(context).colorScheme.primaryContainer,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: Row(
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: room.isLocked
+                        ? 'Déverrouiller la pièce'
+                        : 'Verrouiller la pièce',
+                    icon: Icon(
+                      room.isLocked ? Icons.lock : Icons.lock_open,
+                      size: 17,
+                      color: room.isLocked
+                          ? Colors.amber.shade800
+                          : Colors.green.shade700,
+                    ),
+                    onPressed: () async {
+                      setState(() => room.isLocked = !room.isLocked);
+                      await _saveRoom(room);
+                    },
+                  ),
+                  Text(
+                    '${room.name} (${settings.formatArea(_metrics[room.id]?.floorAreaM2 ?? 0.0)})',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: () => _showRoomInfoSheet(room),
+                    icon: const Icon(Icons.info_outline, size: 15),
+                    label: const Text('Pièce / Infos',
+                        style: TextStyle(fontSize: 12)),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Désélectionner la pièce',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => setState(() {
+                      _selectedRoomId = null;
+                      _selectedRoomIds.clear();
+                    }),
+                  ),
+                ],
+              ),
+            ),
+          ),
 
         // Selected Wall Quick Bar (single-row compact on mobile, full on desktop)
         if (room != null &&
