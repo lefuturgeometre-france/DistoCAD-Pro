@@ -412,78 +412,152 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
           ),
           const SizedBox(height: 6),
 
-          // Hierarchical list menu (touch + 1..9 keyboard) — FIXED height so keypad never shifts!
-          SizedBox(
-            height: widget.compact ? 175 : 210,
-            child: Container(
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
+          // Hierarchical list menu: Expanded on compact mobile so keypad is ALWAYS pinned to bottom!
+          if (widget.compact)
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color:
+                        Theme.of(context).dividerColor.withValues(alpha: 0.35),
+                  ),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: items.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text('Chargement du menu...',
-                            style: TextStyle(fontSize: 12)),
-                      ),
-                    )
-                  : ListView.separated(
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (ctx, i) {
-                        final node = items[i];
-                        return InkWell(
-                          onTap: () => _selectNode(node),
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: widget.compact ? 5 : 7,
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 22,
-                                  height: 22,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primaryContainer,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    node.codeDigit,
-                                    style: const TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
+                child: items.isEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('Chargement du menu...',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: items.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (ctx, i) {
+                          final node = items[i];
+                          return InkWell(
+                            onTap: () => _selectNode(node),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 22,
+                                    height: 22,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primaryContainer,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      node.codeDigit,
+                                      style: const TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    node.label,
-                                    style: const TextStyle(fontSize: 12.5),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      node.label,
+                                      style: const TextStyle(fontSize: 12.5),
+                                    ),
                                   ),
-                                ),
-                                Icon(
-                                  node.children.isNotEmpty
-                                      ? Icons.chevron_right
-                                      : Icons.check_circle_outline,
-                                  size: 16,
-                                ),
-                              ],
+                                  Icon(
+                                    node.children.isNotEmpty
+                                        ? Icons.chevron_right
+                                        : Icons.check_circle_outline,
+                                    size: 16,
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
+                          );
+                        },
+                      ),
+              ),
+            )
+          else
+            SizedBox(
+              height: 210,
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color:
+                        Theme.of(context).dividerColor.withValues(alpha: 0.35),
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: items.isEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('Chargement du menu...',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: items.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (ctx, i) {
+                          final node = items[i];
+                          return InkWell(
+                            onTap: () => _selectNode(node),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 22,
+                                    height: 22,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primaryContainer,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      node.codeDigit,
+                                      style: const TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      node.label,
+                                      style: const TextStyle(fontSize: 12.5),
+                                    ),
+                                  ),
+                                  Icon(
+                                    node.children.isNotEmpty
+                                        ? Icons.chevron_right
+                                        : Icons.check_circle_outline,
+                                    size: 16,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
             ),
-          ),
 
           const SizedBox(height: 6),
 

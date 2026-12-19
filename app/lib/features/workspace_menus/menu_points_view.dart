@@ -18,10 +18,85 @@ class MenuPointsView extends StatefulWidget {
 }
 
 class _MenuPointsViewState extends State<MenuPointsView> {
+  final ScrollController _hScrollCtrl = ScrollController();
+  final ScrollController _vScrollCtrl = ScrollController();
   String _search = '';
   int? _stationFilterId;
   String? _modeFilter;
   bool _onlyRefs = false;
+
+  @override
+  void dispose() {
+    _hScrollCtrl.dispose();
+    _vScrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _showFiltersSheet() {
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Filtres Points',
+                    style: Theme.of(ctx).textTheme.titleMedium),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int?>(
+                  initialValue: _stationFilterId,
+                  decoration: const InputDecoration(
+                      labelText: 'Station', isDense: true),
+                  items: [
+                    const DropdownMenuItem(
+                        value: null, child: Text('Toutes stations')),
+                    ...widget.controller.stations.map(
+                      (s) => DropdownMenuItem(
+                          value: s.id.toInt(), child: Text(s.name)),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _stationFilterId = v);
+                    setS(() {});
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String?>(
+                  initialValue: _modeFilter,
+                  decoration:
+                      const InputDecoration(labelText: 'Mode', isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('Tous modes')),
+                    DropdownMenuItem(value: 'plan', child: Text('Plan')),
+                    DropdownMenuItem(value: 'facade', child: Text('Façade')),
+                    DropdownMenuItem(value: '3d', child: Text('3D')),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _modeFilter = v);
+                    setS(() {});
+                  },
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Points de repère uniquement'),
+                  value: _onlyRefs,
+                  onChanged: (v) {
+                    setState(() => _onlyRefs = v);
+                    setS(() {});
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _editPointDialog(MeasuredPointDto pt) async {
     final numCtrl = TextEditingController(text: pt.pointNumber);
@@ -179,11 +254,47 @@ class _MenuPointsViewState extends State<MenuPointsView> {
           p.label.toLowerCase().contains(q);
     }).toList();
 
+    final isCompact = MediaQuery.of(context).size.width < 650;
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(isCompact ? 8 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (isCompact)
+            Row(
+              children: [
+                Text(
+                  'Pts (${filtered.length})',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    onChanged: (v) => setState(() => _search = v),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search, size: 17),
+                      hintText: 'Rechercher...',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filledTonal(
+                  tooltip: 'Filtres',
+                  onPressed: _showFiltersSheet,
+                  icon: Icon(
+                    Icons.filter_list,
+                    color: (_stationFilterId != null ||
+                            _modeFilter != null ||
+                            _onlyRefs)
+                        ? Colors.orange
+                        : null,
+                  ),
+                ),
+              ],
+            )
+          else
           Wrap(
             spacing: 10,
             runSpacing: 8,
@@ -236,16 +347,26 @@ class _MenuPointsViewState extends State<MenuPointsView> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: isCompact ? 6 : 12),
           Expanded(
             child: Card(
+              margin: isCompact ? EdgeInsets.zero : null,
               child: filtered.isEmpty
                   ? const Center(child: Text('Aucun point correspondant.'))
-                  : SingleChildScrollView(
-                      scrollDirection: Axis.vertical,
+                  : Scrollbar(
+                      controller: _vScrollCtrl,
+                      thumbVisibility: true,
                       child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: DataTable(
+                        controller: _vScrollCtrl,
+                        scrollDirection: Axis.vertical,
+                        child: Scrollbar(
+                          controller: _hScrollCtrl,
+                          thumbVisibility: true,
+                          notificationPredicate: (n) => n.depth == 0,
+                          child: SingleChildScrollView(
+                            controller: _hScrollCtrl,
+                            scrollDirection: Axis.horizontal,
+                            child: DataTable(
                           columns: const [
                             DataColumn(label: Text('Matricule')),
                             DataColumn(label: Text('Code')),
@@ -344,6 +465,8 @@ class _MenuPointsViewState extends State<MenuPointsView> {
                         ),
                       ),
                     ),
+                  ),
+                ),
             ),
           ),
         ],

@@ -322,8 +322,8 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
             TabBar(
               controller: _tabCtrl,
               tabs: const [
-                Tab(text: 'Station existante'),
-                Tab(text: 'Station libre (Auto)'),
+                Tab(text: 'Existante'),
+                Tab(text: 'Libre (Auto)'),
               ],
             ),
             const SizedBox(height: 12),
@@ -337,6 +337,7 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         DropdownButtonFormField<int>(
+                          isExpanded: true,
                           initialValue: _modeAStation?.id.toInt(),
                           decoration: const InputDecoration(
                             labelText: 'Station existante',
@@ -346,7 +347,9 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
                                 (s) => DropdownMenuItem<int>(
                                   value: s.id.toInt(),
                                   child: Text(
-                                      '${s.name} (${s.x.toStringAsFixed(2)}, ${s.y.toStringAsFixed(2)}, ${s.z.toStringAsFixed(2)})'),
+                                    '${s.name} (${s.x.toStringAsFixed(2)}, ${s.y.toStringAsFixed(2)}, ${s.z.toStringAsFixed(2)})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               )
                               .toList(),
@@ -360,6 +363,7 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
                         ),
                         const SizedBox(height: 10),
                         DropdownButtonFormField<int>(
+                          isExpanded: true,
                           initialValue: _modeARefPoint?.observationId.toInt(),
                           decoration: const InputDecoration(
                             labelText: 'Point de référence connu visé',
@@ -369,7 +373,9 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
                                 (p) => DropdownMenuItem<int>(
                                   value: p.observationId.toInt(),
                                   child: Text(
-                                      '${p.pointNumber} ${p.isReferencePoint ? "(Repère)" : ""} • (${p.x.toStringAsFixed(2)}, ${p.y.toStringAsFixed(2)})'),
+                                    '${p.pointNumber} ${p.isReferencePoint ? "(Repère)" : ""} • (${p.x.toStringAsFixed(2)}, ${p.y.toStringAsFixed(2)})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               )
                               .toList(),
@@ -387,33 +393,33 @@ class _HelmertResectionDialogState extends State<HelmertResectionDialog>
                             Expanded(
                               child: TextField(
                                 controller: _modeAHzCtrl,
-                                decoration:
-                                    const InputDecoration(labelText: 'Hz (°)'),
+                                decoration: const InputDecoration(
+                                    labelText: 'Hz (°)', isDense: true),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: TextField(
                                 controller: _modeAVCtrl,
-                                decoration:
-                                    const InputDecoration(labelText: 'V (°)'),
+                                decoration: const InputDecoration(
+                                    labelText: 'V (°)', isDense: true),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: TextField(
                                 controller: _modeADiCtrl,
-                                decoration:
-                                    const InputDecoration(labelText: 'Di (m)'),
+                                decoration: const InputDecoration(
+                                    labelText: 'Di (m)', isDense: true),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            FilledButton.tonalIcon(
-                              onPressed: _measureModeA,
-                              icon: const Icon(Icons.radar, size: 16),
-                              label: const Text('Mesurer référence'),
-                            ),
                           ],
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: _measureModeA,
+                          icon: const Icon(Icons.radar, size: 16),
+                          label: const Text('Mesurer référence'),
                         ),
                         const SizedBox(height: 14),
                         if (_modeANewG0Rad != null)

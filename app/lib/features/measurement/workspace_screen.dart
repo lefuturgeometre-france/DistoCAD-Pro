@@ -558,108 +558,147 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Widget _buildLeveKeypadPanel({bool isCompact = false}) {
     final sel = widget.controller.selectedPoint;
+    final headerCard = Card(
+      margin: isCompact ? EdgeInsets.zero : null,
+      child: Padding(
+        padding: EdgeInsets.all(isCompact ? 6 : 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  sel != null ? Icons.edit_location_alt : Icons.dialpad,
+                  size: 16,
+                  color: sel != null ? Colors.amber : null,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    sel != null
+                        ? 'Point : ${sel.pointNumber} ${sel.code.isNotEmpty ? "[${sel.code}]" : ""}'
+                        : 'Codification Tachéomètre',
+                    style: Theme.of(context).textTheme.titleSmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (sel != null)
+                  FilterChip(
+                    label: const Text('Repère',
+                        style: TextStyle(fontSize: 11)),
+                    selected: sel.isReferencePoint,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (v) {
+                      widget.controller.updateObservationCoding(
+                        observationId: sel.observationId.toInt(),
+                        code: sel.code,
+                        label: _labelCtrl.text,
+                        isReferencePoint: v,
+                      );
+                    },
+                  ),
+              ],
+            ),
+            SizedBox(height: isCompact ? 4 : 6),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _pointCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'N°', isDense: true),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _htCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                        labelText: 'ht (m)', isDense: true),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 3,
+                  child: TextField(
+                    controller: _labelCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Libellé', isDense: true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (isCompact) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            headerCard,
+            const SizedBox(height: 4),
+            Expanded(
+              child: Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: TachymeterKeypad(
+                    currentCode: sel?.code ?? '',
+                    lastUsedCode: widget.controller.lastUsedCode,
+                    onApplyCode: _applyCodeToSelected,
+                    compact: true,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return SingleChildScrollView(
-      padding: EdgeInsets.all(isCompact ? 6 : 10),
+      padding: const EdgeInsets.all(10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!isCompact) ...[
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              onPressed: _quickMeasure,
-              icon: const Icon(Icons.radar),
-              label: Text(
-                (!kReleaseMode && widget.hardware.isSimulated)
-                    ? 'MESURER (Simulé)'
-                    : 'MESURER (DISTO)',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            const SizedBox(height: 6),
-            _buildContinuousLeveBar(),
-            const SizedBox(height: 8),
-          ],
+            onPressed: _quickMeasure,
+            icon: const Icon(Icons.radar),
+            label: Text(
+              (!kReleaseMode && widget.hardware.isSimulated)
+                  ? 'MESURER (Simulé)'
+                  : 'MESURER (DISTO)',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 6),
+          _buildContinuousLeveBar(),
+          const SizedBox(height: 8),
           Card(
-            margin: isCompact ? EdgeInsets.zero : null,
             child: Padding(
-              padding: EdgeInsets.all(isCompact ? 8 : 10),
+              padding: const EdgeInsets.all(10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        sel != null ? Icons.edit_location_alt : Icons.dialpad,
-                        size: 18,
-                        color: sel != null ? Colors.amber : null,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          sel != null
-                              ? 'Point : ${sel.pointNumber} ${sel.code.isNotEmpty ? "[${sel.code}]" : ""}'
-                              : 'Codification Tachéomètre',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                      ),
-                      if (sel != null)
-                        FilterChip(
-                          label: const Text('Repère',
-                              style: TextStyle(fontSize: 11)),
-                          selected: sel.isReferencePoint,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: (v) {
-                            widget.controller.updateObservationCoding(
-                              observationId: sel.observationId.toInt(),
-                              code: sel.code,
-                              label: _labelCtrl.text,
-                              isReferencePoint: v,
-                            );
-                          },
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: _pointCtrl,
-                          decoration: const InputDecoration(
-                              labelText: 'N°', isDense: true),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: _htCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          decoration: const InputDecoration(
-                              labelText: 'ht (m)', isDense: true),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: _labelCtrl,
-                          decoration: const InputDecoration(
-                              labelText: 'Libellé', isDense: true),
-                        ),
-                      ),
-                    ],
-                  ),
+                  headerCard,
                   const SizedBox(height: 8),
                   TachymeterKeypad(
                     currentCode: sel?.code ?? '',
                     lastUsedCode: widget.controller.lastUsedCode,
                     onApplyCode: _applyCodeToSelected,
-                    compact: isCompact,
+                    compact: false,
                   ),
                 ],
               ),

@@ -95,9 +95,80 @@ class PhotoMeasureView extends StatefulWidget {
 
 class _PhotoMeasureViewState extends State<PhotoMeasureView> {
   final GlobalKey _exportKey = GlobalKey();
+  final TransformationController _transformCtrl = TransformationController();
   ProjectPhotoDto? _selectedPhoto;
   PhotoTool _tool = PhotoTool.dimension;
   List<PhotoAnnotationItem> _items = [];
+
+  Future<void> _deleteSelectedPhoto() async {
+    final p = _selectedPhoto;
+    if (p == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Supprimer la photo ?'),
+        content: Text(p.caption.isEmpty ? 'Photo #${p.id}' : p.caption),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await widget.controller.deletePhoto(p);
+    final remaining = widget.controller.photos;
+    if (remaining.isNotEmpty) {
+      await _selectPhoto(remaining.first);
+    } else if (mounted) {
+      setState(() {
+        _selectedPhoto = null;
+        _items = [];
+        _selectedItemId = null;
+      });
+    }
+  }
+
+  Future<void> _renameSelectedPhoto() async {
+    final p = _selectedPhoto;
+    if (p == null) return;
+    final ctrl = TextEditingController(text: p.caption);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Renommer la photo'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Nom / Légende'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (next == null || next.isEmpty) return;
+    await widget.controller.renamePhoto(p, next);
+    if (mounted) {
+      setState(() {
+        _selectedPhoto = widget.controller.photos
+            .where((e) => e.id == p.id)
+            .firstOrNull;
+      });
+    }
+  }
   String? _selectedItemId;
 
   Offset? _dragStartNorm;
@@ -286,7 +357,7 @@ class _PhotoMeasureViewState extends State<PhotoMeasureView> {
                   icon: const Icon(Icons.add_photo_alternate, size: 16),
                   label: const Text('Importer photo'),
                 ),
-                if (photos.isNotEmpty)
+                if (photos.isNotEmpty) ...[
                   DropdownButton<int>(
                     value: _selectedPhoto?.id.toInt(),
                     items: photos
@@ -302,6 +373,22 @@ class _PhotoMeasureViewState extends State<PhotoMeasureView> {
                       if (p != null) _selectPhoto(p);
                     },
                   ),
+                  if (_selectedPhoto != null) ...[
+                    IconButton(
+                      tooltip: 'Renommer la photo',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _renameSelectedPhoto,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: 'Supprimer la photo',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _deleteSelectedPhoto,
+                      icon: const Icon(Icons.delete_outline,
+                          size: 18, color: Colors.redAccent),
+                    ),
+                  ],
+                ],
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: SegmentedButton<PhotoTool>(
@@ -332,7 +419,7 @@ class _PhotoMeasureViewState extends State<PhotoMeasureView> {
                     onSelectionChanged: (s) => setState(() => _tool = s.first),
                   ),
                 ),
-                if (selItem != null)
+                if (selItem != null) ...[
                   FilledButton.icon(
                     onPressed: () async {
                       try {
@@ -342,12 +429,34 @@ class _PhotoMeasureViewState extends State<PhotoMeasureView> {
                     icon: const Icon(Icons.radar, size: 16),
                     label: const Text('Mesurer DISTO'),
                   ),
-                if (_selectedPhoto != null)
+                  IconButton(
+                    tooltip: 'Supprimer l\'annotation sélectionnée',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      setState(() {
+                        _items.removeWhere((e) => e.id == selItem.id);
+                        _selectedItemId = null;
+                      });
+                      await _saveAnnotations();
+                    },
+                    icon: const Icon(Icons.delete,
+                        size: 18, color: Colors.redAccent),
+                  ),
+                ],
+                if (_selectedPhoto != null) ...[
+                  IconButton(
+                    tooltip: 'Réinitialiser le zoom',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () =>
+                        setState(() => _transformCtrl.value = Matrix4.identity()),
+                    icon: const Icon(Icons.center_focus_strong, size: 18),
+                  ),
                   OutlinedButton.icon(
                     onPressed: _exportAnnotatedPng,
                     icon: const Icon(Icons.download, size: 16),
                     label: const Text('Exporter PNG'),
                   ),
+                ],
               ],
             ),
           ),
@@ -358,9 +467,15 @@ class _PhotoMeasureViewState extends State<PhotoMeasureView> {
                   child: Text(
                       'Importez ou prenez une photo pour commencer la cotation.'),
                 )
-              : Center(
-                  child: RepaintBoundary(
-                    key: _exportKey,
+              : InteractiveViewer(
+                  transformationController: _transformCtrl,
+                  minScale: 0.5,
+                  maxScale: 6.0,
+                  panEnabled: _tool == PhotoTool.select,
+                  scaleEnabled: true,
+                  child: Center(
+                    child: RepaintBoundary(
+                      key: _exportKey,
                     child: LayoutBuilder(
                       builder: (ctx, box) => GestureDetector(
                         onTapUp: (d) {
@@ -451,6 +566,7 @@ class _PhotoMeasureViewState extends State<PhotoMeasureView> {
                     ),
                   ),
                 ),
+              ),
         ),
       ],
     );
