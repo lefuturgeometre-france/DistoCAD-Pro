@@ -713,20 +713,69 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildContinuousLeveBar(compact: true),
-                const SizedBox(height: 4),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  onPressed: _quickMeasure,
-                  icon: const Icon(Icons.radar),
-                  label: Text(
-                    (!kReleaseMode && widget.hardware.isSimulated)
-                        ? 'MESURER (Simulé)'
-                        : 'MESURER (DISTO)',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
+                if (widget.hardware.latestTelemetry.isTracking) ...[
+                  _buildContinuousLeveBar(compact: true),
+                  const SizedBox(height: 4),
+                ],
+                Row(
+                  children: [
+                    FilledButton.tonalIcon(
+                      style: widget.hardware.latestTelemetry.isTracking
+                          ? FilledButton.styleFrom(
+                              backgroundColor: Colors.red.shade700,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 11),
+                            )
+                          : FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 11),
+                            ),
+                      onPressed: () async {
+                        final isTracking =
+                            widget.hardware.latestTelemetry.isTracking;
+                        if (isTracking) {
+                          setState(() => _autoRecordContinuous = false);
+                          await widget.hardware.stopContinuousMeasurement();
+                        } else {
+                          setState(() {
+                            _autoRecordCount = 0;
+                            _lastAutoRecordAt = null;
+                            _lastAutoRecordPt = null;
+                          });
+                          await widget.hardware.startContinuousMeasurement();
+                        }
+                      },
+                      icon: Icon(
+                        widget.hardware.latestTelemetry.isTracking
+                            ? Icons.stop
+                            : Icons.sensors,
+                        size: 18,
+                      ),
+                      label: Text(
+                        widget.hardware.latestTelemetry.isTracking
+                            ? 'STOP'
+                            : 'Continu',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                        ),
+                        onPressed: _quickMeasure,
+                        icon: const Icon(Icons.radar, size: 18),
+                        label: Text(
+                          (!kReleaseMode && widget.hardware.isSimulated)
+                              ? 'MESURER (Simulé)'
+                              : 'MESURER (DISTO)',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

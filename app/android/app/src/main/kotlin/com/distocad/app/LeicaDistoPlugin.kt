@@ -22,6 +22,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.ArrayDeque
 import java.util.UUID
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -82,6 +83,14 @@ class LeicaDistoPlugin(
     private var laserOn = false
     private var isTracking = false
     private var dst360Attached = false
+    private val cccdQueue = ArrayDeque<BluetoothGattCharacteristic>()
+    private var cccdWriting = false
+    private var servicesDiscoveredStarted = false
+    private var lastImuBasicMeasMs = 0L
+
+    private fun emitBleDbg(msg: String) {
+        emitEvent(mapOf("type" to "ble_dbg", "message" to msg))
+    }
 
     fun registerWith(engine: FlutterEngine) {
         MethodChannel(engine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
@@ -359,19 +368,39 @@ class LeicaDistoPlugin(
     }
 
     @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun writeCharacteristicBytes(
+        gatt: BluetoothGatt,
+        ch: BluetoothGattCharacteristic,
+        data: ByteArray
+    ): Boolean {
+        val writeType =
+            if ((ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            } else {
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            gatt.writeCharacteristic(ch, data, writeType) == BluetoothStatusCodes.SUCCESS
+        } else {
+            ch.writeType = writeType
+            ch.value = data
+            gatt.writeCharacteristic(ch)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun writeCommandByte(cmd: Byte): Boolean {
         val gatt = bluetoothGatt ?: return false
         val ch = cmdChar ?: return false
-        ch.value = byteArrayOf(cmd)
-        return gatt.writeCharacteristic(ch)
+        return writeCharacteristicBytes(gatt, ch, byteArrayOf(cmd))
     }
 
     @SuppressLint("MissingPermission")
     private fun writeDistocom(command: String): Boolean {
         val gatt = bluetoothGatt ?: return false
         val ch = distocomRxChar ?: return false
-        ch.value = command.toByteArray(Charsets.UTF_8)
-        return gatt.writeCharacteristic(ch)
+        return writeCharacteristicBytes(gatt, ch, command.toByteArray(Charsets.UTF_8))
     }
 
     private fun triggerMeasurement(): Boolean {
@@ -392,6 +421,12 @@ class LeicaDistoPlugin(
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                servicesDiscoveredStarted = false
+                cccdQueue.clear()
+                cccdWriting = false
+                hasQuatYaw = false
+                dst360Attached = false
+                lastDistM = 0.0
                 emitEvent(
                     mapOf(
                         "type" to "status",
@@ -402,8 +437,24 @@ class LeicaDistoPlugin(
                         "dst360Attached" to dst360Attached
                     )
                 )
-                gatt.discoverServices()
+                val mtuOk = gatt.requestMtu(247)
+                if (!mtuOk) {
+                    servicesDiscoveredStarted = true
+                    gatt.discoverServices()
+                } else {
+                    mainHandler.postDelayed({
+                        if (!servicesDiscoveredStarted && bluetoothGatt == gatt) {
+                            servicesDiscoveredStarted = true
+                            gatt.discoverServices()
+                        }
+                    }, 800L)
+                }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                cccdQueue.clear()
+                cccdWriting = false
+                servicesDiscoveredStarted = false
+                hasQuatYaw = false
+                dst360Attached = false
                 resetTilt()
                 if (!userRequestedDisconnect && lastConnectedAddress != null) {
                     emitEvent(
@@ -437,8 +488,20 @@ class LeicaDistoPlugin(
         }
 
         @SuppressLint("MissingPermission")
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            emitBleDbg("MTU negotiated: $mtu (status=$status)")
+            if (!servicesDiscoveredStarted) {
+                servicesDiscoveredStarted = true
+                gatt.discoverServices()
+            }
+        }
+
+        @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) return
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                emitBleDbg("onServicesDiscovered failed status=$status")
+                return
+            }
             // Look the characteristics up in every service: some firmware
             // revisions expose the IMU stream outside the main DISTO service.
             fun findChar(uuid: UUID): BluetoothGattCharacteristic? =
@@ -460,48 +523,80 @@ class LeicaDistoPlugin(
 
             isYeti = imuBasicChar != null || imuP2pChar != null || distocomRxChar != null
             dst360Attached = false
+            cccdQueue.clear()
+            cccdWriting = false
 
-            var delayMs = 150L
-            distocomTx?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            distocomEv?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            imuBasicChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            imuP2pChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            // DST 360 inertial unit: two-axis level, streamed continuously.
-            imuQuatChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            imuAccRotChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            imuMagChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            inclChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            dirChar?.let { mainHandler.postDelayed({ enableNotify(gatt, it) }, delayMs); delayMs += 200L }
-            // Always subscribe to DS_DISTANCE (3AB10101) so BaseMode physical shots are ACKed (prevents Error 245).
-            if (distChar != null) {
-                mainHandler.postDelayed({ enableNotify(gatt, distChar) }, delayMs)
-                delayMs += 200L
-            }
-            if (distocomRxChar != null) {
-                mainHandler.postDelayed({
-                    writeDistocom("getSoftwareVersion fta\r\n")
-                }, delayMs + 1500L)
-            }
-
-            val batSvc = gatt.getService(BATTERY_SERVICE_UUID)
-            val batChar = batSvc?.getCharacteristic(BATTERY_CHAR_UUID)
-            if (batChar != null) {
-                mainHandler.postDelayed({ gatt.readCharacteristic(batChar) }, delayMs + 300L)
-            }
+            listOfNotNull(
+                distocomTx,
+                distocomEv,
+                imuBasicChar,
+                imuP2pChar,
+                imuQuatChar,
+                imuAccRotChar,
+                imuMagChar,
+                inclChar,
+                dirChar,
+                distChar
+            ).forEach { cccdQueue.add(it) }
+            emitBleDbg("Subscribing ${cccdQueue.size} GATT characteristics sequentially (isYeti=$isYeti)")
+            subscribeNextCccd(gatt)
         }
 
         @SuppressLint("MissingPermission")
-        private fun enableNotify(gatt: BluetoothGatt, ch: BluetoothGattCharacteristic) {
-            gatt.setCharacteristicNotification(ch, true)
-            val desc = ch.getDescriptor(CCCD_UUID) ?: return
-            val indicate =
-                (ch.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
-            desc.value = if (indicate) {
-                BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-            } else {
-                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        @Suppress("DEPRECATION")
+        private fun subscribeNextCccd(gatt: BluetoothGatt) {
+            if (cccdWriting) return
+            while (cccdQueue.isNotEmpty()) {
+                val ch = cccdQueue.removeFirst()
+                gatt.setCharacteristicNotification(ch, true)
+                val desc = ch.getDescriptor(CCCD_UUID) ?: continue
+                val indicate =
+                    (ch.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+                val value = if (indicate) {
+                    BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                } else {
+                    BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                }
+                cccdWriting = true
+                val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    gatt.writeDescriptor(desc, value) == BluetoothStatusCodes.SUCCESS
+                } else {
+                    desc.value = value
+                    gatt.writeDescriptor(desc)
+                }
+                if (started) {
+                    // Safety fallback if a stack drops onDescriptorWrite
+                    mainHandler.postDelayed({
+                        if (cccdWriting && bluetoothGatt == gatt) {
+                            cccdWriting = false
+                            subscribeNextCccd(gatt)
+                        }
+                    }, 1200L)
+                    return
+                }
+                cccdWriting = false
             }
-            gatt.writeDescriptor(desc)
+
+            // All CCCDs subscribed: query firmware & battery
+            if (distocomRxChar != null) {
+                mainHandler.postDelayed({
+                    writeDistocom("getSoftwareVersion fta\r\n")
+                }, 400L)
+            }
+            val batSvc = gatt.getService(BATTERY_SERVICE_UUID)
+            val batChar = batSvc?.getCharacteristic(BATTERY_CHAR_UUID)
+            if (batChar != null) {
+                mainHandler.postDelayed({ gatt.readCharacteristic(batChar) }, 700L)
+            }
+        }
+
+        override fun onDescriptorWrite(
+            gatt: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int
+        ) {
+            cccdWriting = false
+            mainHandler.post { subscribeNextCccd(gatt) }
         }
 
         override fun onCharacteristicRead(
@@ -560,11 +655,15 @@ class LeicaDistoPlugin(
                     val dir = bb.getFloat(8).toDouble()
                     val inclUnit = if (bytes.size >= 16) bb.getShort(14).toInt() else 0
                     val dirUnit = if (bytes.size >= 18) bb.getShort(16).toInt() else 0
-                    if (dist.isFinite() && dist > 0.0 && dist < 1000.0) {
+                    val validDist = dist.isFinite() && dist > 0.0 && dist < 1000.0
+                    val validIncl = incl.isFinite() && kotlin.math.abs(incl) < 1000.0
+                    val inclDeg = if (validIncl) {
+                        if (inclUnit == 0) incl * RAD_TO_DEG else incl
+                    } else 0.0
+                    if (validDist) {
                         lastDistM = dist
                     }
-                    if (incl.isFinite() && kotlin.math.abs(incl) < 1000.0 && !hasQuatYaw) {
-                        val inclDeg = if (inclUnit == 0) incl * RAD_TO_DEG else incl
+                    if (validIncl && !hasQuatYaw) {
                         // IMU_BASIC inclination is 0°-centered elevation; convert to zenithal V (90° = horizontal).
                         lastVDeg = 90.0 - inclDeg
                     }
@@ -572,13 +671,15 @@ class LeicaDistoPlugin(
                         lastHzDeg = if (dirUnit == 0) dir * RAD_TO_DEG else dir
                     }
                     // One-axis fallback only: never overwrite the DST 360 level.
-                    if (incl.isFinite() && dist > 0.0 && lastVDeg.isFinite() &&
+                    if (validIncl && validDist &&
                         (!hasTilt || tiltSource != "quaternion")
                     ) {
-                        setTilt(0.0, normalizeTiltAxisDeg(lastVDeg), "inclination")
+                        setTilt(0.0, normalizeTiltAxisDeg(inclDeg), "inclination")
                     }
                     emitTelemetry()
-                    if (dist > 0.0 && dist.isFinite()) {
+                    if (validDist) {
+                        lastImuBasicMeasMs = System.currentTimeMillis()
+                        emitBleDbg("IMU_BASIC: Di=${"%.4f".format(lastDistM)}m Hz=${"%.2f".format(lastHzDeg)}° V=${"%.2f".format(lastVDeg)}°")
                         // Always announced, including during the 1 s loop: the
                         // Dart side uses it to release its in-flight lock.
                         emitEvent(
@@ -659,18 +760,22 @@ class LeicaDistoPlugin(
                         .order(ByteOrder.LITTLE_ENDIAN)
                         .float
                         .toDouble()
-                    lastDistM = dist
-                    emitTelemetry()
-                    if (dist.isFinite() && dist > 0.0) {
-                        emitEvent(
-                            mapOf(
-                                "type" to "measurement",
-                                "hzDeg" to lastHzDeg,
-                                "vDeg" to lastVDeg,
-                                "slopeDistM" to lastDistM,
-                                "fromDeviceButton" to true
+                    if (dist.isFinite() && dist > 0.0 && dist < 1000.0) {
+                        lastDistM = dist
+                        emitTelemetry()
+                        val now = System.currentTimeMillis()
+                        if (now - lastImuBasicMeasMs > 250L) {
+                            emitBleDbg("DS_DISTANCE: Di=${"%.4f".format(lastDistM)}m Hz=${"%.2f".format(lastHzDeg)}° V=${"%.2f".format(lastVDeg)}°")
+                            emitEvent(
+                                mapOf(
+                                    "type" to "measurement",
+                                    "hzDeg" to lastHzDeg,
+                                    "vDeg" to lastVDeg,
+                                    "slopeDistM" to lastDistM,
+                                    "fromDeviceButton" to true
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }

@@ -409,7 +409,7 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
 
           // Hierarchical list menu (touch + 1..9 keyboard)
           Container(
-            constraints: BoxConstraints(maxHeight: widget.compact ? 112 : 190),
+            constraints: BoxConstraints(maxHeight: widget.compact ? 215 : 225),
             decoration: BoxDecoration(
               border: Border.all(
                 color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
@@ -433,9 +433,9 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
                       return InkWell(
                         onTap: () => _selectNode(node),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
+                          padding: EdgeInsets.symmetric(
                             horizontal: 10,
-                            vertical: 7,
+                            vertical: widget.compact ? 5 : 7,
                           ),
                           child: Row(
                             children: [
@@ -480,7 +480,7 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
           ),
 
           if (_needsParam) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             TextField(
               controller: _paramCtrl,
               keyboardType:
@@ -498,36 +498,84 @@ class _TachymeterKeypadState extends State<TachymeterKeypad> {
             crossAxisCount: 4,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 4,
-            crossAxisSpacing: 4,
-            childAspectRatio: widget.compact ? 2.65 : 2.2,
+            mainAxisSpacing: 5,
+            crossAxisSpacing: 5,
+            childAspectRatio: widget.compact ? 2.05 : 2.15,
             children: [
               for (final k in ['1', '2', '3', '⌫'])
                 k == '⌫'
                     ? OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                        ),
                         onPressed: _goBack,
-                        child: const Icon(Icons.backspace_outlined, size: 16),
+                        child: const Icon(Icons.backspace_outlined, size: 18),
                       )
                     : OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                        ),
                         onPressed: () => _onDigit(k),
-                        child: Text(k),
+                        child: Text(
+                          k,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
               for (final k in ['4', '5', '6', '0'])
                 OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                  ),
                   onPressed: () => _onDigit(k),
-                  child: Text(k == '0' && !_isActionLevel && _path.isNotEmpty
-                      ? '0/↩'
-                      : k),
+                  child: Text(
+                    k == '0' && !_isActionLevel && _path.isNotEmpty
+                        ? '0/↩'
+                        : k,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               for (final k in ['7', '8', '9', 'OK'])
                 k == 'OK'
                     ? FilledButton(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
                         onPressed: _onValidate,
-                        child: const Text('Valider'),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.check, size: 16),
+                              SizedBox(width: 2),
+                              Text(
+                                'OK',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                        ),
                       )
                     : OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                        ),
                         onPressed: () => _onDigit(k),
-                        child: Text(k),
+                        child: Text(
+                          k,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
             ],
           ),

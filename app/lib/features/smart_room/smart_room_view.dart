@@ -60,7 +60,9 @@ class _SmartRoomViewState extends State<SmartRoomView> {
   bool _isPlanSimpleMode = false;
   bool _smartRoomCaptureMode = true;
   String _smartWalkDir = 'auto'; // 'auto' | 'cw' | 'ccw'
-  bool _is3DView = false;
+  int _viewMode = 0; // 0 = 2D, 1 = 3D, 2 = 2D/3D
+  bool get _is3DView => _viewMode == 1;
+  bool get _isSplit2D3D => _viewMode == 2;
   double _orbitYaw = 0.65;
   double _orbitPitch = 0.52;
   double _zoom3D = 42.0;
@@ -1453,7 +1455,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.digit3) {
-      setState(() => _is3DView = !_is3DView);
+      setState(() => _viewMode = (_viewMode + 1) % 3);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -2532,13 +2534,287 @@ class _SmartRoomViewState extends State<SmartRoomView> {
     final room = _selectedRoom;
     final settings = SettingsService.instance;
     final (guidedWalls, guidedErrMm) = _computeGuidedPreview();
+    final isCompact = MediaQuery.of(context).size.width < 700;
+
+    final viewModeLabel = _viewMode == 0
+        ? '2D'
+        : _viewMode == 1
+            ? '3D'
+            : '2D/3D';
+    final viewModeIcon = _viewMode == 0
+        ? Icons.map_outlined
+        : _viewMode == 1
+            ? Icons.view_in_ar
+            : Icons.splitscreen;
+
+    Widget buildCompactTopBar() {
+      return Material(
+        elevation: 2,
+        color: Theme.of(context).colorScheme.surface,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            children: [
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: WidgetStateProperty.all(
+                      const EdgeInsets.symmetric(horizontal: 8)),
+                ),
+                segments: const [
+                  ButtonSegment(
+                      value: false,
+                      label: Text('Smart', style: TextStyle(fontSize: 12))),
+                  ButtonSegment(
+                      value: true,
+                      label: Text('Plan', style: TextStyle(fontSize: 12))),
+                ],
+                selected: {_isPlanSimpleMode},
+                onSelectionChanged: (s) {
+                  setState(() {
+                    _isPlanSimpleMode = s.first;
+                    _planTool = PlanSimpleTool.select;
+                    _isSketching = false;
+                  });
+                  if (s.first) {
+                    widget.hardware.startBaseMode().catchError((_) {});
+                  } else {
+                    widget.hardware.startSmartRoomMode().catchError((_) {});
+                  }
+                },
+              ),
+              const SizedBox(width: 4),
+              // Cycle 2D -> 3D -> 2D/3D
+              FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                ),
+                onPressed: () =>
+                    setState(() => _viewMode = (_viewMode + 1) % 3),
+                icon: Icon(viewModeIcon, size: 16),
+                label: Text(viewModeLabel,
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.bold)),
+              ),
+              const SizedBox(width: 4),
+              // Grouped Tools menu
+              PopupMenuButton<String>(
+                tooltip: 'Outils & Options',
+                onSelected: (v) {
+                  switch (v) {
+                    case 'select':
+                    case 'drawWall':
+                    case 'diagonal':
+                    case 'freeNote':
+                    case 'eraser':
+                      setState(() {
+                        _planTool = PlanSimpleTool.values
+                            .firstWhere((e) => e.name == v);
+                        _isSketching = _planTool == PlanSimpleTool.drawWall;
+                        if (_isSketching) {
+                          _isPlanSimpleMode = true;
+                        } else {
+                          _sketchVertices.clear();
+                        }
+                        _diagFirstRoomId = null;
+                        _diagFirstCornerIdx = null;
+                      });
+                      break;
+                    case 'magnet':
+                      setState(() => _magneticSnap = !_magneticSnap);
+                      break;
+                    case 'p2p':
+                      setState(() => _showP2P = !_showP2P);
+                      break;
+                    case 'metrics':
+                      _showMetricsBottomSheet();
+                      break;
+                    case 'import':
+                      _showImportFromSurveyDialog();
+                      break;
+                    case 'captures':
+                      setState(() =>
+                          _smartRoomCaptureMode = !_smartRoomCaptureMode);
+                      break;
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'select',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.near_me,
+                          color: _planTool == PlanSimpleTool.select
+                              ? Colors.cyan
+                              : null),
+                      title: const Text('Sélectionner / Déplacer'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'drawWall',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.edit_road,
+                          color: _planTool == PlanSimpleTool.drawWall
+                              ? Colors.cyan
+                              : null),
+                      title: const Text('Tracer Mur'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'diagonal',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.square_foot,
+                          color: _planTool == PlanSimpleTool.diagonal
+                              ? Colors.cyan
+                              : null),
+                      title: const Text('Diagonale'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'freeNote',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.sticky_note_2_outlined,
+                          color: _planTool == PlanSimpleTool.freeNote
+                              ? Colors.cyan
+                              : null),
+                      title: const Text('Note libre'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'eraser',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.cleaning_services_outlined,
+                          color: _planTool == PlanSimpleTool.eraser
+                              ? Colors.redAccent
+                              : null),
+                      title: const Text('Gomme'),
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: 'magnet',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.attractions,
+                          color: _magneticSnap ? Colors.orange : null),
+                      title: Text(_magneticSnap
+                          ? 'Aimant : Activé'
+                          : 'Aimant : Désactivé'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'p2p',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.layers,
+                          color: _showP2P ? Colors.cyan : null),
+                      title: Text(_showP2P
+                          ? 'Calque P2P : Affiché'
+                          : 'Calque P2P : Masqué'),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'metrics',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.analytics_outlined),
+                      title: Text('Métrés & Pièces'),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'import',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.merge_type),
+                      title: Text('Importer d\'un autre plan'),
+                    ),
+                  ),
+                  if (!_isPlanSimpleMode)
+                    PopupMenuItem(
+                      value: 'captures',
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(_smartRoomCaptureMode
+                            ? Icons.map_outlined
+                            : Icons.straighten),
+                        title: Text(_smartRoomCaptureMode
+                            ? 'Voir le plan'
+                            : 'Mesures (${_guidedEntries.length})'),
+                      ),
+                    ),
+                ],
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _planTool != PlanSimpleTool.select
+                        ? Colors.orange.withValues(alpha: 0.2)
+                        : Theme.of(context).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.construction, size: 16),
+                      const SizedBox(width: 4),
+                      Text(
+                        _planTool == PlanSimpleTool.select
+                            ? 'Outils'
+                            : _planTool.name,
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      const Icon(Icons.arrow_drop_down, size: 16),
+                    ],
+                  ),
+                ),
+              ),
+              const Spacer(),
+              if (_planTool != PlanSimpleTool.select)
+                IconButton(
+                  tooltip: 'Quitter outil',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() {
+                    _planTool = PlanSimpleTool.select;
+                    _isSketching = false;
+                    _sketchVertices.clear();
+                    _diagFirstRoomId = null;
+                    _diagFirstCornerIdx = null;
+                  }),
+                  icon: const Icon(Icons.close, size: 18, color: Colors.redAccent),
+                ),
+              IconButton(
+                tooltip: 'Centrer le plan',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(() {
+                  _pan = Offset.zero;
+                  _scale = 50.0;
+                }),
+                icon: const Icon(Icons.center_focus_strong, size: 18),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Focus(
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
       child: Column(
       children: [
-        // Compact Top Bar: Mode + 2D/3D + Layers + On-Demand Metrics (Opaque!)
+        if (isCompact)
+          buildCompactTopBar()
+        else ...[
+        // Compact Top Bar: Mode + 2D/3D/Split + Layers + On-Demand Metrics (Opaque!)
         Material(
           elevation: 2,
           color: Theme.of(context).colorScheme.surface,
@@ -2569,15 +2845,16 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                     }
                   },
                 ),
-                SegmentedButton<bool>(
+                SegmentedButton<int>(
                   showSelectedIcon: false,
                   segments: const [
-                    ButtonSegment(value: false, label: Text('2D')),
-                    ButtonSegment(value: true, label: Text('3D')),
+                    ButtonSegment(value: 0, label: Text('2D')),
+                    ButtonSegment(value: 1, label: Text('3D')),
+                    ButtonSegment(value: 2, label: Text('2D/3D')),
                   ],
-                  selected: {_is3DView},
+                  selected: {_viewMode},
                   onSelectionChanged: (s) =>
-                      setState(() => _is3DView = s.first),
+                      setState(() => _viewMode = s.first),
                 ),
                 FilledButton.tonalIcon(
                   onPressed: _showMetricsBottomSheet,
@@ -2707,27 +2984,22 @@ class _SmartRoomViewState extends State<SmartRoomView> {
             ),
           ),
         ),
+        ],
 
-        // Selected Wall Quick Bar (direct access + 1-tap Lock/Unlock padlock!)
+        // Selected Wall Quick Bar (single-row compact on mobile, full on desktop)
         if (room != null &&
             _selectedWallIndex != null &&
             _selectedWallIndex! < room.walls.length)
           Material(
             elevation: 2,
             color: Theme.of(context).colorScheme.secondaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: Row(
                 children: [
-                  Text(
-                    'Mur ${room.walls[_selectedWallIndex!].id} (${settings.formatLength(room.walls[_selectedWallIndex!].lengthM)})',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 12),
-                  ),
-                  IconButton.filledTonal(
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
                     tooltip: room.walls[_selectedWallIndex!].isLocked
                         ? 'Déverrouiller ce mur'
                         : 'Verrouiller ce mur',
@@ -2735,7 +3007,7 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                       room.walls[_selectedWallIndex!].isLocked
                           ? Icons.lock
                           : Icons.lock_open,
-                      size: 16,
+                      size: 17,
                       color: room.walls[_selectedWallIndex!].isLocked
                           ? Colors.amber.shade800
                           : Colors.green.shade700,
@@ -2748,13 +3020,28 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                       await _saveRoom(room);
                     },
                   ),
+                  Text(
+                    '${room.walls[_selectedWallIndex!].id} (${settings.formatLength(room.walls[_selectedWallIndex!].lengthM)})',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                  const SizedBox(width: 6),
                   FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
                     onPressed: () =>
                         _openWallElevationSheet(room, _selectedWallIndex!),
                     icon: const Icon(Icons.view_in_ar, size: 15),
-                    label: const Text('Vue Mur'),
+                    label: const Text('Mur', style: TextStyle(fontSize: 12)),
                   ),
+                  const SizedBox(width: 4),
                   FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
                     onPressed: () async {
                       setState(() => _waitingDistoForWall = true);
                       try {
@@ -2762,29 +3049,75 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                       } catch (_) {}
                     },
                     icon: const Icon(Icons.radar, size: 15),
-                    label: Text(_waitingDistoForWall ? 'Visez...' : 'DISTO → Mur'),
+                    label: Text(
+                      _waitingDistoForWall ? 'Visez...' : 'DISTO',
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
-                  ActionChip(
-                    label: const Text('+ Porte'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _showAddOpeningDialog('door_single'),
-                  ),
-                  ActionChip(
-                    label: const Text('+ Fenêtre'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _showAddOpeningDialog('window'),
-                  ),
-                  ActionChip(
-                    label: const Text('+ Ouverture'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _showAddOpeningDialog('opening'),
+                  const SizedBox(width: 4),
+                  PopupMenuButton<String>(
+                    tooltip: 'Ajouter porte, fenêtre ou ouverture',
+                    onSelected: (kind) => _showAddOpeningDialog(kind),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'door_single',
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.door_front_door_outlined),
+                          title: Text('+ Porte'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'window',
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.window_outlined),
+                          title: Text('+ Fenêtre'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'opening',
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.crop_free),
+                          title: Text('+ Ouverture'),
+                        ),
+                      ),
+                    ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primary,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.add,
+                              size: 16,
+                              color: Theme.of(context).colorScheme.onPrimary),
+                          const SizedBox(width: 2),
+                          Text(
+                            'Ajouter',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                   IconButton(
+                    visualDensity: VisualDensity.compact,
                     tooltip: 'Désélectionner',
                     icon: const Icon(Icons.close, size: 18),
                     onPressed: () => setState(() {
                       _selectedWallIndex = null;
                       _selectedOpeningIndex = null;
+                      _waitingDistoForWall = false;
                     }),
                   ),
                 ],
@@ -2924,7 +3257,72 @@ class _SmartRoomViewState extends State<SmartRoomView> {
                     children: [
                       Container(
                         color: dark ? const Color(0xFF0B131E) : Colors.grey.shade100,
-                        child: _is3DView
+                        child: _isSplit2D3D
+                            ? Flex(
+                                direction: isCompact ? Axis.vertical : Axis.horizontal,
+                                children: [
+                                  Expanded(
+                                    child: CustomPaint(
+                                      size: Size.infinite,
+                                      painter: SmartRoomPainter(
+                                        rooms: _rooms,
+                                        metricsByRoom: _metrics,
+                                        guidedPreviewWalls: (!_isPlanSimpleMode && !_smartRoomCaptureMode)
+                                            ? const []
+                                            : guidedWalls,
+                                        guidedClosureErrMm: guidedErrMm,
+                                        nextPreviewHeadingDeg: !_isPlanSimpleMode
+                                            ? _computeNextPreviewHeading()
+                                            : null,
+                                        guidedOrigin:
+                                            !_isPlanSimpleMode ? _guidedOrigin : null,
+                                        activeSketchVertices: _sketchVertices,
+                                        hoverSketchWorld: _hoverSketchWorld,
+                                        snapGuides: _snapGuides,
+                                        p2pOverlayPoints: widget.controller.points,
+                                        showP2PLayer: _showP2P,
+                                        showSmartRoomLayer: _showSmartRoom,
+                                        showPlanSimpleLayer: _showPlanSimple,
+                                        selectedRoomId: _selectedRoomId,
+                                        selectedRoomIds: _selectedRoomIds,
+                                        selectedWallIndex: _selectedWallIndex,
+                                        selectedOpeningIndex: _selectedOpeningIndex,
+                                        marqueeScreenRect: (_marqueeStartScreen != null &&
+                                                _marqueeCurrentScreen != null)
+                                            ? Rect.fromPoints(_marqueeStartScreen!,
+                                                _marqueeCurrentScreen!)
+                                            : null,
+                                        scale: _scale,
+                                        pan: _pan,
+                                        dark: dark,
+                                      ),
+                                    ),
+                                  ),
+                                  isCompact
+                                      ? const Divider(height: 1)
+                                      : const VerticalDivider(width: 1),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onPanUpdate: (d) => setState(() {
+                                        _orbitYaw += d.delta.dx * 0.01;
+                                        _orbitPitch = (_orbitPitch + d.delta.dy * 0.01).clamp(0.1, 1.45);
+                                      }),
+                                      child: CustomPaint(
+                                        size: Size.infinite,
+                                        painter: SmartRoom3DPainter(
+                                          rooms: _rooms,
+                                          selectedRoomId: _selectedRoomId,
+                                          yawRad: _orbitYaw,
+                                          pitchRad: _orbitPitch,
+                                          zoom: _zoom3D,
+                                          dark: dark,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : _is3DView
                             ? CustomPaint(
                                 size: Size.infinite,
                                 painter: SmartRoom3DPainter(
